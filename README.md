@@ -1,0 +1,18 @@
+# `lean-spv`: Mechanized SPIR-V 1.6, Structured SIMT Reconvergence, `SIMT-Step` Subgroups, and the Vulkan Memory Model in Lean 4
+
+`lean-spv` is a self-contained Lean 4 formalization of the Khronos SPIR-V 1.6 compute intermediate representation and Vulkan execution & memory consistency model, built directly from the authoritative machine-readable specifications:
+
+1. **`LeanSpv.Grammar` & `LeanSpv.Binary`** — Complete SPIR-V 1.6 opcode, capability, decoration, built-in, and operand tables generated mechanically from Khronos's official `spirv.core.grammar.json` + verified binary `.spv` (`Array UInt32`) decoder/encoder with round-trip injectivity theorems (`decodeModule (encodeModule m) = .ok m`).
+2. **`LeanSpv.Cfg`** — Mechanization of SPIR-V §3.11 structured control flow (`OpSelectionMerge`, `OpLoopMerge`, `OpPhi`, dominance & post-dominance), porting Klimis, Wickerson & Donaldson (*"Taking Back Control in an Intermediate Representation for GPU Computing"*, POPL 2023, `vendor/imperial-popl23/StructuredDominanceCFG.als`).
+3. **`LeanSpv.Simt`** — Multi-wave / Wave32 operational semantics with Dynamic Basic Blocks, non-uniform subgroup collectives (`OpGroupNonUniform*` shuffles, ballots, reductions, scans), and explicit SPIR-V undefined-behavior detection, porting Chen, Rehman, Martínez & Sorensen (*"SIMT-Step Execution: A Flexible Operational Semantics for GPU Subgroup Behavior"*, PLDI 2026, `vendor/simt-step-pldi26/`).
+4. **`LeanSpv.Memory`** — Mechanization of the official Khronos Vulkan + SPIR-V scoped weak memory consistency model (`vendor/khronos/spirv.als`, CC-BY 4.0, and `vendor/dat3m/vulkan*.cat`, MIT), including storage-class semantics, hierarchical scopes (`Invocation`, `Subgroup`, `Workgroup`, `QueueFamily`, `Device`), availability/visibility domain chains, control-barrier dynamic instances, data-race freedom (DRF) confluence theorems, and executable litmus verification.
+
+Zero `sorry`, zero custom `axiom`s, zero `bv_decide`, and zero `native_decide` across all proof modules (`python3 scripts/check_no_sins.py`).
+
+## Upstream Specification Attributions (`vendor/`)
+
+- `vendor/khronos/spirv.core.grammar.json` & `extinst.glsl.std.450.grammar.json`: Copyright The Khronos Group Inc. (`KhronosGroup/SPIRV-Headers`, MIT/Modified Khronos License, see `vendor/khronos/LICENSE`).
+- `vendor/khronos/spirv.als`: Official Khronos Vulkan + SPIR-V Memory Model, Copyright 2017–2019 The Khronos Group Inc. (`KhronosGroup/Vulkan-MemoryModel`, Creative Commons Attribution 4.0 International, CC-BY 4.0).
+- `vendor/dat3m/`: `vulkan.cat`, `vulkan-common.cat`, `vulkan-chains.cat` & Vulkan litmus tests from Dat3M / Dartagnan (`hernanponcedeleon/Dat3M`, MIT License, see `vendor/dat3m/LICENSE`).
+- `vendor/imperial-popl23/StructuredDominanceCFG.als`: SPIR-V Structured Dominance CFG Alloy specification by Vasileios Klimis, Jack Clark, Alan Baker, David Neto, John Wickerson, and Alastair F. Donaldson (`mc-imperial/spirv-control-flow`, POPL 2023).
+- `vendor/simt-step-pldi26/`: TLA+ specifications of SIMT-Step subgroup operational semantics by Zheyuan Chen, Naomi Rehman, Guido Martínez, and Tyler Sorensen (`ArberSephirotheca/gpu-subgroup_semantics-TLAPlus`, PLDI 2026).
