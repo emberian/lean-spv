@@ -1,18 +1,20 @@
 import LeanSpv.Binary.RoundTrip
 import LeanSpv.Binary.Validate
+import LeanSpv.Binary.Vulkan
 import LeanSpv.Lift.Report
 import Lean.Data.Json
 
 /-!
 # `leanspv-inspect`
 
-    leanspv-inspect [--json] [--check-full] [--lift-summary] <file.spv>...
+    leanspv-inspect [--json] [--vulkan] [--check-full] [--lift-summary] <file.spv>...
     leanspv-inspect --run <file.spv> <job.json>
     leanspv-inspect --dump-grammar
     leanspv-inspect --enum-queries < queries
 
 For each file: decode, re-encode and compare all bytes, validate, print statistics. The exit status
-is 0 only if every file passes. `--check-full` adds SSA dominance, structured control flow and types,
+is 0 only if every file passes. `--vulkan` adds the requirements of the Vulkan environment.
+`--check-full` adds SSA dominance, structured control flow and types,
 `--lift-summary` lifts the compute entry point to a `Simt` program. `--run` executes one kernel (see
 `LeanSpv.Lift.Report`) and prints the final buffers as JSON. `--json` prints one object per line. `--dump-grammar` prints the
 compiled-in grammar tables as JSON, for comparison with the Khronos files, and `--enum-queries` answers `<kind> <word>` lines.
@@ -29,6 +31,8 @@ structure Report where
   module    : RawModule
   roundTrip : Bool
   view      : Except ValidateError ModuleView
+  /-- Outcome of `--vulkan`. -/
+  vulkan    : Option (Except VulkanValidateError Unit) := none
   /-- Outcome of `--check-full`. -/
   full      : Option (Except String Unit) := none
   kernel    : Option (Except String LeanSpv.Lift.LiftedKernel) := none
@@ -44,8 +48,13 @@ def Report.extend (r : Report) (full lifted : Bool) : Report := match r.view wit
     let r := if full then { r with full := some ((LeanSpv.Lift.checkFull v).map fun _ => ()) } else r
     if lifted then { r with kernel := some ((LeanSpv.Lift.lift v).mapError toString) } else r
 
+/-- Add the Vulkan checks, if the module is valid so far. -/
+def Report.withVulkan (r : Report) : Report := match r.view with
+  | .error _ => r
+  | .ok _ => { r with vulkan := some ((validateVulkan r.module).map fun _ => ()) }
+
 def Report.ok (r : Report) : Bool :=
-  r.roundTrip && r.view matches .ok _ && !(r.full matches some (.error _)) &&
+  r.roundTrip && r.view matches .ok _ && !(r.vulkan matches some (.error _)) && !(r.full matches some (.error _)) &&
     !(r.kernel matches some (.error _))
 
 /-- Occurrences of each opcode, most frequent first, ties by opcode. -/
@@ -59,8 +68,7 @@ def opcodeName (w : UInt16) : String :=
 
 def versionString (w : UInt32) : String := s!"{(w >>> 16) &&& 0xff}.{(w >>> 8) &&& 0xff}"
 
-def capabilityNames (v : ModuleView) : List String :=
-  v.capabilities.filterMap fun i => (i.firstOfKind? .Capability).bind Capability.ofWord? |>.map (·.name)
+def capabilityNames (v : ModuleView) : List String := v.declaredCaps.map (·.name)
 
 /-- Execution model, function id and name of each entry point. -/
 def entryPoints (v : ModuleView) : List (String × Id × String) :=
@@ -79,7 +87,9 @@ def Report.json (path : String) (r : Report) : Json :=
     ("version", toJson (versionString r.module.header.version)),
     ("bound", toJson r.module.header.bound.toNat),
     ("roundTrip", toJson r.roundTrip), ("instructions", toJson r.module.insts.size),
-    ("opcodes", Json.mkObj ((histogram r.module).toList.map fun (w, n) => (opcodeName w, toJson n)))]
+    ("opcodes", Json.mkObj ((histogram r.module).toList.map fun (w, n) => (opcodeName w, toJson n)))] ++ match r.vulkan with
+      | some (.error e) => [("error", toJson (toString e))]
+      | _ => []
   match r.view with
   | .error e => Json.mkObj (base ++ [("error", toJson (toString e))])
   | .ok v => Json.mkObj (base ++ [("capabilities", toJson (capabilityNames v)),
@@ -117,6 +127,10 @@ def Report.print (path : String) (r : Report) : IO Unit := do
     let merges := (v.functions.flatMap (·.blocks)).countP (·.merge?.isSome)
     IO.println s!"  functions     {v.functions.length}, with {blocks} blocks, {edges} edges, {merges} merge instructions"
     IO.println s!"  ids           {v.definedIds.length} defined, each once"
+    match r.vulkan with
+    | some (.ok ()) => IO.println "  Vulkan        addressing model, memory model and workgroup size are allowed"
+    | some (.error e) => IO.println s!"  INVALID       {e}"
+    | none => pure ()
     match r.full with
     | some (.ok ()) => IO.println "  full check    SSA dominance, structured control flow and types hold"
     | some (.error e) => IO.println s!"  INVALID       {e}"
@@ -145,15 +159,20 @@ def grammarJson : Json :=
     ("version", toJson (o.sinceVersion.map fun (a, b) => s!"{a}.{b}"))]
   let glsl := GlslStd450Op.all.map fun o => Json.mkObj [("name", o.name),
     ("opcode", toJson o.toWord.toNat), ("operands", specsJson o.operands)]
-  Json.mkObj [("instructions", .arr insts.toArray), ("glsl", .arr glsl.toArray)]
+  Json.mkObj [("instructions", .arr insts.toArray), ("glsl", .arr glsl.toArray),
+    ("capabilityClosure", Json.mkObj (Capability.all.map fun c =>
+      (c.name, toJson ((Capability.closure [c]).map (·.name)))))]
 
-/-- Read `<kind> <word>` lines; answer each with the parameters of that enumerant, or `null`. -/
+/-- Read `<kind> <word>` lines; answer each with the parameters and the capability requirements of
+that enumerant or mask, or with `null`. -/
 partial def answerEnumQueries (input : IO.FS.Stream) (kinds : Std.HashMap String OperandKind) :
     IO Unit := do
   let line ← input.getLine
   if line.isEmpty then return
   let answer := match (line.trimAscii.toString.splitOn " ") with
-    | [k, w] => (kinds[k]?.bind fun k => w.toNat?.bind fun w => k.enumParams? (.ofNat w)).elim Json.null specsJson
+    | [k, w] => (kinds[k]?.bind fun k => w.toNat?.bind fun w =>
+        (k.enumParams? (.ofNat w)).map fun ps => Json.mkObj [("params", specsJson ps),
+          ("capabilities", toJson ((k.enumCaps (.ofNat w)).map (·.map (·.name))))]).getD Json.null
     | _ => Json.null
   IO.println answer.compress
   answerEnumQueries input kinds
@@ -161,7 +180,7 @@ partial def answerEnumQueries (input : IO.FS.Stream) (kinds : Std.HashMap String
 /-! ## Entry point -/
 
 def usage : String :=
-  "usage: leanspv-inspect [--json] [--check-full] [--lift-summary] <file.spv>...\n       leanspv-inspect --run <file.spv> <job.json>\n       leanspv-inspect --dump-grammar\n       leanspv-inspect --enum-queries < queries"
+  "usage: leanspv-inspect [--json] [--vulkan] [--check-full] [--lift-summary] <file.spv>...\n       leanspv-inspect --run <file.spv> <job.json>\n       leanspv-inspect --dump-grammar\n       leanspv-inspect --enum-queries < queries"
 
 def main (args : List String) : IO UInt32 := do
   match args with
@@ -181,9 +200,10 @@ def main (args : List String) : IO UInt32 := do
     | .error e => IO.println (Json.mkObj [("error", toJson e)]).compress; return 1
   | _ =>
     let json := args.contains "--json"
+    let vulkan := args.contains "--vulkan"
     let full := args.contains "--check-full"
     let lifted := args.contains "--lift-summary"
-    let files := args.filter (!["--json", "--check-full", "--lift-summary"].contains ·)
+    let files := args.filter (!["--json", "--vulkan", "--check-full", "--lift-summary"].contains ·)
     if files.isEmpty || files.any (·.startsWith "--") then
       IO.eprintln usage
       return 2
@@ -201,6 +221,7 @@ def main (args : List String) : IO UInt32 := do
             ("error", toJson (toString e))]).compress
         else IO.println s!"{path}\n  REFUSED       {e}"
       | .ok r =>
+        let r := if vulkan then r.withVulkan else r
         let r := r.extend full lifted
         ok := ok && r.ok
         if json then IO.println (r.json path).compress else r.print path

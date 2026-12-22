@@ -1,0 +1,18 @@
+OpCapability Shader
+OpCapability GroupNonUniformArithmetic
+OpMemoryModel Logical GLSL450
+OpEntryPoint GLCompute %main "main"
+OpExecutionMode %main LocalSize 1 1 1
+%void = OpTypeVoid
+%fn = OpTypeFunction %void
+%u = OpTypeInt 32 0
+%b = OpTypeBool
+%sg = OpConstant %u 3
+%u1 = OpConstant %u 1
+%u4 = OpTypeVector %u 4
+%t = OpConstantTrue %b
+%main = OpFunction %void None %fn
+%entry = OpLabel
+%x = OpGroupNonUniformIAdd %u %sg ExclusiveScan %u1
+OpReturn
+OpFunctionEnd

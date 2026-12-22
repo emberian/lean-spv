@@ -75,7 +75,7 @@ end AccessQualifier
 /-- Extra operands that follow this enumerant. -/
 def AccessQualifier.params : AccessQualifier → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def AccessQualifier.capabilities : AccessQualifier → List Capability
   | .ReadOnly => [.Kernel]
   | .WriteOnly => [.Kernel]
@@ -151,7 +151,7 @@ end HostAccessQualifier
 /-- Extra operands that follow this enumerant. -/
 def HostAccessQualifier.params : HostAccessQualifier → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def HostAccessQualifier.capabilities : HostAccessQualifier → List Capability
   | .NoneINTEL => [.GlobalVariableHostAccessINTEL]
   | .ReadINTEL => [.GlobalVariableHostAccessINTEL]
@@ -265,7 +265,7 @@ end FunctionParameterAttribute
 /-- Extra operands that follow this enumerant. -/
 def FunctionParameterAttribute.params : FunctionParameterAttribute → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def FunctionParameterAttribute.capabilities : FunctionParameterAttribute → List Capability
   | .Zext => [.Kernel]
   | .Sext => [.Kernel]
@@ -1512,7 +1512,7 @@ def Decoration.params : Decoration → List OperandSpec
   | .IntrinsicSAMSUNG => [⟨.LiteralInteger, .one, "Intrinsic ID"⟩]
   | _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def Decoration.capabilities : Decoration → List Capability
   | .RelaxedPrecision => [.Shader]
   | .SpecId => [.Shader, .Kernel]
@@ -2627,7 +2627,7 @@ end BuiltIn
 /-- Extra operands that follow this enumerant. -/
 def BuiltIn.params : BuiltIn → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def BuiltIn.capabilities : BuiltIn → List Capability
   | .Position => [.Shader]
   | .PointSize => [.Shader]
@@ -2750,23 +2750,23 @@ def BuiltIn.capabilities : BuiltIn → List Capability
 
 /-- Enumerants of `Scope`; the Lean type is in `LeanSpv.Core.Types`. -/
 def Scope.enumerants : List EnumerantInfo := [
-  ⟨"CrossDevice", 0, []⟩,
-  ⟨"Device", 1, []⟩,
-  ⟨"Workgroup", 2, []⟩,
-  ⟨"Subgroup", 3, []⟩,
-  ⟨"Invocation", 4, []⟩,
-  ⟨"QueueFamily", 5, []⟩,
-  ⟨"ShaderCallKHR", 6, []⟩]
+  ⟨"CrossDevice", 0, [], []⟩,
+  ⟨"Device", 1, [], []⟩,
+  ⟨"Workgroup", 2, [], []⟩,
+  ⟨"Subgroup", 3, [], []⟩,
+  ⟨"Invocation", 4, [], []⟩,
+  ⟨"QueueFamily", 5, [], [.VulkanMemoryModel]⟩,
+  ⟨"ShaderCallKHR", 6, [], [.RayTracingKHR]⟩]
 
 /-- Enumerants of `GroupOperation`; the Lean type is in `LeanSpv.Core.Types`. -/
 def GroupOperation.enumerants : List EnumerantInfo := [
-  ⟨"Reduce", 0, []⟩,
-  ⟨"InclusiveScan", 1, []⟩,
-  ⟨"ExclusiveScan", 2, []⟩,
-  ⟨"ClusteredReduce", 3, []⟩,
-  ⟨"PartitionedReduceEXT", 6, []⟩,
-  ⟨"PartitionedInclusiveScanEXT", 7, []⟩,
-  ⟨"PartitionedExclusiveScanEXT", 8, []⟩]
+  ⟨"Reduce", 0, [], [.Kernel, .GroupNonUniformArithmetic, .GroupNonUniformBallot]⟩,
+  ⟨"InclusiveScan", 1, [], [.Kernel, .GroupNonUniformArithmetic, .GroupNonUniformBallot]⟩,
+  ⟨"ExclusiveScan", 2, [], [.Kernel, .GroupNonUniformArithmetic, .GroupNonUniformBallot]⟩,
+  ⟨"ClusteredReduce", 3, [], [.GroupNonUniformClustered]⟩,
+  ⟨"PartitionedReduceEXT", 6, [], [.GroupNonUniformPartitionedEXT]⟩,
+  ⟨"PartitionedInclusiveScanEXT", 7, [], [.GroupNonUniformPartitionedEXT]⟩,
+  ⟨"PartitionedExclusiveScanEXT", 8, [], [.GroupNonUniformPartitionedEXT]⟩]
 
 /-- SPIR-V `KernelEnqueueFlags` (3 values). -/
 inductive KernelEnqueueFlags where
@@ -2831,7 +2831,7 @@ end KernelEnqueueFlags
 /-- Extra operands that follow this enumerant. -/
 def KernelEnqueueFlags.params : KernelEnqueueFlags → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def KernelEnqueueFlags.capabilities : KernelEnqueueFlags → List Capability
   | .NoWait => [.Kernel]
   | .WaitKernel => [.Kernel]
@@ -2893,7 +2893,7 @@ end RayQueryIntersection
 /-- Extra operands that follow this enumerant. -/
 def RayQueryIntersection.params : RayQueryIntersection → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def RayQueryIntersection.capabilities : RayQueryIntersection → List Capability
   | .RayQueryCandidateIntersectionKHR => [.RayQueryKHR]
   | .RayQueryCommittedIntersectionKHR => [.RayQueryKHR]
@@ -2961,7 +2961,7 @@ end RayQueryCommittedIntersectionType
 /-- Extra operands that follow this enumerant. -/
 def RayQueryCommittedIntersectionType.params : RayQueryCommittedIntersectionType → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def RayQueryCommittedIntersectionType.capabilities : RayQueryCommittedIntersectionType → List Capability
   | .RayQueryCommittedIntersectionNoneKHR => [.RayQueryKHR]
   | .RayQueryCommittedIntersectionTriangleKHR => [.RayQueryKHR]
@@ -3023,7 +3023,7 @@ end RayQueryCandidateIntersectionType
 /-- Extra operands that follow this enumerant. -/
 def RayQueryCandidateIntersectionType.params : RayQueryCandidateIntersectionType → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def RayQueryCandidateIntersectionType.capabilities : RayQueryCandidateIntersectionType → List Capability
   | .RayQueryCandidateIntersectionTriangleKHR => [.RayQueryKHR]
   | .RayQueryCandidateIntersectionAABBKHR => [.RayQueryKHR]
@@ -3078,7 +3078,7 @@ end PackedVectorFormat
 /-- Extra operands that follow this enumerant. -/
 def PackedVectorFormat.params : PackedVectorFormat → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def PackedVectorFormat.capabilities : PackedVectorFormat → List Capability := fun _ => []
 
 /-- Flags of the SPIR-V `CooperativeMatrixOperands` mask. -/
@@ -3158,7 +3158,7 @@ end CooperativeMatrixOperandsBit
 /-- Extra operands that follow this enumerant. -/
 def CooperativeMatrixOperandsBit.params : CooperativeMatrixOperandsBit → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def CooperativeMatrixOperandsBit.capabilities : CooperativeMatrixOperandsBit → List Capability := fun _ => []
 
 /-- A `CooperativeMatrixOperands` mask: a word with no bits outside the declared enumerants. -/
@@ -3259,7 +3259,7 @@ end CooperativeMatrixLayout
 /-- Extra operands that follow this enumerant. -/
 def CooperativeMatrixLayout.params : CooperativeMatrixLayout → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def CooperativeMatrixLayout.capabilities : CooperativeMatrixLayout → List Capability
   | .RowBlockedInterleavedARM => [.CooperativeMatrixLayoutsARM]
   | .ColumnBlockedInterleavedARM => [.CooperativeMatrixLayoutsARM]
@@ -3328,7 +3328,7 @@ end CooperativeMatrixUse
 /-- Extra operands that follow this enumerant. -/
 def CooperativeMatrixUse.params : CooperativeMatrixUse → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def CooperativeMatrixUse.capabilities : CooperativeMatrixUse → List Capability := fun _ => []
 
 /-- Flags of the SPIR-V `CooperativeMatrixReduce` mask. -/
@@ -3394,7 +3394,7 @@ end CooperativeMatrixReduceBit
 /-- Extra operands that follow this enumerant. -/
 def CooperativeMatrixReduceBit.params : CooperativeMatrixReduceBit → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def CooperativeMatrixReduceBit.capabilities : CooperativeMatrixReduceBit → List Capability := fun _ => []
 
 /-- A `CooperativeMatrixReduce` mask: a word with no bits outside the declared enumerants. -/
@@ -3502,7 +3502,7 @@ end TensorClampMode
 /-- Extra operands that follow this enumerant. -/
 def TensorClampMode.params : TensorClampMode → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def TensorClampMode.capabilities : TensorClampMode → List Capability := fun _ => []
 
 /-- Flags of the SPIR-V `TensorAddressingOperands` mask. -/
@@ -3571,7 +3571,7 @@ def TensorAddressingOperandsBit.params : TensorAddressingOperandsBit → List Op
   | .DecodeFunc => [⟨.IdRef, .one, ""⟩]
   | .DecodeVectorFunc => [⟨.IdRef, .one, ""⟩]
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def TensorAddressingOperandsBit.capabilities : TensorAddressingOperandsBit → List Capability
   | .TensorView => [.CooperativeMatrixTensorAddressingNV]
   | .DecodeFunc => [.CooperativeMatrixBlockLoadsNV]
@@ -3663,7 +3663,7 @@ end InitializationModeQualifier
 /-- Extra operands that follow this enumerant. -/
 def InitializationModeQualifier.params : InitializationModeQualifier → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def InitializationModeQualifier.capabilities : InitializationModeQualifier → List Capability
   | .InitOnDeviceReprogramALTERA => [.GlobalVariableFPGADecorationsALTERA]
   | .InitOnDeviceResetALTERA => [.GlobalVariableFPGADecorationsALTERA]
@@ -3745,7 +3745,7 @@ end LoadCacheControl
 /-- Extra operands that follow this enumerant. -/
 def LoadCacheControl.params : LoadCacheControl → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def LoadCacheControl.capabilities : LoadCacheControl → List Capability
   | .UncachedINTEL => [.CacheControlsINTEL]
   | .CachedINTEL => [.CacheControlsINTEL]
@@ -3823,7 +3823,7 @@ end StoreCacheControl
 /-- Extra operands that follow this enumerant. -/
 def StoreCacheControl.params : StoreCacheControl → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def StoreCacheControl.capabilities : StoreCacheControl → List Capability
   | .UncachedINTEL => [.CacheControlsINTEL]
   | .WriteThroughINTEL => [.CacheControlsINTEL]
@@ -3879,7 +3879,7 @@ end NamedMaximumNumberOfRegisters
 /-- Extra operands that follow this enumerant. -/
 def NamedMaximumNumberOfRegisters.params : NamedMaximumNumberOfRegisters → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def NamedMaximumNumberOfRegisters.capabilities : NamedMaximumNumberOfRegisters → List Capability
   | .AutoINTEL => [.RegisterLimitsINTEL]
 
@@ -4065,7 +4065,7 @@ end MatrixMultiplyAccumulateOperandsBit
 /-- Extra operands that follow this enumerant. -/
 def MatrixMultiplyAccumulateOperandsBit.params : MatrixMultiplyAccumulateOperandsBit → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def MatrixMultiplyAccumulateOperandsBit.capabilities : MatrixMultiplyAccumulateOperandsBit → List Capability
   | .MatrixAPackedFloat8E4M3INTEL => [.Float8MatrixMultiplyAccumulateINTEL]
   | .MatrixBPackedFloat8E4M3INTEL => [.Float8MatrixMultiplyAccumulateINTEL]
@@ -4201,7 +4201,7 @@ end FPEncoding
 /-- Extra operands that follow this enumerant. -/
 def FPEncoding.params : FPEncoding → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def FPEncoding.capabilities : FPEncoding → List Capability
   | .BFloat16KHR => [.BFloat16TypeKHR]
   | .Float8E4M3EXT => [.Float8EXT]
@@ -4286,7 +4286,7 @@ end CooperativeVectorMatrixLayout
 /-- Extra operands that follow this enumerant. -/
 def CooperativeVectorMatrixLayout.params : CooperativeVectorMatrixLayout → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def CooperativeVectorMatrixLayout.capabilities : CooperativeVectorMatrixLayout → List Capability := fun _ => []
 
 /-- SPIR-V `ComponentType` (15 values). -/
@@ -4451,7 +4451,7 @@ end ComponentType
 /-- Extra operands that follow this enumerant. -/
 def ComponentType.params : ComponentType → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def ComponentType.capabilities : ComponentType → List Capability := fun _ => []
 
 /-- SPIR-V `GatherModes` (4 values). -/
@@ -4524,7 +4524,7 @@ end GatherModes
 /-- Extra operands that follow this enumerant. -/
 def GatherModes.params : GatherModes → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def GatherModes.capabilities : GatherModes → List Capability := fun _ => []
 
 /-- SPIR-V `AccessShape` (4 values). -/
@@ -4597,7 +4597,7 @@ end AccessShape
 /-- Extra operands that follow this enumerant. -/
 def AccessShape.params : AccessShape → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def AccessShape.capabilities : AccessShape → List Capability := fun _ => []
 
 /-- Flags of the SPIR-V `TensorOperands` mask. -/
@@ -4681,7 +4681,7 @@ def TensorOperandsBit.params : TensorOperandsBit → List OperandSpec
   | .MakeElementVisibleARM => [⟨.IdRef, .one, ""⟩]
   | _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def TensorOperandsBit.capabilities : TensorOperandsBit → List Capability
   | .NontemporalARM => [.TensorsARM]
   | .OutOfBoundsValueARM => [.TensorsARM]

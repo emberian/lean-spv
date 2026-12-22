@@ -71,13 +71,14 @@ where
 
 /-- The candidate execution of a litmus test. Events are numbered thread by thread. -/
 def run (threads : List (ThreadId × List Instr)) (rf : List (List (Option Nat)) := []) (co : List Nat := [])
-    (ssw : List (Nat × Nat) := []) (chains := true) : Exec where
+    (ssw : List (Nat × Nat) := []) (chains := true) (layout : Layout := .distinct) : Exec where
   events := (events threads 0).toArray
   rf := rf
   co := co
   refs := threads.flatMap fun t => t.2.map (·.ref)
   ssw := ssw
   chains := chains
+  layout := layout
 
 /-- An event that reads nothing. -/
 def no : List (Option Nat) := []

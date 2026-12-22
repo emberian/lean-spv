@@ -10,6 +10,8 @@ General theorems about the model, for any number of threads, events and bytes:
 * `controlBarrier_noRace`: with availability and visibility, they are also race-free;
 * `barrier_epoch_unique_read_value`: a read in a later barrier epoch returns the last value written;
 * `disjoint_footprint_epoch_raceFree`: disjoint footprints per epoch give race freedom;
+* `aliased_read_races`, `deviceDomain_noRace`: a write read through another reference races unless the
+  device domain orders them;
 * `atomic_rmw_chain_total_unique`: concurrent atomic read-modify-writes form one chain, so an
   `atomicAdd` counter hands out every ticket once;
 * `coherence_iff_eventLevel`: on uniform footprints the byte-level coherence axiom is that of
@@ -233,7 +235,8 @@ theorem viswg_refl {i : Nat} (h : ex.VISWG i) : ex.viswg i i :=
 
 theorem sref_symm {i j : Nat} (h : ex.sref i j) : ex.sref j i := by
   simp only [sref, prel, Bool.and_eq_true, Nat.beq_eq] at *
-  exact ⟨h.2.1, h.1, ⟨h.2.2.1.2, h.2.2.1.1⟩, h.2.2.2.symm⟩
+  exact ⟨h.2.1, h.1, ⟨⟨h.2.2.1.1.2, h.2.2.1.1.1⟩, by rw [beq_iff_eq] at *; exact h.2.2.1.2.symm⟩,
+    h.2.2.2.symm⟩
 
 theorem sref_refl {i : Nat} (h : ex.RW i) : ex.sref i i := by
   have h2 : (ex.ev i).isAccess = true := h.2
@@ -371,20 +374,20 @@ theorem at_intro {r : Rel} {c : Cell} {i j : Nat} (h : r i j) (hi : ex.touch c i
 
 /-- The source recorded for a byte is a write to that byte with the value read. -/
 theorem source_spec (hwf : ex.WellFormed) {c : Cell} {r w : Nat} (h : ex.rfAt c w r) :
-    ex.W w ∧ ex.touch c w ∧ w ≠ r ∧ (ex.ev w).writtenByte c = (ex.ev r).readByte c := by
+    ex.W w ∧ ex.touch c w ∧ w ≠ r ∧ (ex.ev w).writtenByte ex.layout c = (ex.ev r).readByte ex.layout c := by
   obtain ⟨hwn, hrn, hp⟩ := h
   simp only [Bool.and_eq_true, beq_iff_eq] at hp
   obtain ⟨⟨hR, ht⟩, hsrc⟩ := hp
   have ht' := touches_iff.1 ht
-  have hk : (ex.ev r).offset c < (ex.ev r).readWidth := by
+  have hk : (ex.ev r).offset ex.layout c < (ex.ev r).readWidth := by
     simp only [MemEvent.offset, MemEvent.readWidth, hR, ite_true]; omega
   have hok := hwf.rfSource r hrn _ hk
-  have hcell : (ex.ev r).cell ((ex.ev r).offset c) = c := by
-    obtain ⟨-, h2, h3, h4, h5, -⟩ := ht'
-    obtain ⟨hm, ⟨sc, b, a⟩⟩ := c
-    simp only at h2 h3 h4 h5
-    subst h2 h3 h4
-    simp only [MemEvent.cell, MemEvent.offset, Cell.mk.injEq, MemLoc.mk.injEq, true_and]
+  have hcell : (ex.ev r).cell ex.layout ((ex.ev r).offset ex.layout c) = c := by
+    obtain ⟨-, h2, h3, h5, -⟩ := ht'
+    obtain ⟨hm, al, ad⟩ := c
+    simp only at h2 h3 h5
+    subst h2 h3
+    simp only [MemEvent.cell, MemEvent.offset, Cell.mk.injEq, true_and]
     omega
   rw [hsrc] at hok
   simp only [srcOk, hcell, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hok
@@ -398,10 +401,10 @@ theorem source_spec (hwf : ex.WellFormed) {c : Cell} {r w : Nat} (h : ex.rfAt c 
 theorem source_cases (hwf : ex.WellFormed) {c : Cell} {r : Nat} (hR : ex.R r) (ht : ex.touch c r) :
     ex.initAt c r ∨ ∃ w, ex.rfAt c w r := by
   have ht' := touches_iff.1 ht.2
-  have hk : (ex.ev r).offset c < (ex.ev r).readWidth := by
+  have hk : (ex.ev r).offset ex.layout c < (ex.ev r).readWidth := by
     simp only [MemEvent.offset, MemEvent.readWidth, hR.2, ite_true]; omega
   have hok := hwf.rfSource r hR.1 _ hk
-  cases hsrc : ex.src r ((ex.ev r).offset c) with
+  cases hsrc : ex.src r ((ex.ev r).offset ex.layout c) with
   | none => exact .inl ⟨hR.1, by simp [hR.2, ht.2, hsrc]⟩
   | some w =>
     rw [hsrc] at hok
@@ -568,24 +571,23 @@ theorem eq_of_bytes {a b : UInt64} {w : Nat} (ha : a.toNat < 2 ^ (8 * w)) (hb : 
   · have hp : 2 ^ (8 * w) ≤ 2 ^ i := Nat.pow_le_pow_right (by decide) (by omega)
     rw [Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le ha hp), Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hb hp)]
 
-theorem sameFootprint_iff {e f : MemEvent} : e.sameFootprint f = true ↔
-    e.overlaps f = true ∧ e.loc.byteAddr = f.loc.byteAddr ∧ e.width = f.width := by
+theorem sameFootprint_iff {L : Layout} {e f : MemEvent} : e.sameFootprint L f = true ↔
+    e.overlaps L f = true ∧ (e.base L).addr = (f.base L).addr ∧ e.width = f.width := by
   simp [MemEvent.sameFootprint, and_assoc]
 
-theorem touches_congr {e f : MemEvent} (h : e.sameFootprint f = true) (c : Cell) :
-    e.touches c = f.touches c := by
+theorem touches_congr {L : Layout} {e f : MemEvent} (h : e.sameFootprint L f = true) (c : Cell) :
+    e.touches L c = f.touches L c := by
   rw [sameFootprint_iff] at h
   obtain ⟨ho, ha, hw⟩ := h
   simp only [MemEvent.overlaps, Bool.and_eq_true, beq_iff_eq] at ho
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, _⟩, _⟩, _⟩, _⟩ := ho
+  obtain ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, _⟩, _⟩, _⟩, _⟩ := ho
   simp only [MemEvent.touches, h1, h2, h3, h4, ha, hw]
-  rw [← h3, h5, h3]
 
-theorem cell_touches {e : MemEvent} (h : e.isAccess = true) {k : Nat} (hk : k < e.width) :
-    e.touches (e.cell k) = true ∧ e.offset (e.cell k) = k := by
+theorem cell_touches {L : Layout} {e : MemEvent} (h : e.isAccess = true) {k : Nat} (hk : k < e.width) :
+    e.touches L (e.cell L k) = true ∧ e.offset L (e.cell L k) = k := by
   rw [touches_iff]
   simp only [MemEvent.cell, MemEvent.offset]
-  refine ⟨⟨h, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩ <;> first | trivial | omega
+  refine ⟨⟨h, ?_, ?_, ?_, ?_⟩, ?_⟩ <;> first | trivial | omega
 
 theorem vals_lt (hwf : ex.WellFormed) {i : Nat} (h : ex.RW i) :
     (ex.ev i).readVal.toNat < 2 ^ (8 * (ex.ev i).width)
@@ -596,15 +598,15 @@ theorem vals_lt (hwf : ex.WellFormed) {i : Nat} (h : ex.RW i) :
 
 /-- A read that takes every byte from a write with its footprint returns the value written. -/
 theorem readVal_eq (hwf : ex.WellFormed) {w r : Nat} (hR : ex.R r) (hW : ex.W w)
-    (hf : (ex.ev w).sameFootprint (ex.ev r) = true)
+    (hf : (ex.ev w).sameFootprint ex.layout (ex.ev r) = true)
     (h : ∀ c, ex.touch c r → ex.rfAt c w r) : (ex.ev r).readVal = (ex.ev w).writtenVal := by
   have hrw : ex.RW r := ⟨hR.1, isAccess_of_isR hR.2⟩
   have hww : ex.RW w := ⟨hW.1, isAccess_of_isW hW.2⟩
   have hf' := sameFootprint_iff.1 hf
   refine eq_of_bytes (vals_lt hwf hrw).1 (by rw [← hf'.2.2]; exact (vals_lt hwf hww).2) fun k hk => ?_
-  have hc := cell_touches hrw.2 hk
+  have hc := cell_touches (L := ex.layout) hrw.2 hk
   have hs := (source_spec hwf (h _ ⟨hR.1, hc.1⟩)).2.2.2
-  have hoff : (ex.ev w).offset ((ex.ev r).cell k) = k := by
+  have hoff : (ex.ev w).offset ex.layout ((ex.ev r).cell ex.layout k) = k := by
     simp only [MemEvent.offset, MemEvent.cell, hf'.2.1]; omega
   simp only [MemEvent.writtenByte, MemEvent.readByte, hoff, hc.2] at hs
   exact hs.symm
@@ -614,7 +616,7 @@ hold at every byte of a read whose footprint is that of the write, the read retu
 written in the earlier epoch. -/
 theorem barrier_epoch_unique_read_value (hc : VulkanConsistent ex) {epochs : Nat} {epoch : Nat → Nat}
     (he : BarrierEpochs ex epochs epoch) (hv : EpochsVisible ex) {s : SemClass} {w r : Nat}
-    (hW : ex.W w) (hR : ex.R r) (hf : (ex.ev w).sameFootprint (ex.ev r) = true)
+    (hW : ex.W w) (hR : ex.R r) (hf : (ex.ev w).sameFootprint ex.layout (ex.ev r) = true)
     (hcell : ∀ c, ex.touch c r → SharedCell ex c s) (hlt : epoch w < epoch r)
     (hlast : ∀ w', ex.W w' → ex.sloc w' w → epoch w' = epoch w → w' ≠ w → ex.po w' w)
     (hnone : ∀ w', ex.W w' → ex.sloc w' w → epoch w < epoch w' → epoch r < epoch w' ∨ ex.po r w') :
@@ -631,7 +633,7 @@ and epochs. -/
 theorem disjoint_footprint_epoch_raceFree (hwf : ex.WellFormed) {epochs : Nat} {epoch : Nat → Nat}
     (he : BarrierEpochs ex epochs epoch) (hv : EpochsVisible ex)
     (hshared : ∀ i j, ex.sloc i j → (ex.ev i).thread ≠ (ex.ev j).thread →
-      ex.NONPRIV i ∧ ∃ s, ex.SC [s] i)
+      ex.NONPRIV i ∧ ex.NONPRIV j ∧ ∃ s, ex.SC [s] i ∧ ex.SC [s] j)
     (href : ∀ i j, ex.sloc i j → ex.sref i j)
     (hdisj : ∀ i j, ex.W i → ex.RW j → epoch i = epoch j → (ex.ev i).thread ≠ (ex.ev j).thread →
       ¬ ex.sloc i j) :
@@ -643,18 +645,7 @@ theorem disjoint_footprint_epoch_raceFree (hwf : ex.WellFormed) {epochs : Nat} {
   · rcases po_total hwf (sthd_iff.2 ⟨hrw.1.1, hrw.2.1, ht⟩) hne with h | h
     · exact .inl (locord_sameThread hs (href i j hs) h)
     · exact .inr (locord_sameThread (sloc_symm hs) (sref_symm (href i j hs)) h)
-  · obtain ⟨hni, s, hsi⟩ := hshared i j hs ht
-    obtain ⟨hnj, s', hsj'⟩ := hshared j i (sloc_symm hs) (Ne.symm ht)
-    -- the two accesses are in the same storage class
-    have hsj : ex.SC [s] j := by
-      obtain ⟨c, h1, h2⟩ := sloc_iff.1 hs
-      have e1 := (touches_iff.1 h1.2).2.1
-      have e2 := (touches_iff.1 h2.2).2.1
-      refine ⟨hsj'.1, ?_⟩
-      have := hsi.2
-      simp only [MemEvent.semClass?, ← e1, Bool.and_eq_true] at this
-      simp only [MemEvent.semClass?, ← e2, Bool.and_eq_true]
-      exact ⟨hrw.2.2, this.2⟩
+  · obtain ⟨hni, hnj, s, hsi, hsj⟩ := hshared i j hs ht
     rcases Nat.lt_trichotomy (epoch i) (epoch j) with h | h | h
     · exact .inl (he.locord_of_lt hv hwf hsi hsj hni hnj hs (href i j hs) h)
     · exfalso
@@ -663,6 +654,55 @@ theorem disjoint_footprint_epoch_raceFree (hwf : ex.WellFormed) {epochs : Nat} {
       · exact hdisj i j hW hrw.2 h ht hs
       · exact hdisj j i hW hrw.1 h.symm (Ne.symm ht) (sloc_symm hs)
     · exact .inr (he.locord_of_lt hv hwf hsj hsi hnj hni (sloc_symm hs) (sref_symm (href i j hs)) h)
+
+/-! ## Aliasing
+
+An access through one reference is not made available or visible to another by the shader, queue-family,
+workgroup and subgroup domains. Only the device domain relates distinct references. -/
+
+/-- A plain write is location-ordered before an access through another reference only by way of a
+device-domain availability operation. -/
+theorem aliased_locord {w e : Nat} (h : ex.locord w e) (hW : ¬ ex.R w) (hr : ¬ ex.sref w e) :
+    ∃ a, ex.AVDEVICE a ∧ ex.hb w a := by
+  rcases h.2 with ((((h | h) | h) | h) | h) | h
+  · exact absurd h.2 hr
+  · rw [Rel.stor_comp] at h; exact absurd h.1.1 hW
+  · rw [Rel.stor_comp] at h; exact absurd h.1 hW
+  · exact absurd h.1 hr
+  · rw [Rel.stor_comp] at h
+    obtain ⟨_, a, h1, h2⟩ := h
+    rw [Rel.stor_comp] at h2
+    exact ⟨a, h2.1, h1.1⟩
+  · rw [Rel.stor_comp] at h
+    obtain ⟨_, a, h1, h2⟩ := h
+    rw [Rel.stor_comp] at h2
+    exact ⟨a, h2.1, h1.1⟩
+
+/-- **Reading a write through an alias is a data race** unless a device-domain availability operation
+follows the write, whatever barriers, scopes, and availability and visibility semantics are used. -/
+theorem aliased_read_races (hc : VulkanConsistent ex) {c : Cell} {w r : Nat} (hrf : ex.rfAt c w r)
+    (hW : ¬ ex.R w) (hr : ¬ ex.sref w r) (hav : ∀ a, ex.AVDEVICE a → ¬ ex.hb w a) : ex.dr w r := by
+  have hs := source_spec hc.wf hrf
+  have hp := hrf.2.2
+  simp only [Bool.and_eq_true] at hp
+  have ht : ex.touch c r := ⟨hrf.2.1, hp.1.2⟩
+  refine ⟨sloc_iff.2 ⟨c, hs.2.1, ht⟩, ⟨⟨.inl (.inr ⟨hs.1, hrf.2.1, hp.1.1⟩), ?_⟩, hs.2.2.1⟩, ?_⟩
+  · exact fun hm => hr hm.1.1.1.2
+  · rintro (h | h)
+    · obtain ⟨a, ha, hwa⟩ := aliased_locord h hW hr
+      exact hav a ha hwa
+    · exact (hc.coherence c).not_two (.inl (.inl (.inr hrf))) (.inl (.inl (.inl (at_intro h ht hs.2.1))))
+
+/-- **The device domain orders aliases.** A write, a device-domain availability operation, a device-domain
+visibility operation and a read, each happening before the next, are location-ordered: no reference,
+storage class or non-private access is required. -/
+theorem deviceDomain_noRace {w a v r : Nat} (hW : ex.W w) (hR : ex.R r) (hs : ex.sloc w r)
+    (ha : ex.AVDEVICE a) (hv : ex.VISDEVICE v) (h₁ : ex.hb w a) (h₂ : ex.hb a v) (h₃ : ex.hb v r) :
+    ¬ ex.dr w r ∧ ¬ ex.dr r w := by
+  have hrw := sloc_rw hs
+  refine not_dr_of_locord ⟨hs, .inr ?_⟩
+  exact ⟨w, ⟨rfl, hW⟩, a, ⟨h₁, .inl (.inl (.inl (.inl ⟨hrw.1, ha⟩)))⟩, a, ⟨rfl, ha⟩, v, h₂, v, ⟨rfl, hv⟩,
+    r, ⟨h₃, .inl (.inl (.inl (.inr ⟨hv, hrw.2⟩)))⟩, rfl, hR⟩
 
 /-! ## Atomic read-modify-write -/
 
@@ -713,7 +753,7 @@ theorem before_of_filter {p : Nat → Bool} {l : List Nat} {i j : Nat}
       · exact .inr (ih h)
 
 theorem mutordatom_sameFootprint {i j : Nat} (h : ex.mutordatom i j) :
-    (ex.ev i).sameFootprint (ex.ev j) = true := h.1.1.1.1.2.2
+    (ex.ev i).sameFootprint ex.layout (ex.ev j) = true := h.1.1.1.1.2.2
 
 /-- **Concurrent read-modify-writes form one chain.** In a consistent execution the read-modify-writes `S`
 of a location can be listed `m₀, m₁, …` so that `m₀` reads initial memory and every `mₖ₊₁` reads the
@@ -790,7 +830,7 @@ theorem atomic_rmw_chain_total_unique (hc : VulkanConsistent ex) {S : Nat → Pr
 `v₀` return `v₀, v₀ + 1, …, v₀ + N - 1`, each exactly once: no slot is handed to two threads. -/
 theorem atomicAdd_tickets (hc : VulkanConsistent ex) {S : Nat → Prop} (hS : AtomicCounter ex S)
     {v₀ : UInt64}
-    (hinit : ∀ m k, S m → k < (ex.ev m).width → (ex.init ((ex.ev m).cell k)).toNat = byteOf v₀ k)
+    (hinit : ∀ m k, S m → k < (ex.ev m).width → (ex.init ((ex.ev m).cell ex.layout k)).toNat = byteOf v₀ k)
     (hadd : ∀ m, S m → (ex.ev m).writtenVal.toNat
       = ((ex.ev m).readVal.toNat + 1) % 2 ^ (8 * (ex.ev m).width)) :
     ∃ l : List Nat, l.Nodup ∧ (∀ m, m ∈ l ↔ S m) ∧
@@ -810,8 +850,8 @@ theorem atomicAdd_tickets (hc : VulkanConsistent ex) {S : Nat → Prop} (hS : At
       have hv0 : v₀.toNat < 2 ^ (8 * (ex.ev l[0]).width) := by have := hfit _ hSk; omega
       have : (ex.ev l[0]).readVal = v₀ := by
         refine eq_of_bytes (vals_lt hc.wf hrw).1 hv0 fun j hj => ?_
-        have hcl := cell_touches hrw.2 hj
-        have hi : ex.initAt ((ex.ev l[0]).cell j) l[0] := by
+        have hcl := cell_touches (L := ex.layout) hrw.2 hj
+        have hi : ex.initAt ((ex.ev l[0]).cell ex.layout j) l[0] := by
           simpa using hch 0 hk _ ⟨hR.1, hcl.1⟩
         have hsrc := hi.2
         simp only [Bool.and_eq_true, beq_iff_eq] at hsrc
@@ -860,7 +900,7 @@ structure Uniform (ex : Exec) : Prop where
 theorem rf'_iff (hu : Uniform ex) {c : Cell} {w r : Nat} (ht : ex.touch c r) :
     ex.rf' w r ↔ ex.rfAt c w r := by
   have ht' := touches_iff.1 ht.2
-  have ho : (ex.ev r).offset c < (ex.ev r).width := by simp only [MemEvent.offset]; omega
+  have ho : (ex.ev r).offset ex.layout c < (ex.ev r).width := by simp only [MemEvent.offset]; omega
   simp only [rf', rfAt, prel, Bool.and_eq_true, List.any_eq_true, List.mem_range, beq_iff_eq, ht.2]
   constructor
   · rintro ⟨h1, h2, h3, k, hk, h⟩; exact ⟨h1, h2, ⟨h3, trivial⟩, (hu.source r _ k ho hk).trans h⟩
@@ -869,7 +909,7 @@ theorem rf'_iff (hu : Uniform ex) {c : Cell} {w r : Nat} (ht : ex.touch c r) :
 theorem RFINIT_iff (hu : Uniform ex) {c : Cell} {r : Nat} (ht : ex.touch c r) :
     ex.RFINIT r ↔ ex.initAt c r := by
   have ht' := touches_iff.1 ht.2
-  have ho : (ex.ev r).offset c < (ex.ev r).width := by simp only [MemEvent.offset]; omega
+  have ho : (ex.ev r).offset ex.layout c < (ex.ev r).width := by simp only [MemEvent.offset]; omega
   simp only [RFINIT, initAt, isel, Bool.and_eq_true, List.any_eq_true, List.mem_range, beq_iff_eq, ht.2]
   constructor
   · rintro ⟨h1, h3, k, hk, h⟩; exact ⟨h1, ⟨h3, trivial⟩, (hu.source r _ k ho hk).trans h⟩
@@ -893,7 +933,7 @@ theorem coherence_iff_eventLevel (hwf : ex.WellFormed) (hu : Uniform ex) :
     have h' := h.2.2
     simp only [Bool.and_eq_true, List.any_eq_true, List.mem_range, beq_iff_eq] at h'
     obtain ⟨hR, k, hk, _⟩ := h'
-    have hc := cell_touches (isAccess_of_isR hR) hk
+    have hc := cell_touches (L := ex.layout) (isAccess_of_isR hR) hk
     have hr := (rf'_iff hu ⟨h.2.1, hc.1⟩).1 h
     exact sloc_iff.2 ⟨_, (source_spec hwf hr).2.1, h.2.1, hc.1⟩
   have step : ∀ {c i j}, ex.touch c i →
@@ -965,6 +1005,9 @@ end Exec
 #leanspv_verify_axioms Exec.barrier_epoch_unique_read_source
 #leanspv_verify_axioms Exec.barrier_epoch_unique_read_value
 #leanspv_verify_axioms Exec.disjoint_footprint_epoch_raceFree
+#leanspv_verify_axioms Exec.aliased_locord
+#leanspv_verify_axioms Exec.aliased_read_races
+#leanspv_verify_axioms Exec.deviceDomain_noRace
 #leanspv_verify_axioms Exec.rmw_atomicity
 #leanspv_verify_axioms Exec.atomic_rmw_chain_total_unique
 #leanspv_verify_axioms Exec.atomicAdd_tickets

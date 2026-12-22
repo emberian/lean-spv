@@ -1,4 +1,5 @@
 import LeanSpv.Binary.Operands
+import LeanSpv.Grammar.Capabilities
 import Std.Data.HashSet
 
 /-!
@@ -166,6 +167,16 @@ def flatten (v : ModuleView) : List Inst :=
     (v.executionModes ++ (v.sources ++ (v.names ++ (v.processed ++ (v.annotations ++ (v.globals ++
       (v.functions.flatMap (·.flatten) ++ v.trailing)))))))))))
 
+/-- Capabilities named by `OpCapability`. -/
+def declaredCaps (v : ModuleView) : List Capability :=
+  v.capabilities.filterMap fun i => (i.firstOfKind? .Capability).bind Capability.ofWord?
+
+/-- Capabilities declared directly or by implication (`Capability.mem_closure`). -/
+def declaredCapsClosure (v : ModuleView) : List Capability := Capability.closure v.declaredCaps
+
+/-- Names of the declared extensions. -/
+def extensionNames (v : ModuleView) : List String := v.extensions.filterMap (·.string?)
+
 /-- Result ids, in order of definition. -/
 def definedIds (v : ModuleView) : List Id := v.flatten.filterMap (·.resultId?)
 
@@ -183,6 +194,12 @@ inductive ValidateError where
   | idOutOfBounds (op : Opcode) (id bound : Id)
   | duplicateId (id : Id)
   | undefinedId (op : Opcode) (id : Id)
+  /-- The id that fixes the width of a literal is defined only after the literal. -/
+  | lateWidth (op : Opcode) (id : Id)
+  /-- None of the capabilities that enable the instruction or operand is declared. -/
+  | missingCapability (op : Opcode) (operand : Option (OperandKind × UInt32)) (oneOf : List Capability)
+  /-- No declared capability allows a numeric type of this width. -/
+  | badWidth (op : Opcode) (width : UInt32) (oneOf : List Capability)
   /-- A branch or merge instruction names something other than a block of its function. -/
   | badTarget (function block target : Id)
   | branchToEntry (function block : Id)
@@ -205,6 +222,11 @@ instance : ToString ValidateError where
     | .idOutOfBounds o i b => s!"{o} uses id {i}, outside 1..{b - 1}"
     | .duplicateId i => s!"id {i} is defined twice"
     | .undefinedId o i => s!"{o} uses id {i}, which nothing defines"
+    | .lateWidth o i => s!"{o} has literals whose width depends on id {i}, which is not defined before it"
+    | .missingCapability o none cs => s!"{o} needs one of the capabilities {cs}"
+    | .missingCapability o (some (k, w)) cs => s!"{o} with {k} {w} needs one of the capabilities {cs}"
+    | .badWidth o w [] => s!"{o} cannot have width {w}"
+    | .badWidth o w cs => s!"{o} of width {w} needs one of the capabilities {cs}"
     | .badTarget f b t => s!"function {f}, block {b}: target {t} is not a block of the function"
     | .branchToEntry f b => s!"function {f}, block {b}: branch to the entry block"
     | .mergeNotLast f b => s!"function {f}, block {b}: merge instruction not directly before the terminator"
@@ -457,6 +479,152 @@ theorem checkIds_ok {bound : Id} {is : List Inst} (h : checkIds bound is = .ok (
   · intro i hi x hx
     simpa using (hm x).mp ((hall i hi).2 x hx)
 
+/-- What `checkWidthOrder` establishes: the id that fixes the width of a literal is defined earlier.
+A reader that goes through the file once depends on it, and the block order rule of §2.16.1 (blocks
+appear before all blocks they dominate) gives it for the selector of every valid `OpSwitch`. -/
+def WidthOrder (is : List Inst) : Prop :=
+  ∀ before i after, is = before ++ i :: after → ∀ x, i.widthId? = some x →
+    x ∈ before.filterMap (·.resultId?)
+
+def checkWidthOrder (is : List Inst) (seen : Std.HashSet Id) : Except ValidateError Unit :=
+  match is with
+  | [] => .ok ()
+  | i :: is =>
+    match i.widthId?.filter (· ∉ seen) with
+    | some x => .error (.lateWidth i.op x)
+    | none => checkWidthOrder is (i.resultId?.elim seen seen.insert)
+
+theorem checkWidthOrder_ok {is : List Inst} {seen : Std.HashSet Id}
+    (h : checkWidthOrder is seen = .ok ()) : ∀ before i after, is = before ++ i :: after →
+      ∀ x, i.widthId? = some x → x ∈ seen ∨ x ∈ before.filterMap (·.resultId?) := by
+  induction is generalizing seen with
+  | nil => intro before i after h; simp at h
+  | cons j is ih =>
+    simp only [checkWidthOrder] at h
+    split at h
+    · simp at h
+    rename_i hj
+    intro before i after heq x hx
+    cases before with
+    | nil =>
+      simp only [List.nil_append, List.cons.injEq] at heq
+      rw [← heq.1] at hx
+      rw [hx] at hj
+      left
+      simpa [Option.filter] using hj
+    | cons k before =>
+      simp only [List.cons_append, List.cons.injEq] at heq
+      rcases ih h before i after heq.2 x hx with hs | hs
+      · rw [heq.1] at hs
+        cases hk : k.resultId? with
+        | none => rw [hk] at hs; exact .inl hs
+        | some y =>
+          rw [hk] at hs
+          simp only [Option.elim, Std.HashSet.mem_insert, beq_iff_eq] at hs
+          rcases hs with rfl | hs
+          · right; simp [hk]
+          · exact .inl hs
+      · right
+        rw [List.filterMap_cons]
+        split
+        · exact hs
+        · exact List.mem_cons_of_mem _ hs
+
+/-! ### Capabilities -/
+
+/-- What a module enables: its declared capabilities, with implications, and its extensions. -/
+structure Enabling where
+  caps : List Capability
+  exts : List String
+
+def ModuleView.enabling (v : ModuleView) : Enabling := ⟨v.declaredCapsClosure, v.extensionNames⟩
+
+/-- One of `oneOf` is declared; an empty list asks for nothing. -/
+def Enabling.HasOneOf (e : Enabling) (oneOf : List Capability) : Prop :=
+  oneOf = [] ∨ ∃ c ∈ oneOf, c ∈ e.caps
+
+instance (e : Enabling) (oneOf : List Capability) : Decidable (e.HasOneOf oneOf) :=
+  inferInstanceAs (Decidable (_ ∨ _))
+
+/-- `SPV_AMD_shader_ballot` enables the instructions it introduces without a capability. -/
+def Enabling.exemptOp (e : Enabling) (o : Opcode) : Bool :=
+  o.extensions.contains "SPV_AMD_shader_ballot" && e.exts.contains "SPV_AMD_shader_ballot"
+
+/-- Operands that need no capability although the grammar lists some: a decoration may mention the
+builtins `PointSize`, `ClipDistance` and `CullDistance` freely (only using such a variable needs the
+capability), and `SPV_AMD_shader_ballot` brings the group operations it uses. -/
+def Enabling.exemptOperand (e : Enabling) (o : Operand) : Bool :=
+  match o.kind, o.words with
+  | .BuiltIn, w :: _ =>
+    [BuiltIn.PointSize, .ClipDistance, .CullDistance].any (·.toWord == w)
+  | .GroupOperation, w :: _ => decide (w ≤ 2) && e.exts.contains "SPV_AMD_shader_ballot"
+  | _, _ => false
+
+/-- Capabilities any one of which allows an integer type of this width; `none` if nothing does. The
+storage capabilities allow the types they store. -/
+def intWidthCaps (width : UInt32) : Option (List Capability) :=
+  if width = 32 then some []
+  else if width = 0 then none
+  else if width = 8 then some [.Int8, .StorageBuffer8BitAccess, .UniformAndStorageBuffer8BitAccess,
+    .StoragePushConstant8, .WorkgroupMemoryExplicitLayout8BitAccessKHR]
+  else if width = 16 then some [.Int16, .StorageBuffer16BitAccess, .UniformAndStorageBuffer16BitAccess,
+    .StoragePushConstant16, .StorageInputOutput16, .WorkgroupMemoryExplicitLayout16BitAccessKHR]
+  else if width = 64 then some [.Int64]
+  else if width = 4 then some [.Int4TypeINTEL, .ArbitraryPrecisionIntegersALTERA]
+  else some [.ArbitraryPrecisionIntegersALTERA]
+
+/-- The same for floating-point types without an explicit encoding. (An encoding is an operand with
+its own capability.) -/
+def floatWidthCaps (width : UInt32) : Option (List Capability) :=
+  if width = 32 then some []
+  else if width = 16 then some [.Float16, .Float16Buffer, .StorageBuffer16BitAccess,
+    .UniformAndStorageBuffer16BitAccess, .StoragePushConstant16, .StorageInputOutput16,
+    .WorkgroupMemoryExplicitLayout16BitAccessKHR]
+  else if width = 64 then some [.Float64]
+  else none
+
+def Enabling.halfFloatExtension (e : Enabling) : Bool :=
+  e.exts.contains "SPV_AMD_gpu_shader_half_float" ||
+    e.exts.contains "SPV_AMD_gpu_shader_half_float_fetch"
+
+/-- The declared capabilities allow the numeric type that `i` declares, if it declares one. -/
+def Enabling.WidthOk (e : Enabling) (i : Inst) : Prop :=
+  match i.op, i.raw.operands[1]? with
+  | .OpTypeInt, some width => ∃ cs, intWidthCaps width = some cs ∧ e.HasOneOf cs
+  | .OpTypeFloat, some width =>
+    2 < i.raw.operands.size ∨ (width = 16 ∧ e.halfFloatExtension = true) ∨
+      ∃ cs, floatWidthCaps width = some cs ∧ e.HasOneOf cs
+  | _, _ => True
+
+instance (e : Enabling) (o : Option (List Capability)) :
+    Decidable (∃ cs, o = some cs ∧ e.HasOneOf cs) :=
+  match o with
+  | none => .isFalse (by simp)
+  | some cs => decidable_of_iff (e.HasOneOf cs) (by simp)
+
+instance (e : Enabling) (i : Inst) : Decidable (e.WidthOk i) := by
+  unfold Enabling.WidthOk; split <;> infer_instance
+
+/-- The module enables the instruction, each of its operands and the type it declares. -/
+structure CapabilitiesOk (e : Enabling) (i : Inst) : Prop where
+  op       : e.exemptOp i.op = true ∨ i.op.capabilities = [] ∨ ∃ c ∈ i.op.capabilities, c ∈ e.caps
+  operands : ∀ o ∈ i.operands.toList, e.exemptOperand o = true ∨ ∀ oneOf ∈ o.capabilities, e.HasOneOf oneOf
+  width    : e.WidthOk i
+
+def badWidthError (i : Inst) : ValidateError :=
+  let width := (i.raw.operands[1]?).getD 0
+  .badWidth i.op width
+    (((if i.op = .OpTypeInt then intWidthCaps else floatWidthCaps) width).getD [])
+
+def checkCapabilities (e : Enabling) (i : Inst) : Except ValidateError Unit := do
+  require (e.exemptOp i.op = true ∨ e.HasOneOf i.op.capabilities)
+    (.missingCapability i.op none i.op.capabilities)
+  checkAll (fun o => if e.exemptOperand o then .ok () else
+      checkAll (fun cs => require (e.HasOneOf cs)
+        (.missingCapability i.op (some (o.kind, o.words.headD 0)) cs)) o.capabilities)
+    i.operands.toList
+  require (e.WidthOk i) (badWidthError i)
+
 /-- Merge instructions pair with specific terminators. -/
 def mergeFits (merge terminator : Opcode) : Bool :=
   match merge, terminator with
@@ -489,6 +657,18 @@ def checkBlock (f entry : Id) (labels : Std.HashSet Id) (b : BasicBlock) :
 /-- Sequencing succeeds when both parts do. -/
 theorem seq_ok {ε} {a b : Except ε Unit} : (a >>= fun _ => b) = .ok () ↔ a = .ok () ∧ b = .ok () := by
   cases a <;> simp [bind, Except.bind]
+
+theorem checkCapabilities_ok {e : Enabling} {i : Inst} (h : checkCapabilities e i = .ok ()) :
+    CapabilitiesOk e i := by
+  simp only [checkCapabilities, seq_ok] at h
+  obtain ⟨h1, h2, h3⟩ := h
+  refine ⟨require_ok.mp h1, ?_, require_ok.mp h3⟩
+  intro o ho
+  have := checkAll_ok h2 o ho
+  simp only at this
+  split at this
+  · exact .inl ‹_›
+  · exact .inr fun cs hcs => require_ok.mp (checkAll_ok this cs hcs)
 
 theorem checkBlock_ok {f entry : Id} {labels : List Id} {b : BasicBlock}
     (h : checkBlock f entry (.ofList labels) b = .ok ()) : BlockOk entry labels b := by
@@ -556,7 +736,9 @@ def checkVersion (w : UInt32) : Except ValidateError Unit :=
 def checkView (v : ModuleView) : Except ValidateError Unit := do
   checkVersion v.header.version
   checkIds v.header.bound v.flatten
+  checkWidthOrder v.flatten {}
   checkAll checkFunction v.functions
+  checkAll (checkCapabilities v.enabling) v.flatten
   checkVariables v
   checkDeclarations v.functions
   checkEntryPoints v
@@ -580,7 +762,10 @@ structure ValidView (m : RawModule) (v : ModuleView) : Prop where
   /-- Opcodes and operands are readings of the raw words. -/
   faithful : ∀ i ∈ v.flatten, i.Faithful
   ids      : IdsOk m.header.bound v.flatten
+  widths   : WidthOrder v.flatten
   blocks   : ∀ f ∈ v.functions, ∀ b ∈ f.blocks, BlockOk (f.labels.headD 0) f.labels b
+  /-- Every instruction, operand and numeric type is enabled by the declared capabilities. -/
+  capabilities : ∀ i ∈ v.flatten, CapabilitiesOk v.enabling i
 
 theorem validate_sound {m : RawModule} {v : ModuleView} (h : validate m = .ok v) : ValidView m v := by
   unfold validate at h
@@ -597,11 +782,14 @@ theorem validate_sound {m : RawModule} {v : ModuleView} (h : validate m = .ok v)
   obtain ⟨hraw, hfaith⟩ := typeInsts_sound his
   obtain ⟨hflat, hheader⟩ := splitModule_flatten hv
   simp only [checkView, seq_ok] at hc
-  obtain ⟨-, hids, hfun, -⟩ := hc
-  refine ⟨hheader, by rw [hflat, hraw], ?_, hheader ▸ checkIds_ok hids, ?_⟩
+  obtain ⟨-, hids, hwidth, hfun, hcaps, -⟩ := hc
+  refine ⟨hheader, by rw [hflat, hraw], ?_, hheader ▸ checkIds_ok hids, ?_, ?_,
+    fun i hi => checkCapabilities_ok (checkAll_ok hcaps i hi)⟩
   · intro i hi
     rw [hflat] at hi
     exact hfaith i (by simpa using hi)
+  · intro before i after heq x hx
+    simpa using checkWidthOrder_ok hwidth before i after heq x hx
   · intro f hf b hb
     exact checkBlock_ok (checkAll_ok (checkAll_ok hfun f hf) b hb)
 

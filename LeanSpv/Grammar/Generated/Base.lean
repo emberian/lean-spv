@@ -279,12 +279,6 @@ structure OperandSpec where
   name  : String := ""
   deriving DecidableEq, Repr, Inhabited
 
-/-- Table row for an enumerant of a kind whose Lean type lives in `LeanSpv.Core.Types`. -/
-structure EnumerantInfo where
-  name   : String
-  value  : UInt32
-  params : List OperandSpec := []
-  deriving DecidableEq, Repr, Inhabited
 
 /-- SPIR-V `Capability` (324 values). -/
 inductive Capability where
@@ -2651,8 +2645,8 @@ end Capability
 /-- Extra operands that follow this enumerant. -/
 def Capability.params : Capability → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant (for a capability: the ones it implicitly declares). -/
-def Capability.capabilities : Capability → List Capability
+/-- Capabilities that declaring this one declares as well (direct implications only). -/
+def Capability.implies : Capability → List Capability
   | .Shader => [.Matrix]
   | .Geometry => [.Shader]
   | .Tessellation => [.Shader]
@@ -2807,6 +2801,14 @@ def Capability.capabilities : Capability → List Capability
   | .DotProductBFloat16AccVALVE => [.BFloat16TypeKHR]
   | .DotProductFloat8AccFloat32VALVE => [.Float8EXT]
   | _ => []
+
+/-- Table row for an enumerant of a kind whose Lean type lives in `LeanSpv.Core.Types`. -/
+structure EnumerantInfo where
+  name         : String
+  value        : UInt32
+  params       : List OperandSpec
+  capabilities : List Capability
+  deriving DecidableEq, Repr, Inhabited
 
 #leanspv_verify_axioms Capability.ofWord?_toWord
 #leanspv_verify_axioms Capability.toWord_of_ofWord?

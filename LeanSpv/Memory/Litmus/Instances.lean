@@ -162,7 +162,8 @@ theorem swap_raceFree (hwf : (swap a b rf co).WellFormed) : VulkanRaceFree (swap
   refine disjoint_footprint_epoch_raceFree hwf swap_epochs swap_visible (fun i j hs _ => ?_)
     (fun i j hs => ?_) (fun i j hW hj he ht hs => ?_)
   · rcases acc hs with rfl | rfl | rfl | rfl <;>
-      exact ⟨⟨hs.1, rfl⟩, .workgroup, hs.1, rfl⟩
+      rcases acc (sloc_symm hs) with rfl | rfl | rfl | rfl <;>
+      exact ⟨⟨hs.1, rfl⟩, ⟨hs.2.1, rfl⟩, .workgroup, ⟨hs.1, rfl⟩, hs.2.1, rfl⟩
   · refine ⟨hs.1, hs.2.1, ?_⟩
     rcases acc hs with rfl | rfl | rfl | rfl <;> rcases acc (sloc_symm hs) with rfl | rfl | rfl | rfl <;>
       rfl

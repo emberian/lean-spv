@@ -159,5 +159,74 @@ def OperandKind.enumParams? (k : OperandKind) (w : UInt32) : Option (List Operan
   | .TensorOperands => maskParams? (TensorOperandsBit.all.map fun b => (b.toWord, b.params)) w
   | _ => none
 
+/-- Requirements of the bits set in `w`: each needs one capability from its own list. -/
+def maskCaps (rows : List (UInt32 × List Capability)) (w : UInt32) : List (List Capability) :=
+  rows.filterMap fun r => if w &&& r.1 = 0 ∨ r.2 = [] then none else some r.2
+
+/-- Capability requirements of the operand word `w`: from every list, at least one capability must be
+declared. A value has at most one list; a mask has one for each set bit that needs a capability. -/
+def OperandKind.enumCaps (k : OperandKind) (w : UInt32) : List (List LeanSpv.Grammar.Capability) :=
+  match k with
+  | .ImageOperands => maskCaps (ImageOperandsBit.all.map fun b => (b.toWord, b.capabilities)) w
+  | .FPFastMathMode => maskCaps (FPFastMathModeBit.all.map fun b => (b.toWord, b.capabilities)) w
+  | .SelectionControl => maskCaps (SelectionControlBit.all.map fun b => (b.toWord, b.capabilities)) w
+  | .LoopControl => maskCaps (LoopControlBit.all.map fun b => (b.toWord, b.capabilities)) w
+  | .FunctionControl => maskCaps (FunctionControlBit.all.map fun b => (b.toWord, b.capabilities)) w
+  | .MemorySemantics => maskCaps (MemorySemantics.enumerants.map fun r => (r.value, r.capabilities)) w
+  | .MemoryAccess => maskCaps (MemoryAccessBit.all.map fun b => (b.toWord, b.capabilities)) w
+  | .KernelProfilingInfo => maskCaps (KernelProfilingInfoBit.all.map fun b => (b.toWord, b.capabilities)) w
+  | .RayFlags => maskCaps (RayFlagsBit.all.map fun b => (b.toWord, b.capabilities)) w
+  | .FragmentShadingRate => maskCaps (FragmentShadingRateBit.all.map fun b => (b.toWord, b.capabilities)) w
+  | .RawAccessChainOperands => maskCaps (RawAccessChainOperandsBit.all.map fun b => (b.toWord, b.capabilities)) w
+  | .SourceLanguage => ((SourceLanguage.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .ExecutionModel => ((ExecutionModel.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .AddressingModel => ((AddressingModel.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .MemoryModel => ((MemoryModel.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .ExecutionMode => ((ExecutionMode.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .StorageClass => ((StorageClass.enumerants.find? (·.value == w)).map fun r => [r.capabilities]).getD []
+  | .Dim => ((Dim.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .SamplerAddressingMode => ((SamplerAddressingMode.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .SamplerFilterMode => ((SamplerFilterMode.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .ImageFormat => ((ImageFormat.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .ImageChannelOrder => ((ImageChannelOrder.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .ImageChannelDataType => ((ImageChannelDataType.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .FPRoundingMode => ((FPRoundingMode.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .FPDenormMode => ((FPDenormMode.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .QuantizationModes => ((QuantizationModes.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .FPOperationMode => ((FPOperationMode.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .OverflowModes => ((OverflowModes.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .LinkageType => ((LinkageType.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .AccessQualifier => ((AccessQualifier.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .HostAccessQualifier => ((HostAccessQualifier.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .FunctionParameterAttribute => ((FunctionParameterAttribute.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .Decoration => ((Decoration.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .BuiltIn => ((BuiltIn.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .Scope => ((Scope.enumerants.find? (·.value == w)).map fun r => [r.capabilities]).getD []
+  | .GroupOperation => ((GroupOperation.enumerants.find? (·.value == w)).map fun r => [r.capabilities]).getD []
+  | .KernelEnqueueFlags => ((KernelEnqueueFlags.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .Capability => ((Capability.ofWord? w).map fun x => [x.implies]).getD []
+  | .RayQueryIntersection => ((RayQueryIntersection.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .RayQueryCommittedIntersectionType => ((RayQueryCommittedIntersectionType.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .RayQueryCandidateIntersectionType => ((RayQueryCandidateIntersectionType.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .PackedVectorFormat => ((PackedVectorFormat.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .CooperativeMatrixOperands => maskCaps (CooperativeMatrixOperandsBit.all.map fun b => (b.toWord, b.capabilities)) w
+  | .CooperativeMatrixLayout => ((CooperativeMatrixLayout.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .CooperativeMatrixUse => ((CooperativeMatrixUse.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .CooperativeMatrixReduce => maskCaps (CooperativeMatrixReduceBit.all.map fun b => (b.toWord, b.capabilities)) w
+  | .TensorClampMode => ((TensorClampMode.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .TensorAddressingOperands => maskCaps (TensorAddressingOperandsBit.all.map fun b => (b.toWord, b.capabilities)) w
+  | .InitializationModeQualifier => ((InitializationModeQualifier.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .LoadCacheControl => ((LoadCacheControl.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .StoreCacheControl => ((StoreCacheControl.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .NamedMaximumNumberOfRegisters => ((NamedMaximumNumberOfRegisters.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .MatrixMultiplyAccumulateOperands => maskCaps (MatrixMultiplyAccumulateOperandsBit.all.map fun b => (b.toWord, b.capabilities)) w
+  | .FPEncoding => ((FPEncoding.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .CooperativeVectorMatrixLayout => ((CooperativeVectorMatrixLayout.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .ComponentType => ((ComponentType.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .GatherModes => ((GatherModes.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .AccessShape => ((AccessShape.ofWord? w).map fun x => [x.capabilities]).getD []
+  | .TensorOperands => maskCaps (TensorOperandsBit.all.map fun b => (b.toWord, b.capabilities)) w
+  | _ => []
+
 
 end LeanSpv.Grammar

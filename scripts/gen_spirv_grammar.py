@@ -299,12 +299,6 @@ structure OperandSpec where
   name  : String := ""
   deriving DecidableEq, Repr, Inhabited
 
-/-- Table row for an enumerant of a kind whose Lean type lives in `LeanSpv.Core.Types`. -/
-structure EnumerantInfo where
-  name   : String
-  value  : UInt32
-  params : List OperandSpec := []
-  deriving DecidableEq, Repr, Inhabited
 """)
 
     cap_name = {n: c["name"] for c in enums["Capability"] for n in [c["name"], *c["aliases"]]}
@@ -331,7 +325,7 @@ structure EnumerantInfo where
             e(f"def {k}.enumerants : List EnumerantInfo := [")
             for i, r in enumerate(rows):
                 ps = llist(map(spec, r.get("parameters", [])))
-                e(f"  ⟨{lstr(r['name'])}, {r['value']}, {ps}⟩" + ("," if i + 1 < len(rows) else "]"))
+                e(f"  ⟨{lstr(r['name'])}, {r['value']}, {ps}, {caps(r)}⟩" + ("," if i + 1 < len(rows) else "]"))
             e()
             continue
         if category[k] == "BitEnum":
@@ -343,11 +337,23 @@ structure EnumerantInfo where
         e("/-- Extra operands that follow this enumerant. -/")
         e.partial_match(f"def {ty}.params : {ty} → List OperandSpec", params(rows), "[]", len(rows))
         e()
-        e("/-- Capabilities any one of which enables this enumerant"
-          + (" (for a capability: the ones it implicitly declares)." if k == "Capability" else ".") + " -/")
-        e.partial_match(f"def {ty}.capabilities : {ty} → List Capability",
+        if k == "Capability":
+            fn, doc = "implies", "Capabilities that declaring this one declares as well (direct implications only)."
+        else:
+            fn, doc = "capabilities", "Capabilities any one of which enables this enumerant; empty if it needs none."
+        e(f"/-- {doc} -/")
+        e.partial_match(f"def {ty}.{fn} : {ty} → List Capability",
                         [(r["name"], caps(r)) for r in rows if r.get("capabilities")], "[]", len(rows))
         e()
+        if k == "Capability":
+            e("""/-- Table row for an enumerant of a kind whose Lean type lives in `LeanSpv.Core.Types`. -/
+structure EnumerantInfo where
+  name         : String
+  value        : UInt32
+  params       : List OperandSpec
+  capabilities : List Capability
+  deriving DecidableEq, Repr, Inhabited
+""")
         if category[k] == "BitEnum":
             e.mask(k, rows)
 
@@ -377,6 +383,28 @@ def maskParams? (rows : List (UInt32 × List OperandSpec)) (w : UInt32) : Option
             rhs = f"({ident(k)}.ofWord? w).map (·.params)"
         e(f"  | .{ident(k)} => {rhs}")
     e("  | _ => none")
+    e()
+
+    e("""/-- Requirements of the bits set in `w`: each needs one capability from its own list. -/
+def maskCaps (rows : List (UInt32 × List Capability)) (w : UInt32) : List (List Capability) :=
+  rows.filterMap fun r => if w &&& r.1 = 0 ∨ r.2 = [] then none else some r.2
+""")
+    e("/-- Capability requirements of the operand word `w`: from every list, at least one capability must be")
+    e("declared. A value has at most one list; a mask has one for each set bit that needs a capability. -/")
+    e("def OperandKind.enumCaps (k : OperandKind) (w : UInt32) : List (List LeanSpv.Grammar.Capability) :=")
+    e("  match k with")
+    for k in enums:
+        fn = "implies" if k == "Capability" else "capabilities"
+        if k in CORE_KINDS:
+            rows = f"{k}.enumerants.map fun r => (r.value, r.capabilities)"
+            rhs = (f"maskCaps ({rows}) w" if category[k] == "BitEnum"
+                   else f"(({k}.enumerants.find? (·.value == w)).map fun r => [r.capabilities]).getD []")
+        elif category[k] == "BitEnum":
+            rhs = f"maskCaps ({k}Bit.all.map fun b => (b.toWord, b.capabilities)) w"
+        else:
+            rhs = f"(({ident(k)}.ofWord? w).map fun x => [x.{fn}]).getD []"
+        e(f"  | .{ident(k)} => {rhs}")
+    e("  | _ => []")
     e()
 
     e = opcodes = Part("Opcodes", f"{spec_name}: instructions", [f"{gen}.Base"])

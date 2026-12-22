@@ -202,9 +202,9 @@ theorem isAccess_kind {e : MemEvent} (h : e.isAccess = true) :
   unfold MemEvent.isAccess MemEvent.isR MemEvent.isW at h
   cases hk : e.kind <;> simp_all
 
-/-- Accesses to a common byte go through one reference. -/
+/-- Without aliases, accesses to a common byte go through one reference. -/
 theorem sref_of_sloc (h : ex.events = toGraph (D.graph R)) (hr : ex.refs = (D.graph R).map Dispatch.refOf)
-    {i j : Nat} (hs : ex.sloc i j) : ex.sref i j := by
+    (hl : ex.layout = .distinct) {i j : Nat} (hs : ex.sloc i j) : ex.sref i j := by
   have hrw := sloc_rw hs
   have key : ∀ {i}, ex.RW i → ex.refs.getD i 0 =
       (ex.ev i).loc.binding * 2 ^ 32 + (ex.ev i).loc.storageClass.toWord.toNat := by
@@ -217,12 +217,13 @@ theorem sref_of_sloc (h : ex.events = toGraph (D.graph R)) (hr : ex.refs = (D.gr
       Option.getD_some, Dispatch.refOf, MemEvent.loc]
     rcases isAccess_kind hi.2 with ⟨l, w, v, a, hx⟩ | ⟨l, w, v, a, hx⟩ | ⟨l, w, v, v', hx⟩ <;>
       rw [← hk, hx]
-  obtain ⟨c, h1, h2⟩ := sloc_iff.1 hs
-  have e1 := touches_iff.1 h1.2
-  have e2 := touches_iff.1 h2.2
-  have hq : ex.refs.getD i 0 = ex.refs.getD j 0 := by
-    rw [key hrw.1, key hrw.2, ← e1.2.1, ← e1.2.2.1, ← e2.2.1, ← e2.2.2.1]
-  exact ⟨hrw.1.1, hrw.2.1, by simp only [Bool.and_eq_true]; exact ⟨⟨hrw.1.2, hrw.2.2⟩, by rw [hq]; exact Nat.beq_refl _⟩⟩
+  obtain ⟨hsc, hb, -⟩ := sloc_distinct hl hs
+  have hq : ex.refs.getD i 0 = ex.refs.getD j 0 := by rw [key hrw.1, key hrw.2, hsc, hb]
+  refine ⟨hrw.1.1, hrw.2.1, ?_⟩
+  simp only [Bool.and_eq_true, beq_iff_eq]
+  refine ⟨⟨⟨hrw.1.2, hrw.2.2⟩, ?_⟩, by rw [hq]; exact Nat.beq_refl _⟩
+  rw [hl]
+  simp [MemEvent.bindingRef, Layout.distinct, hsc, hb]
 
 theorem renumber_same (tr : List Emit) (e : Emit) :
     (Dispatch.renumber tr e).thread = e.thread ∧ (Dispatch.renumber tr e).poIndex = e.poIndex ∧
@@ -266,13 +267,14 @@ structure Staged (D : Dispatch) (R : D.Runs) (ex : Memory.Exec) : Prop where
       wgBarriers (R.trace w g') ((D.env w g').tid t')
   events : ex.events = toGraph (D.graph R)
   refs : ex.refs = (D.graph R).map Dispatch.refOf
+  layout : ex.layout = .distinct
   ssw : ex.ssw = D.ssw R
   consistent : VulkanConsistent ex
 
 theorem _root_.LeanSpv.Vulkan.VulkanDispatchExec.staged {pol : SimtStepPolicy}
     (h : VulkanDispatchExec pol D R ex) : Staged D R ex := by
   obtain ⟨R', h1, h2, h3, -, h'⟩ := vulkanDispatch_sso h
-  refine ⟨fun w g => ⟨_, h1 ▸ (h'.run w g).exec⟩, fun w g g' t t' ht ht' => ?_, h.events, h.refs, h.ssw,
+  refine ⟨fun w g => ⟨_, h1 ▸ (h'.run w g).exec⟩, fun w g g' t t' ht ht' => ?_, h.events, h.refs, h.layout, h.ssw,
     h.consistent⟩
   rw [h.together w g t ht, h.together w g' t' ht', h.aligned w g g']
 
@@ -578,13 +580,11 @@ theorem shader_locord {i j : Nat} (hi : D.IsShader R i) (hj : D.IsShader R j) (h
   obtain ⟨⟨hni, ⟨c, hsi, hc⟩, hav, -⟩, hwg, -⟩ := hd i j hi hj hs hcf ht
   obtain ⟨⟨hnj, -, -, hvis⟩, -⟩ := hd j i hj hi (sloc_symm hs) hcf.symm (Ne.symm ht)
   have hsj : ex.SC [c] j := by
-    obtain ⟨x, h1, h2⟩ := sloc_iff.1 hs
-    have e1 := (touches_iff.1 h1.2).2.1
-    have e2 := (touches_iff.1 h2.2).2.1
+    have e := (sloc_distinct h.layout hs).1
     refine ⟨hrw.2.1, ?_⟩
     have := hsi.2
-    simp only [MemEvent.semClass?, ← e1, Bool.and_eq_true] at this
-    simp only [MemEvent.semClass?, ← e2, Bool.and_eq_true]
+    simp only [MemEvent.semClass?, e, Bool.and_eq_true] at this
+    simp only [MemEvent.semClass?, Bool.and_eq_true]
     exact ⟨hrw.2.2, this.2⟩
   obtain ⟨b₁, b₂, hab⟩ := h.across hf hi hj hrw.1 hrw.2 hwg ht hlt hc
   -- availability and visibility operations of the barriers
@@ -609,7 +609,7 @@ theorem shader_locord {i j : Nat} (hi : D.IsShader R i) (hj : D.IsShader R j) (h
       · rfl
     obtain ⟨bl, h1, h2⟩ := h.barrier_instr he hw
     exact allInstrs_barrier hp h1 h2
-  refine controlBarrier_locord hab hsi hsj hni hnj hs (sref_of_sloc h.events h.refs hs) (fun hW => ?_)
+  refine controlBarrier_locord hab hsi hsj hni hnj hs (sref_of_sloc h.events h.refs h.layout hs) (fun hW => ?_)
     (fun hR => ?_)
   · rcases hav hW with ha | ha
     · exact .inl ha
@@ -628,7 +628,7 @@ theorem shader_locord {i j : Nat} (hi : D.IsShader R i) (hj : D.IsShader R j) (h
 theorem locord_of_stage {i j : Nat} (hs : ex.sloc i j) (hc : ex.W i ∨ ex.W j)
     (hlt : D.stage R i < D.stage R j) : ex.locord i j := by
   have hrw := sloc_rw hs
-  have hr := sref_of_sloc h.events h.refs hs
+  have hr := sref_of_sloc h.events h.refs h.layout hs
   by_cases ht : (ex.ev i).thread = (ex.ev j).thread
   · have hne : i ≠ j := by rintro rfl; exact Nat.lt_irrefl _ hlt
     rcases po_total h.consistent.wf (sthd_iff.2 ⟨hrw.1.1, hrw.2.1, ht⟩) hne with hp | hp
@@ -685,7 +685,7 @@ theorem locord_of_stage {i j : Nat} (hs : ex.sloc i j) (hc : ex.W i ∨ ex.W j)
 theorem raceFree : VulkanRaceFree ex := by
   rintro i j ⟨hs, ⟨⟨hconf, -⟩, hne⟩, hnl⟩
   have hrw := sloc_rw hs
-  have hr := sref_of_sloc h.events h.refs hs
+  have hr := sref_of_sloc h.events h.refs h.layout hs
   apply hnl
   have hc : ex.W i ∨ ex.W j := by
     rcases hconf with (⟨hW, _⟩ | ⟨hW, _⟩) | ⟨_, hW⟩
@@ -726,7 +726,7 @@ theorem read_source {c : Cell} {w r : Nat} (hW : ex.W w) (hR : ex.R r) (htw : ex
       ex.locord i j := fun hi hj => h.locord_of_stage hf hd (sloc_iff.2 ⟨c, hi, hj⟩)
   have lp : ∀ {i j}, ex.touch c i → ex.touch c j → ex.po i j → ex.locord i j := fun hi hj =>
     have hs := sloc_iff.2 ⟨c, hi, hj⟩
-    locord_sameThread hs (sref_of_sloc h.events h.refs hs)
+    locord_sameThread hs (sref_of_sloc h.events h.refs h.layout hs)
   refine read_from_last_write h.consistent hW hR htw htr (lo htw htr (.inl hW) hlt) fun w' hw' ht' hne => ?_
   rcases Nat.lt_trichotomy (D.stage R w') (D.stage R w) with hx | hx | hx
   · exact .inl (lo ht' htw (.inl hw') hx)
@@ -748,7 +748,7 @@ theorem epoch_disjoint_dispatch_raceFree_and_deterministic {pol : SimtStepPolicy
     {R : D.Runs} {ex : Memory.Exec} (he : VulkanDispatchExec pol D R ex)
     (hf : allInstrs D.prog Instr.fullBarrier = true) (hd : EpochDisjoint D R ex) :
     VulkanRaceFree ex ∧ ¬ HasDataRace ex ∧
-    ∀ w r, ex.W w → ex.R r → (ex.ev w).sameFootprint (ex.ev r) = true → D.stage R w < D.stage R r →
+    ∀ w r, ex.W w → ex.R r → (ex.ev w).sameFootprint ex.layout (ex.ev r) = true → D.stage R w < D.stage R r →
       (∀ w', ex.W w' → ex.sloc w' w → D.stage R w' = D.stage R w → w' ≠ w → ex.po w' w) →
       (∀ w', ex.W w' → ex.sloc w' w → D.stage R w < D.stage R w' →
         D.stage R r < D.stage R w' ∨ ex.po r w') →

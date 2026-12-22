@@ -183,7 +183,7 @@ def ImageOperandsBit.params : ImageOperandsBit → List OperandSpec
   | .Offsets => [⟨.IdRef, .one, ""⟩]
   | _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def ImageOperandsBit.capabilities : ImageOperandsBit → List Capability
   | .Bias => [.Shader]
   | .Offset => [.ImageGatherExtended]
@@ -324,7 +324,7 @@ end FPFastMathModeBit
 /-- Extra operands that follow this enumerant. -/
 def FPFastMathModeBit.params : FPFastMathModeBit → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def FPFastMathModeBit.capabilities : FPFastMathModeBit → List Capability
   | .AllowContract => [.FloatControls2, .FPFastMathModeINTEL]
   | .AllowReassoc => [.FloatControls2, .FPFastMathModeINTEL]
@@ -415,7 +415,7 @@ end SelectionControlBit
 /-- Extra operands that follow this enumerant. -/
 def SelectionControlBit.params : SelectionControlBit → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def SelectionControlBit.capabilities : SelectionControlBit → List Capability := fun _ => []
 
 /-- A `SelectionControl` mask: a word with no bits outside the declared enumerants. -/
@@ -656,7 +656,7 @@ def LoopControlBit.params : LoopControlBit → List OperandSpec
   | .MultipleWaitQueuesQCOM => [⟨.LiteralInteger, .one, ""⟩]
   | _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def LoopControlBit.capabilities : LoopControlBit → List Capability
   | .InitiationIntervalALTERA => [.FPGALoopControlsALTERA]
   | .MaxConcurrencyALTERA => [.FPGALoopControlsALTERA]
@@ -777,7 +777,7 @@ end FunctionControlBit
 /-- Extra operands that follow this enumerant. -/
 def FunctionControlBit.params : FunctionControlBit → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def FunctionControlBit.capabilities : FunctionControlBit → List Capability
   | .OptNoneEXT => [.OptNoneEXT]
   | _ => []
@@ -812,21 +812,21 @@ end FunctionControlMask
 
 /-- Enumerants of `MemorySemantics`; the Lean type is in `LeanSpv.Core.Types`. -/
 def MemorySemantics.enumerants : List EnumerantInfo := [
-  ⟨"Relaxed", 0, []⟩,
-  ⟨"Acquire", 2, []⟩,
-  ⟨"Release", 4, []⟩,
-  ⟨"AcquireRelease", 8, []⟩,
-  ⟨"SequentiallyConsistent", 16, []⟩,
-  ⟨"UniformMemory", 64, []⟩,
-  ⟨"SubgroupMemory", 128, []⟩,
-  ⟨"WorkgroupMemory", 256, []⟩,
-  ⟨"CrossWorkgroupMemory", 512, []⟩,
-  ⟨"AtomicCounterMemory", 1024, []⟩,
-  ⟨"ImageMemory", 2048, []⟩,
-  ⟨"OutputMemory", 4096, []⟩,
-  ⟨"MakeAvailable", 8192, []⟩,
-  ⟨"MakeVisible", 16384, []⟩,
-  ⟨"Volatile", 32768, []⟩]
+  ⟨"Relaxed", 0, [], []⟩,
+  ⟨"Acquire", 2, [], []⟩,
+  ⟨"Release", 4, [], []⟩,
+  ⟨"AcquireRelease", 8, [], []⟩,
+  ⟨"SequentiallyConsistent", 16, [], []⟩,
+  ⟨"UniformMemory", 64, [], [.Shader]⟩,
+  ⟨"SubgroupMemory", 128, [], []⟩,
+  ⟨"WorkgroupMemory", 256, [], []⟩,
+  ⟨"CrossWorkgroupMemory", 512, [], []⟩,
+  ⟨"AtomicCounterMemory", 1024, [], [.AtomicStorage]⟩,
+  ⟨"ImageMemory", 2048, [], []⟩,
+  ⟨"OutputMemory", 4096, [], [.VulkanMemoryModel]⟩,
+  ⟨"MakeAvailable", 8192, [], [.VulkanMemoryModel]⟩,
+  ⟨"MakeVisible", 16384, [], [.VulkanMemoryModel]⟩,
+  ⟨"Volatile", 32768, [], [.VulkanMemoryModel]⟩]
 
 /-- Flags of the SPIR-V `MemoryAccess` mask. -/
 inductive MemoryAccessBit where
@@ -936,7 +936,7 @@ def MemoryAccessBit.params : MemoryAccessBit → List OperandSpec
   | .NoAliasINTELMask => [⟨.IdRef, .one, ""⟩]
   | _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def MemoryAccessBit.capabilities : MemoryAccessBit → List Capability
   | .MakePointerAvailable => [.VulkanMemoryModel]
   | .MakePointerVisible => [.VulkanMemoryModel]
@@ -1022,7 +1022,7 @@ end KernelProfilingInfoBit
 /-- Extra operands that follow this enumerant. -/
 def KernelProfilingInfoBit.params : KernelProfilingInfoBit → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def KernelProfilingInfoBit.capabilities : KernelProfilingInfoBit → List Capability
   | .CmdExecTime => [.Kernel]
 
@@ -1176,7 +1176,7 @@ end RayFlagsBit
 /-- Extra operands that follow this enumerant. -/
 def RayFlagsBit.params : RayFlagsBit → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def RayFlagsBit.capabilities : RayFlagsBit → List Capability
   | .OpaqueKHR => [.RayQueryKHR, .RayTracingKHR]
   | .NoOpaqueKHR => [.RayQueryKHR, .RayTracingKHR]
@@ -1288,7 +1288,7 @@ end FragmentShadingRateBit
 /-- Extra operands that follow this enumerant. -/
 def FragmentShadingRateBit.params : FragmentShadingRateBit → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def FragmentShadingRateBit.capabilities : FragmentShadingRateBit → List Capability
   | .Vertical2Pixels => [.FragmentShadingRateKHR]
   | .Vertical4Pixels => [.FragmentShadingRateKHR]
@@ -1379,7 +1379,7 @@ end RawAccessChainOperandsBit
 /-- Extra operands that follow this enumerant. -/
 def RawAccessChainOperandsBit.params : RawAccessChainOperandsBit → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def RawAccessChainOperandsBit.capabilities : RawAccessChainOperandsBit → List Capability
   | .RobustnessPerComponentNV => [.RawAccessChainsNV]
   | .RobustnessPerElementNV => [.RawAccessChainsNV]
@@ -1566,7 +1566,7 @@ end SourceLanguage
 /-- Extra operands that follow this enumerant. -/
 def SourceLanguage.params : SourceLanguage → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def SourceLanguage.capabilities : SourceLanguage → List Capability := fun _ => []
 
 /-- SPIR-V `ExecutionModel` (17 values). -/
@@ -1737,7 +1737,7 @@ end ExecutionModel
 /-- Extra operands that follow this enumerant. -/
 def ExecutionModel.params : ExecutionModel → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def ExecutionModel.capabilities : ExecutionModel → List Capability
   | .Vertex => [.Shader]
   | .TessellationControl => [.Tessellation]
@@ -1829,7 +1829,7 @@ end AddressingModel
 /-- Extra operands that follow this enumerant. -/
 def AddressingModel.params : AddressingModel → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def AddressingModel.capabilities : AddressingModel → List Capability
   | .Physical32 => [.Addresses]
   | .Physical64 => [.Addresses]
@@ -1908,7 +1908,7 @@ end MemoryModel
 /-- Extra operands that follow this enumerant. -/
 def MemoryModel.params : MemoryModel → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def MemoryModel.capabilities : MemoryModel → List Capability
   | .Simple => [.Shader]
   | .GLSL450 => [.Shader]
@@ -2718,7 +2718,7 @@ def ExecutionMode.params : ExecutionMode → List OperandSpec
   | .NamedMaximumRegistersINTEL => [⟨.NamedMaximumNumberOfRegisters, .one, "Named Maximum Number of Registers"⟩]
   | _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def ExecutionMode.capabilities : ExecutionMode → List Capability
   | .Invocations => [.Geometry]
   | .SpacingEqual => [.Tessellation]
@@ -2824,35 +2824,35 @@ def ExecutionMode.capabilities : ExecutionMode → List Capability
 
 /-- Enumerants of `StorageClass`; the Lean type is in `LeanSpv.Core.Types`. -/
 def StorageClass.enumerants : List EnumerantInfo := [
-  ⟨"UniformConstant", 0, []⟩,
-  ⟨"Input", 1, []⟩,
-  ⟨"Uniform", 2, []⟩,
-  ⟨"Output", 3, []⟩,
-  ⟨"Workgroup", 4, []⟩,
-  ⟨"CrossWorkgroup", 5, []⟩,
-  ⟨"Private", 6, []⟩,
-  ⟨"Function", 7, []⟩,
-  ⟨"Generic", 8, []⟩,
-  ⟨"PushConstant", 9, []⟩,
-  ⟨"AtomicCounter", 10, []⟩,
-  ⟨"Image", 11, []⟩,
-  ⟨"StorageBuffer", 12, []⟩,
-  ⟨"TileImageEXT", 4172, []⟩,
-  ⟨"TileAttachmentQCOM", 4491, []⟩,
-  ⟨"NodePayloadAMDX", 5068, []⟩,
-  ⟨"CallableDataKHR", 5328, []⟩,
-  ⟨"IncomingCallableDataKHR", 5329, []⟩,
-  ⟨"RayPayloadKHR", 5338, []⟩,
-  ⟨"HitAttributeKHR", 5339, []⟩,
-  ⟨"IncomingRayPayloadKHR", 5342, []⟩,
-  ⟨"ShaderRecordBufferKHR", 5343, []⟩,
-  ⟨"PhysicalStorageBuffer", 5349, []⟩,
-  ⟨"HitObjectAttributeNV", 5385, []⟩,
-  ⟨"TaskPayloadWorkgroupEXT", 5402, []⟩,
-  ⟨"HitObjectAttributeEXT", 5411, []⟩,
-  ⟨"CodeSectionINTEL", 5605, []⟩,
-  ⟨"DeviceOnlyALTERA", 5936, []⟩,
-  ⟨"HostOnlyALTERA", 5937, []⟩]
+  ⟨"UniformConstant", 0, [], []⟩,
+  ⟨"Input", 1, [], []⟩,
+  ⟨"Uniform", 2, [], [.Shader]⟩,
+  ⟨"Output", 3, [], [.Shader]⟩,
+  ⟨"Workgroup", 4, [], []⟩,
+  ⟨"CrossWorkgroup", 5, [], []⟩,
+  ⟨"Private", 6, [], [.Shader, .VectorComputeINTEL]⟩,
+  ⟨"Function", 7, [], []⟩,
+  ⟨"Generic", 8, [], [.GenericPointer]⟩,
+  ⟨"PushConstant", 9, [], [.Shader]⟩,
+  ⟨"AtomicCounter", 10, [], [.AtomicStorage]⟩,
+  ⟨"Image", 11, [], []⟩,
+  ⟨"StorageBuffer", 12, [], [.Shader]⟩,
+  ⟨"TileImageEXT", 4172, [], [.TileImageColorReadAccessEXT]⟩,
+  ⟨"TileAttachmentQCOM", 4491, [], [.TileShadingQCOM]⟩,
+  ⟨"NodePayloadAMDX", 5068, [], [.ShaderEnqueueAMDX]⟩,
+  ⟨"CallableDataKHR", 5328, [], [.RayTracingNV, .RayTracingKHR]⟩,
+  ⟨"IncomingCallableDataKHR", 5329, [], [.RayTracingNV, .RayTracingKHR]⟩,
+  ⟨"RayPayloadKHR", 5338, [], [.RayTracingNV, .RayTracingKHR]⟩,
+  ⟨"HitAttributeKHR", 5339, [], [.RayTracingNV, .RayTracingKHR]⟩,
+  ⟨"IncomingRayPayloadKHR", 5342, [], [.RayTracingNV, .RayTracingKHR]⟩,
+  ⟨"ShaderRecordBufferKHR", 5343, [], [.RayTracingNV, .RayTracingKHR]⟩,
+  ⟨"PhysicalStorageBuffer", 5349, [], [.PhysicalStorageBufferAddresses]⟩,
+  ⟨"HitObjectAttributeNV", 5385, [], [.ShaderInvocationReorderNV]⟩,
+  ⟨"TaskPayloadWorkgroupEXT", 5402, [], [.MeshShadingEXT]⟩,
+  ⟨"HitObjectAttributeEXT", 5411, [], [.ShaderInvocationReorderEXT]⟩,
+  ⟨"CodeSectionINTEL", 5605, [], [.FunctionPointersINTEL]⟩,
+  ⟨"DeviceOnlyALTERA", 5936, [], [.USMStorageClassesALTERA]⟩,
+  ⟨"HostOnlyALTERA", 5937, [], [.USMStorageClassesALTERA]⟩]
 
 /-- SPIR-V `Dim` (8 values). -/
 inductive Dim where
@@ -2952,7 +2952,7 @@ end Dim
 /-- Extra operands that follow this enumerant. -/
 def Dim.params : Dim → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def Dim.capabilities : Dim → List Capability
   | .«1D» => [.Sampled1D]
   | .Cube => [.Shader]
@@ -3039,7 +3039,7 @@ end SamplerAddressingMode
 /-- Extra operands that follow this enumerant. -/
 def SamplerAddressingMode.params : SamplerAddressingMode → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def SamplerAddressingMode.capabilities : SamplerAddressingMode → List Capability := fun _ => []
 
 /-- SPIR-V `SamplerFilterMode` (2 values). -/
@@ -3098,7 +3098,7 @@ end SamplerFilterMode
 /-- Extra operands that follow this enumerant. -/
 def SamplerFilterMode.params : SamplerFilterMode → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def SamplerFilterMode.capabilities : SamplerFilterMode → List Capability := fun _ => []
 
 /-- SPIR-V `ImageFormat` (69 values). -/
@@ -3626,7 +3626,7 @@ end ImageFormat
 /-- Extra operands that follow this enumerant. -/
 def ImageFormat.params : ImageFormat → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def ImageFormat.capabilities : ImageFormat → List Capability
   | .Rgba32f => [.Shader]
   | .Rgba16f => [.Shader]
@@ -3880,7 +3880,7 @@ end ImageChannelOrder
 /-- Extra operands that follow this enumerant. -/
 def ImageChannelOrder.params : ImageChannelOrder → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def ImageChannelOrder.capabilities : ImageChannelOrder → List Capability := fun _ => []
 
 /-- SPIR-V `ImageChannelDataType` (26 values). -/
@@ -4107,7 +4107,7 @@ end ImageChannelDataType
 /-- Extra operands that follow this enumerant. -/
 def ImageChannelDataType.params : ImageChannelDataType → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def ImageChannelDataType.capabilities : ImageChannelDataType → List Capability := fun _ => []
 
 /-- SPIR-V `FPRoundingMode` (4 values). -/
@@ -4180,7 +4180,7 @@ end FPRoundingMode
 /-- Extra operands that follow this enumerant. -/
 def FPRoundingMode.params : FPRoundingMode → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def FPRoundingMode.capabilities : FPRoundingMode → List Capability := fun _ => []
 
 /-- SPIR-V `FPDenormMode` (2 values). -/
@@ -4239,7 +4239,7 @@ end FPDenormMode
 /-- Extra operands that follow this enumerant. -/
 def FPDenormMode.params : FPDenormMode → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def FPDenormMode.capabilities : FPDenormMode → List Capability
   | .Preserve => [.FunctionFloatControlINTEL]
   | .FlushToZero => [.FunctionFloatControlINTEL]
@@ -4342,7 +4342,7 @@ end QuantizationModes
 /-- Extra operands that follow this enumerant. -/
 def QuantizationModes.params : QuantizationModes → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def QuantizationModes.capabilities : QuantizationModes → List Capability
   | .TRN => [.ArbitraryPrecisionFixedPointALTERA]
   | .TRN_ZERO => [.ArbitraryPrecisionFixedPointALTERA]
@@ -4409,7 +4409,7 @@ end FPOperationMode
 /-- Extra operands that follow this enumerant. -/
 def FPOperationMode.params : FPOperationMode → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def FPOperationMode.capabilities : FPOperationMode → List Capability
   | .IEEE => [.FunctionFloatControlINTEL]
   | .ALT => [.FunctionFloatControlINTEL]
@@ -4484,7 +4484,7 @@ end OverflowModes
 /-- Extra operands that follow this enumerant. -/
 def OverflowModes.params : OverflowModes → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def OverflowModes.capabilities : OverflowModes → List Capability
   | .WRAP => [.ArbitraryPrecisionFixedPointALTERA]
   | .SAT => [.ArbitraryPrecisionFixedPointALTERA]
@@ -4561,7 +4561,7 @@ end LinkageType
 /-- Extra operands that follow this enumerant. -/
 def LinkageType.params : LinkageType → List OperandSpec := fun _ => []
 
-/-- Capabilities any one of which enables this enumerant. -/
+/-- Capabilities any one of which enables this enumerant; empty if it needs none. -/
 def LinkageType.capabilities : LinkageType → List Capability
   | .Export => [.Linkage]
   | .Import => [.Linkage]

@@ -1,5 +1,6 @@
 import LeanSpv.Binary.Decode
 import LeanSpv.Grammar.Generated
+import LeanSpv.Grammar.ResultPositions
 import Std.Data.HashMap
 
 /-!
@@ -18,6 +19,12 @@ structure Operand where
   kind  : OperandKind
   words : List UInt32
   deriving DecidableEq, Repr, Inhabited
+
+/-- Capability requirements of an operand: one capability from every list must be declared. -/
+def Operand.capabilities (o : Operand) : List (List Capability) :=
+  match o.words with
+  | w :: _ => o.kind.enumCaps w
+  | [] => []
 
 inductive OperandError where
   /-- The words ran out before a mandatory operand. -/
@@ -143,35 +150,53 @@ def argIds (i : Inst) : List Id :=
   i.operands.toList.flatMap fun o =>
     if o.kind.category = .Id ∧ o.kind ≠ .IdResult ∧ o.kind ≠ .IdResultType then o.words else []
 
+/-- The id that fixes the width of the instruction's type-dependent literals: the type of a constant
+or the selector of a switch. -/
+def widthId? (i : Inst) : Option Id :=
+  match i.op with
+  | .OpConstant | .OpSpecConstant | .OpSwitch => i.raw.operands[0]?
+  | _ => none
+
 def string? (i : Inst) : Option String :=
   i.operands.findSome? fun o => if o.kind = .LiteralString then literalString? o.words else none
 
 end Inst
 
-/-- What must be known about earlier instructions to find the width of a literal. -/
+/-- What fixes the width of type-dependent literals, for a whole module. -/
 structure WidthEnv where
   /-- Words per literal of each numeric type. -/
   numeric : Std.HashMap Id Nat := {}
   /-- Type of each typed result. -/
   typeOf  : Std.HashMap Id Id := {}
 
+namespace WidthEnv
+
+/-- Record what one raw instruction declares. No operand need be parsed: result type, result id and
+the width of a numeric type stand at fixed positions (`LeanSpv.Grammar.ResultPositions`,
+`typeInst_result`). -/
+def add (env : WidthEnv) (i : RawInst) : WidthEnv :=
+  match Opcode.ofWord? i.opcode with
+  | none => env
+  | some o =>
+    match i.operands[0]?, i.operands[1]? with
+    | some a, some b =>
+      if o = .OpTypeInt ∨ o = .OpTypeFloat then
+        { env with numeric := env.numeric.insert a (max 1 ((b.toNat + 31) / 32)) }
+      else if o.hasResultType then { env with typeOf := env.typeOf.insert b a }
+      else env
+    | _, _ => env
+
+/-- Collect the declarations of all instructions, wherever they stand. -/
+def ofRawInsts (is : Array RawInst) : WidthEnv := is.foldl add {}
+
 /-- Words per type-dependent literal of an instruction; 1 for the instructions that have none. -/
-def WidthEnv.width? (env : WidthEnv) (o : Opcode) (ws : Array UInt32) : Option Nat :=
+def width? (env : WidthEnv) (o : Opcode) (ws : Array UInt32) : Option Nat :=
   match o with
   | .OpConstant | .OpSpecConstant => ws[0]?.bind (env.numeric[·]?)
   | .OpSwitch => (ws[0]?.bind (env.typeOf[·]?)).bind (env.numeric[·]?)
   | _ => some 1
 
-def WidthEnv.add (env : WidthEnv) (i : Inst) : WidthEnv :=
-  match i.op with
-  | .OpTypeInt | .OpTypeFloat =>
-    match i.raw.operands[0]?, i.raw.operands[1]? with
-    | some id, some bits => { env with numeric := env.numeric.insert id (max 1 ((bits.toNat + 31) / 32)) }
-    | _, _ => env
-  | _ =>
-    match i.resultType?, i.resultId? with
-    | some t, some id => { env with typeOf := env.typeOf.insert id t }
-    | _, _ => env
+end WidthEnv
 
 inductive InstError where
   | unknownOpcode (word : UInt16)
@@ -194,7 +219,7 @@ def typeInst (env : WidthEnv) (i : RawInst) : Except InstError Inst :=
       | .error e => .error (.operand o e)
       | .ok ops => .ok ⟨i, o, ops⟩
 
-/-- Type a stream; an error carries the index of the instruction. -/
+/-- Type a stream in a fixed environment; an error carries the index of the instruction. -/
 def typeInstsFrom (env : WidthEnv) (is : List RawInst) (acc : Array Inst) :
     Except (Nat × InstError) (Array Inst) :=
   match is with
@@ -202,10 +227,10 @@ def typeInstsFrom (env : WidthEnv) (is : List RawInst) (acc : Array Inst) :
   | i :: is =>
     match typeInst env i with
     | .error e => .error (acc.size, e)
-    | .ok j => typeInstsFrom (env.add j) is (acc.push j)
+    | .ok j => typeInstsFrom env is (acc.push j)
 
 def typeInsts (is : Array RawInst) : Except (Nat × InstError) (Array Inst) :=
-  typeInstsFrom {} is.toList #[]
+  typeInstsFrom (.ofRawInsts is) is.toList #[]
 
 theorem typeInst_sound {env : WidthEnv} {i : RawInst} {j : Inst} (h : typeInst env i = .ok j) :
     j.raw = i ∧ j.Faithful := by
@@ -220,10 +245,62 @@ theorem typeInst_sound {env : WidthEnv} {i : RawInst} {j : Inst} (h : typeInst e
   cases h
   exact ⟨rfl, Opcode.toWord_of_ofWord? ho, by simpa using parseOperandsFrom_words hops⟩
 
+/-! ### Fixed positions -/
+
+theorem parseOperandsFrom_prefix {width : Nat} {specs : List OperandSpec} {ws : List UInt32}
+    {acc out : Array Operand} (h : parseOperandsFrom width specs ws acc = .ok out) :
+    acc.toList <+: out.toList := by
+  fun_induction parseOperandsFrom width specs ws acc with
+  | case1 => cases h; exact List.prefix_rfl
+  | case2 | case3 => simp at h
+  | case4 _ _ _ _ ih => exact ih h
+  | case5 => simp_all
+  | case6 =>
+    rename_i ih
+    exact List.IsPrefix.trans (by simp) (ih h)
+
+/-- The result type and result id of a typed instruction are its first two raw operand words, which
+is where `WidthEnv.add` reads them. -/
+theorem typeInst_result {env : WidthEnv} {i : RawInst} {j : Inst} (h : typeInst env i = .ok j)
+    (ht : j.op.hasResultType = true) :
+    j.resultType? = i.operands[0]? ∧ j.resultId? = i.operands[1]? ∧ 2 ≤ i.operands.size := by
+  unfold typeInst at h
+  split at h
+  · simp at h
+  split at h
+  · simp at h
+  rename_i width _
+  split at h
+  · simp at h
+  rename_i ops hops
+  cases h
+  obtain ⟨n, m, rest, hspec⟩ := Opcode.operands_of_hasResultType ht
+  rw [hspec] at hops
+  have scanT : ∀ w ws, scanOperand width .IdResultType w ws = .ok (0, []) := fun _ _ => rfl
+  have scanR : ∀ w ws, scanOperand width .IdResult w ws = .ok (0, []) := fun _ _ => rfl
+  have splitT : splitKind .IdResultType = (.IdResultType, []) := rfl
+  have splitR : splitKind .IdResult = (.IdResult, []) := rfl
+  match hws : i.operands.toList with
+  | [] => simp [hws, parseOperandsFrom] at hops
+  | [a] => simp [hws, parseOperandsFrom, splitT, scanT] at hops
+  | a :: b :: ws =>
+    rw [hws, parseOperandsFrom] at hops
+    simp only [splitT, scanT] at hops
+    simp only [List.drop_zero, List.map_nil, List.nil_append, List.take_zero, reduceCtorEq,
+      if_false] at hops
+    rw [parseOperandsFrom] at hops
+    simp only [splitR, scanR] at hops
+    obtain ⟨tail, htail⟩ := parseOperandsFrom_prefix hops
+    have harr : i.operands = (a :: b :: ws).toArray := by rw [← hws]
+    refine ⟨?_, ?_, ?_⟩
+    · simp [Inst.resultType?, Inst.firstOfKind?, ← Array.findSome?_toList, ← htail, harr]
+    · simp [Inst.resultId?, Inst.firstOfKind?, ← Array.findSome?_toList, ← htail, harr]
+    · simp [harr]
+
 theorem typeInstsFrom_sound {env : WidthEnv} {is : List RawInst} {acc out : Array Inst}
     (h : typeInstsFrom env is acc = .ok out) (hacc : ∀ j ∈ acc, j.Faithful) :
     out.toList.map (·.raw) = acc.toList.map (·.raw) ++ is ∧ ∀ j ∈ out, j.Faithful := by
-  induction is generalizing env acc with
+  induction is generalizing acc with
   | nil => simp only [typeInstsFrom, Except.ok.injEq] at h; subst h; simpa using hacc
   | cons i is ih =>
     simp only [typeInstsFrom] at h
@@ -245,6 +322,7 @@ theorem typeInsts_sound {is : Array RawInst} {out : Array Inst} (h : typeInsts i
   simpa using typeInstsFrom_sound h (by simp)
 
 #leanspv_verify_axioms parseOperandsFrom_words
+#leanspv_verify_axioms typeInst_result
 #leanspv_verify_axioms typeInsts_sound
 
 end LeanSpv.Binary

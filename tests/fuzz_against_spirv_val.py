@@ -20,10 +20,16 @@ def instructions(words):
 def mutate(rng, words):
     w, insts = list(words), list(instructions(words))
     (a, n), (b, k) = rng.choice(insts), rng.choice(insts)
-    kind = rng.choice(["word", "small", "id", "delete", "duplicate", "swap", "move"])
+    kind = rng.choice(["word", "small", "id", "delete", "duplicate", "swap", "move", "capability"])
     if kind in ("word", "small", "id"):
         i = rng.randrange(a, a + n)
         w[i] = {"word": w[i] ^ 1 << rng.randrange(32), "small": rng.randrange(64), "id": rng.randrange(w[3] + 2)}[kind]
+    elif kind == "capability":  # drop one OpCapability, or exchange its operand
+        c, _ = rng.choice([i for i in insts if words[i[0]] & 0xFFFF == 17])
+        if rng.random() < 0.5:
+            del w[c:c + 2]
+        else:
+            w[c + 1] = rng.choice([1, 2, 6, 9, 10, 11, 12, 22, 39, 61, 64, 4433, 4434, 5345, 5347])
     elif kind == "delete":
         del w[a:a + n]
     elif kind == "duplicate":
@@ -45,9 +51,13 @@ def main():
     ap.add_argument("--count", type=int, default=2000)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--jobs", type=int, default=4)
-    ap.add_argument("--env", default="vulkan1.3")
+    ap.add_argument("--env", default="spv1.6", help="target environment of spirv-val")
+    ap.add_argument("--vulkan", action="store_true", help="pass --vulkan, and compare with --env vulkan1.3")
     ap.add_argument("files", nargs="+", type=pathlib.Path)
     a = ap.parse_args()
+    flags = ["--vulkan"] if a.vulkan else []
+    if a.vulkan:
+        a.env = "vulkan1.3"
     rng = random.Random(a.seed)
     seeds = [list(struct.unpack(f"<{p.stat().st_size // 4}I", p.read_bytes())) for p in a.files]
     with tempfile.TemporaryDirectory() as tmp:
@@ -59,7 +69,7 @@ def main():
             mutants.append(p)
 
         def ours(ps):
-            out = subprocess.run([a.exe, "--json", *map(str, ps)], capture_output=True, text=True).stdout
+            out = subprocess.run([a.exe, "--json", *flags, *map(str, ps)], capture_output=True, text=True).stdout
             return [json.loads(l) for l in out.splitlines()]
 
         def theirs(p):
@@ -70,16 +80,20 @@ def main():
             reference = list(pool.map(theirs, mutants))
             got = [r for rs in pool.map(ours, [mutants[i:i + 100] for i in range(0, a.count, 100)]) for r in rs]
         assert len(got) == a.count
-        tally, bad, lenient = collections.Counter(), 0, collections.Counter()
+        tally, bad, lenient, caps = collections.Counter(), 0, collections.Counter(), collections.Counter()
         for p, g, (ok, message) in zip(mutants, got, reference):
             tally[("accept" if g["ok"] else "refuse", "accept" if ok else "refuse")] += 1
             if g.get("roundTrip") is False or (ok and not g["ok"]):
                 bad += 1
                 print(f"MISMATCH {p.name}: {g.get('error')}; round trip {g.get('roundTrip')}", file=sys.stderr)
+            if p.stem.endswith("capability"):
+                caps[g["ok"], ok] += 1
             if g["ok"] and not ok:
                 lenient[re.sub(r"'[^']*'|%?\d+\[?[^ ]*", "_", message)[:110]] += 1
         for (o, t), n in sorted(tally.items()):
             print(f"here {o}, spirv-val {t}: {n}")
+        print(f"capability mutants: {caps[True, True]} accepted by both, {caps[False, False]} refused by both, "
+              f"{caps[True, False]} refused only by spirv-val, {caps[False, True]} only here")
         print("refused only by spirv-val, most frequent reasons:")
         for m, n in lenient.most_common(25):
             print(f"  {n:4} {m}")

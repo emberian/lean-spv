@@ -15,6 +15,9 @@ Where this file generalizes `spirv.als`:
   not transitive, so `rf`, `fr` and the consistency axioms are stated per byte (`Cell`). When all
   overlapping accesses have the same footprint this is the event-level axiom of `spirv.als`
   (`coherence_iff_eventLevel` in `LeanSpv.Memory.DrfTheorems`).
+* **Aliasing.** As in `spirv.als`, the bytes an access touches (`sloc`), the reference it goes through
+  (`sref`) and its storage class are independent. `Exec.layout` says which physical bytes a binding
+  names, so two descriptors, or a descriptor and a buffer device address, can name the same bytes.
 * **Per-instance storage.** `Workgroup` variables are a different memory in every workgroup, and
   invocation-private variables a different memory in every invocation (`Cell.home`).
 * **Values.** Events carry values, and every byte read agrees with its source or with initial memory.
@@ -64,19 +67,54 @@ theorem covers_iff (m : MemSemMask) (sc : StorageClass) :
 
 end SemClass
 
-/-! ## Byte cells -/
+/-! ## Physical memory -/
 
-/-- One byte of memory. `home` separates the instances of `Workgroup` and invocation-private storage. -/
-structure Cell where
-  home : ThreadId
-  loc  : MemLoc
+/-- The instance of a storage class that an access reaches: `Workgroup` variables are a different memory
+in every workgroup, and invocation-private variables in every invocation. -/
+inductive Home where
+  | device
+  | workgroup (queueFamily workgroup : Nat)
+  | invocation (t : ThreadId)
   deriving DecidableEq, Repr, Inhabited
 
-/-- The thread coordinates that identify an instance of storage class `sc` for thread `t`. -/
-def homeOf (sc : StorageClass) (t : ThreadId) : ThreadId :=
-  if sc.isInvocationPrivate then t
-  else if sc = .workgroup then ⟨t.queueFamily, t.workgroup, 0, 0⟩
-  else ⟨0, 0, 0, 0⟩
+def Home.of (sc : StorageClass) (t : ThreadId) : Home :=
+  if sc.isInvocationPrivate then .invocation t
+  else if sc = .workgroup then .workgroup t.queueFamily t.workgroup
+  else .device
+
+/-- The identity of an allocation, or of a reference: a binding's own, or a named one that several
+bindings can share. -/
+inductive ObjId where
+  | bound (storageClass : StorageClass) (binding : Nat)
+  | named (id : Nat)
+  deriving DecidableEq, Repr, Inhabited
+
+/-- What a binding is bound to: offset `base` of allocation `alloc`. Bindings are distinct references
+unless they name a common one in `ref`, as `Aliased` blocks in `Workgroup` storage do. -/
+structure Backing where
+  alloc : Nat
+  base  : Nat := 0
+  ref   : Option Nat := none
+  deriving DecidableEq, Repr, Inhabited
+
+/-- The physical backing of every binding. A binding without one is an allocation of its own.
+
+For a buffer device address, take the device address space as one allocation: `PhysicalStorageBuffer`
+is backed by it at base `0`, and a storage buffer at the address of its `VkBuffer`. -/
+abbrev Layout := StorageClass → Nat → Option Backing
+
+/-- No two bindings alias. -/
+def Layout.distinct : Layout := fun _ _ => none
+
+def Layout.ofList (l : List ((StorageClass × Nat) × Backing)) : Layout := fun sc b =>
+  (l.find? fun p => p.1.1 == sc && Nat.beq p.1.2 b).map (·.2)
+
+/-- One byte of physical memory. -/
+structure Cell where
+  home  : Home
+  alloc : ObjId
+  addr  : Nat
+  deriving DecidableEq, Repr, Inhabited
 
 /-- Byte `k` of a value, little-endian. -/
 def byteOf (v : UInt64) (k : Nat) : Nat := (v.toNat >>> (8 * k)) % 256
@@ -141,33 +179,41 @@ def semClass? : Option SemClass := SemClass.ofStorage? e.loc.storageClass
 /-- Number of bytes whose source `rf` must give. -/
 def readWidth : Nat := if e.isR then e.width else 0
 
+/-- The first byte of the footprint. -/
+def base (L : Layout) : Cell := match L e.loc.storageClass e.loc.binding with
+  | some b => ⟨.of e.loc.storageClass e.thread, .named b.alloc, b.base + e.loc.byteAddr⟩
+  | none => ⟨.of e.loc.storageClass e.thread, .bound e.loc.storageClass e.loc.binding, e.loc.byteAddr⟩
+
+/-- The reference the binding of the access is. -/
+def bindingRef (L : Layout) : ObjId := match (L e.loc.storageClass e.loc.binding).bind (·.ref) with
+  | some r => .named r
+  | none => .bound e.loc.storageClass e.loc.binding
+
 /-- Byte `k` of the footprint. -/
-def cell (k : Nat) : Cell :=
-  ⟨homeOf e.loc.storageClass e.thread, { e.loc with byteAddr := e.loc.byteAddr + k }⟩
+def cell (L : Layout) (k : Nat) : Cell :=
+  ⟨(e.base L).home, (e.base L).alloc, (e.base L).addr + k⟩
 
 /-- The footprint contains the byte `c`. -/
-def touches (c : Cell) : Bool :=
-  e.isAccess && c.loc.storageClass == e.loc.storageClass && c.loc.binding == e.loc.binding
-    && c.home == homeOf e.loc.storageClass e.thread
-    && Nat.ble e.loc.byteAddr c.loc.byteAddr && Nat.blt c.loc.byteAddr (e.loc.byteAddr + e.width)
+def touches (L : Layout) (c : Cell) : Bool :=
+  e.isAccess && c.home == (e.base L).home && c.alloc == (e.base L).alloc
+    && Nat.ble (e.base L).addr c.addr && Nat.blt c.addr ((e.base L).addr + e.width)
 
 /-- Offset of `c` in the footprint. -/
-def offset (c : Cell) : Nat := c.loc.byteAddr - e.loc.byteAddr
+def offset (L : Layout) (c : Cell) : Nat := c.addr - (e.base L).addr
 
-def readByte (c : Cell) : Nat := byteOf e.readVal (e.offset c)
-def writtenByte (c : Cell) : Nat := byteOf e.writtenVal (e.offset c)
+def readByte (L : Layout) (c : Cell) : Nat := byteOf e.readVal (e.offset L c)
+def writtenByte (L : Layout) (c : Cell) : Nat := byteOf e.writtenVal (e.offset L c)
 
-/-- Both events access the same storage instance and their byte ranges intersect. -/
-def overlaps (f : MemEvent) : Bool :=
-  e.isAccess && f.isAccess && e.loc.storageClass == f.loc.storageClass && e.loc.binding == f.loc.binding
-    && homeOf e.loc.storageClass e.thread == homeOf f.loc.storageClass f.thread
-    && Nat.blt e.loc.byteAddr (f.loc.byteAddr + f.width)
-    && Nat.blt f.loc.byteAddr (e.loc.byteAddr + e.width)
+/-- The byte ranges of two accesses intersect in physical memory. -/
+def overlaps (L : Layout) (f : MemEvent) : Bool :=
+  e.isAccess && f.isAccess && (e.base L).home == (f.base L).home && (e.base L).alloc == (f.base L).alloc
+    && Nat.blt (e.base L).addr ((f.base L).addr + f.width)
+    && Nat.blt (f.base L).addr ((e.base L).addr + e.width)
     && Nat.blt 0 e.width && Nat.blt 0 f.width
 
 /-- Both events access exactly the same bytes. -/
-def sameFootprint (f : MemEvent) : Bool :=
-  e.overlaps f && e.loc.byteAddr == f.loc.byteAddr && e.width == f.width
+def sameFootprint (L : Layout) (f : MemEvent) : Bool :=
+  e.overlaps L f && (e.base L).addr == (f.base L).addr && e.width == f.width
 
 end LeanSpv.Core.MemEvent
 
@@ -182,7 +228,7 @@ def before : List Nat → Nat → Nat → Bool
   | [], _, _ => false
   | x :: xs, i, j => (Nat.beq x i && xs.elem j) || before xs i j
 
-/-- A candidate execution (`sig Exec`). The static part is `events`, `init`, `refs`, `ssw`, `chains`;
+/-- A candidate execution (`sig Exec`). The static part is every field but `rf` and `co`;
 the witness chosen at run time is `rf` and `co`. -/
 structure Exec where
   events : Array MemEvent
@@ -192,7 +238,10 @@ structure Exec where
   co     : List Nat
   /-- Initial memory. -/
   init   : Cell → UInt8 := fun _ => 0
-  /-- `pgmsref`: the reference (variable or descriptor) each access goes through. -/
+  /-- The physical memory behind each binding. -/
+  layout : Layout := .distinct
+  /-- Distinguishes the references that one binding holds: the elements of a descriptor array, or the
+  buffers reached through device addresses. -/
   refs   : List Nat := []
   /-- System-synchronizes-with (queue submission, semaphores, fences). -/
   ssw    : List (Nat × Nat) := []
@@ -290,14 +339,16 @@ abbrev po : Rel := ex.prel fun i j =>
   (ex.ev i).thread == (ex.ev j).thread && Nat.blt (ex.ev i).poIndex (ex.ev j).poIndex
 
 /-- Same location: the byte footprints overlap. -/
-abbrev sloc : Rel := ex.prel fun i j => (ex.ev i).overlaps (ex.ev j)
+abbrev sloc : Rel := ex.prel fun i j => (ex.ev i).overlaps ex.layout (ex.ev j)
 
 /-- The same bytes exactly. -/
-abbrev sameBytes : Rel := ex.prel fun i j => (ex.ev i).sameFootprint (ex.ev j)
+abbrev sameBytes : Rel := ex.prel fun i j => (ex.ev i).sameFootprint ex.layout (ex.ev j)
 
-/-- Same reference, on accesses. -/
+/-- Same reference, on accesses: the same descriptor or variable. It is independent of `sloc`. -/
 abbrev sref : Rel := ex.prel fun i j =>
-  (ex.ev i).isAccess && (ex.ev j).isAccess && Nat.beq (ex.refs.getD i 0) (ex.refs.getD j 0)
+  (ex.ev i).isAccess && (ex.ev j).isAccess
+    && (ex.ev i).bindingRef ex.layout == (ex.ev j).bindingRef ex.layout
+    && Nat.beq (ex.refs.getD i 0) (ex.refs.getD j 0)
 
 /-- The dynamic instance and execution scope of a control barrier. -/
 def cbarKey (e : MemEvent) : Option (Nat × Scope) := match e.kind with
@@ -350,15 +401,15 @@ def posemtosc : Rel := ex.po ∩ ex.scToSem ⁻¹ʳ
 def src (r k : Nat) : Option Nat := (ex.rf.getD r []).getD k none
 
 /-- The events that access byte `c`. -/
-abbrev touch (c : Cell) : ESet := ex.isel fun i => (ex.ev i).touches c
+abbrev touch (c : Cell) : ESet := ex.isel fun i => (ex.ev i).touches ex.layout c
 
 /-- `r` reads byte `c` from `w`. -/
 abbrev rfAt (c : Cell) : Rel := ex.prel fun w r =>
-  (ex.ev r).isR && (ex.ev r).touches c && ex.src r ((ex.ev r).offset c) == some w
+  (ex.ev r).isR && (ex.ev r).touches ex.layout c && ex.src r ((ex.ev r).offset ex.layout c) == some w
 
 /-- `r` reads byte `c` from initial memory. -/
 abbrev initAt (c : Cell) : ESet := ex.isel fun r =>
-  (ex.ev r).isR && (ex.ev r).touches c && ex.src r ((ex.ev r).offset c) == none
+  (ex.ev r).isR && (ex.ev r).touches ex.layout c && ex.src r ((ex.ev r).offset ex.layout c) == none
 
 /-- `r` reads at least one byte from `w`. -/
 abbrev rf' : Rel := ex.prel fun w r =>
@@ -508,9 +559,9 @@ variable (ex : Exec)
 /-- `s` is a legal source for byte `k` of read `r`: another write to that byte with that byte value, or
 initial memory with that byte value. -/
 def srcOk (r k : Nat) : Option Nat → Bool
-  | none => (ex.init ((ex.ev r).cell k)).toNat == byteOf (ex.ev r).readVal k
-  | some w => Nat.blt w ex.size && !Nat.beq w r && (ex.ev w).isW && (ex.ev w).touches ((ex.ev r).cell k)
-      && (ex.ev w).writtenByte ((ex.ev r).cell k) == byteOf (ex.ev r).readVal k
+  | none => (ex.init ((ex.ev r).cell ex.layout k)).toNat == byteOf (ex.ev r).readVal k
+  | some w => Nat.blt w ex.size && !Nat.beq w r && (ex.ev w).isW && (ex.ev w).touches ex.layout ((ex.ev r).cell ex.layout k)
+      && (ex.ev w).writtenByte ex.layout ((ex.ev r).cell ex.layout k) == byteOf (ex.ev r).readVal k
 
 /-- The well-formedness facts of `sig Exec`, beyond those that hold by construction. -/
 structure WellFormed : Prop where
@@ -559,7 +610,7 @@ structure _root_.LeanSpv.Memory.VulkanConsistent : Prop where
   /-- An atomic read that takes one byte from an atomic write with the same footprint takes all of them
   from it. In `spirv.als` this holds because `rf` relates whole accesses. -/
   singleCopy : ∀ r, ex.R r → ex.A r → ∀ k, k < (ex.ev r).width → ∀ w, ex.src r k = some w →
-    (ex.ev w).isA = true → (ex.ev w).sameFootprint (ex.ev r) = true →
+    (ex.ev w).isA = true → (ex.ev w).sameFootprint ex.layout (ex.ev r) = true →
     ∀ k', k' < (ex.ev r).width → ex.src r k' = some w
 
 end Exec
@@ -586,26 +637,23 @@ theorem scToSem_iff {i j : Nat} : ex.scToSem i j ↔ ∃ c, ex.SC [c] i ∧ ex.S
   · rintro ⟨hi, hj, ⟨ha, hs⟩, c, hc, hf⟩; exact ⟨c, ⟨hi, ha, hc⟩, hj, hs, hf⟩
   · rintro ⟨c, ⟨hi, ha, hc⟩, hj, hs, hf⟩; exact ⟨hi, hj, ⟨ha, hs⟩, c, hc, hf⟩
 
-theorem touches_iff {e : MemEvent} {c : Cell} : e.touches c = true ↔
-    e.isAccess = true ∧ c.loc.storageClass = e.loc.storageClass ∧ c.loc.binding = e.loc.binding ∧
-      c.home = homeOf e.loc.storageClass e.thread ∧ e.loc.byteAddr ≤ c.loc.byteAddr ∧
-      c.loc.byteAddr < e.loc.byteAddr + e.width := by
+theorem touches_iff {L : Layout} {e : MemEvent} {c : Cell} : e.touches L c = true ↔
+    e.isAccess = true ∧ c.home = (e.base L).home ∧ c.alloc = (e.base L).alloc ∧
+      (e.base L).addr ≤ c.addr ∧ c.addr < (e.base L).addr + e.width := by
   simp [MemEvent.touches, Nat.blt, and_assoc, Nat.succ_le_iff]
 
-theorem overlaps_iff {e f : MemEvent} :
-    e.overlaps f = true ↔ ∃ c, e.touches c = true ∧ f.touches c = true := by
+theorem overlaps_iff {L : Layout} {e f : MemEvent} :
+    e.overlaps L f = true ↔ ∃ c, e.touches L c = true ∧ f.touches L c = true := by
   simp only [touches_iff]
   simp only [MemEvent.overlaps, Bool.and_eq_true, beq_iff_eq, Nat.blt, Nat.ble_eq]
   constructor
-  · rintro ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩
-    refine ⟨⟨homeOf e.loc.storageClass e.thread, ⟨e.loc.storageClass, e.loc.binding,
-      max e.loc.byteAddr f.loc.byteAddr⟩⟩, ⟨h1, rfl, rfl, rfl, ?_, ?_⟩, ⟨h2, h3, h4, h5, ?_, ?_⟩⟩ <;>
-      simp only <;> omega
-  · rintro ⟨c, ⟨h1, h2, h3, h4, h5, h6⟩, ⟨g1, g2, g3, g4, g5, g6⟩⟩
-    refine ⟨⟨⟨⟨⟨⟨⟨⟨h1, g1⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩
+  · rintro ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩
+    refine ⟨⟨(e.base L).home, (e.base L).alloc, max (e.base L).addr (f.base L).addr⟩,
+      ⟨h1, rfl, rfl, ?_, ?_⟩, ⟨h2, h3, h4, ?_, ?_⟩⟩ <;> simp only <;> omega
+  · rintro ⟨c, ⟨h1, h2, h3, h4, h5⟩, ⟨g1, g2, g3, g4, g5⟩⟩
+    refine ⟨⟨⟨⟨⟨⟨⟨h1, g1⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩
     · rw [← h2, g2]
     · rw [← h3, g3]
-    · rw [← h4, g4]
     all_goals omega
 
 theorem sloc_iff {i j : Nat} : ex.sloc i j ↔ ∃ c, ex.touch c i ∧ ex.touch c j := by
@@ -613,6 +661,19 @@ theorem sloc_iff {i j : Nat} : ex.sloc i j ↔ ∃ c, ex.touch c i ∧ ex.touch 
   constructor
   · rintro ⟨hi, hj, c, h1, h2⟩; exact ⟨c, ⟨hi, h1⟩, hj, h2⟩
   · rintro ⟨c, ⟨hi, h1⟩, hj, h2⟩; exact ⟨hi, hj, c, h1, h2⟩
+
+/-- Without aliases, accesses that overlap are in one storage class and through one binding. -/
+theorem sloc_distinct (hl : ex.layout = .distinct) {i j : Nat} (h : ex.sloc i j) :
+    (ex.ev i).loc.storageClass = (ex.ev j).loc.storageClass ∧
+      (ex.ev i).loc.binding = (ex.ev j).loc.binding ∧
+      ∃ a, ((ex.ev i).loc.byteAddr ≤ a ∧ a < (ex.ev i).loc.byteAddr + (ex.ev i).width) ∧
+        (ex.ev j).loc.byteAddr ≤ a ∧ a < (ex.ev j).loc.byteAddr + (ex.ev j).width := by
+  obtain ⟨c, h1, h2⟩ := sloc_iff.1 h
+  have e1 := touches_iff.1 h1.2
+  have e2 := touches_iff.1 h2.2
+  rw [hl] at e1 e2
+  have ho := ObjId.bound.inj (e1.2.2.1.symm.trans e2.2.2.1)
+  exact ⟨ho.1, ho.2, c.addr, e1.2.2.2, e2.2.2.2⟩
 
 theorem sloc_symm {i j : Nat} (h : ex.sloc i j) : ex.sloc j i := by
   rw [sloc_iff] at *; obtain ⟨c, h1, h2⟩ := h; exact ⟨c, h2, h1⟩

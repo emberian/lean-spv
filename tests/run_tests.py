@@ -6,6 +6,8 @@
 * every fixture, and every module in DIR, against the SPIRV-Tools summary in its `expected.json`
   (made by `tests/spirv_oracle.py`);
 * the grammar tables compiled into the binary against the Khronos JSON;
+* small modules in `tests/cases`, each about one rule, against the verdicts of `spirv-val` recorded by
+  `tests/make_cases.py`, in the universal and in the Vulkan environment;
 * malformed variants of a fixture, each of which must be refused for the right reason;
 * the full check, the lifter and its kernel runs (`tests/lift_checks.py`).
 """
@@ -32,8 +34,8 @@ def run(*args, stdin=None):
     return p.returncode, p.stdout
 
 
-def inspect(paths):
-    code, out = run("--json", *paths)
+def inspect(paths, *flags):
+    code, out = run("--json", *flags, *paths)
     rows = [json.loads(l) for l in out.splitlines()]
     assert len(rows) == len(paths), f"{len(rows)} reports for {len(paths)} files"
     return code, rows
@@ -53,6 +55,26 @@ def against_reference(directory):
             keys += ["capabilities", "entryPoints", "definedIds", "functions"]
         for k in keys:
             check(got[k] == want[k], f"{name}: {k}: {got[k]} but reference {want[k]}")
+    _, rows = inspect([directory / n for n in names], "--vulkan")
+    for name, got in zip(names, rows):
+        check(got["ok"] == expected[name]["valid"], f"{name} --vulkan: ok={got['ok']} ({got.get('error')})")
+    return len(names)
+
+
+def rule_cases():
+    directory = ROOT / "tests/cases"
+    expected = json.loads((directory / "expected.json").read_text())
+    names = sorted(expected)
+    check(names == sorted(p.stem for p in directory.glob("*.spv")), "tests/cases: expected.json names other files")
+    for flags, key in [((), "universal"), (("--vulkan",), "vulkan")]:
+        _, rows = inspect([directory / f"{n}.spv" for n in names], *flags)
+        for n, got in zip(names, rows):
+            want = expected[n]
+            # `stricter` marks a Vulkan rule of ours that the recorded spirv-val does not check.
+            ok = want[key]["ok"] and not (key == "vulkan" and want["stricter"])
+            check(got["ok"] == ok, f"case {n} ({key}): {got.get('error')}; spirv-val: {want[key]}")
+            check(ok or want["error"] in got.get("error", ""), f"case {n} ({key}): wanted '{want['error']}', got {got.get('error')}")
+            check(got["roundTrip"], f"case {n}: round trip")
     return len(names)
 
 
@@ -85,16 +107,28 @@ def grammar():
     compare(got["instructions"], core["instructions"], "core")
     compare(got["glsl"], glsl["instructions"], "glsl")
 
+    direct = {c["enumerant"]: [canon[d] for d in c.get("capabilities", [])] for c in caps}
+    for c in direct:
+        reached, todo = set(), [c]
+        while todo:
+            d = todo.pop()
+            if d not in reached:
+                reached.add(d)
+                todo += direct[d]
+        check(set(got["capabilityClosure"].get(c, [])) == reached, f"closure of {c}")
+
     queries, answers = [], []
     for k in core["operand_kinds"]:
         if "enumerants" not in k:
             continue
         num = lambda e: e["value"] if isinstance(e["value"], int) else int(e["value"], 0)
-        values = {num(e): specs(e.get("parameters", [])) for e in k["enumerants"]}
+        values = {num(e): (specs(e.get("parameters", [])),
+                           [list(dict.fromkeys(canon[c] for c in e.get("capabilities", [])))]) for e in k["enumerants"]}
         bits = sorted(v for v in values if v)
         if k["category"] == "BitEnum":
-            values[0] = []
-            values[sum(bits)] = [p for b in bits for p in values[b]]
+            values = {v: (p, [c for c in cs if c and v]) for v, (p, cs) in values.items()}
+            values[0] = ([], [])
+            values[sum(bits)] = tuple([x for b in bits for x in values[b][n]] for n in (0, 1))
             undeclared = [1 << b for b in range(32) if 1 << b not in bits]
         else:
             undeclared = [w for v in bits + [0] for w in (v + 1, v - 1) if w >= 0 and w not in values]
@@ -104,6 +138,7 @@ def grammar():
     out = [json.loads(l) for l in run("--enum-queries", stdin="\n".join(queries) + "\n")[1].splitlines()]
     check(len(out) == len(queries), "enum queries: wrong number of answers")
     for q, a, want in zip(queries, out, answers):
+        want = want and dict(params=want[0], capabilities=want[1])
         check(a == want, f"enumerant {q}: {a} but JSON gives {want}")
 
 
@@ -199,6 +234,7 @@ if __name__ == "__main__":
     n = against_reference(FIXTURES)
     if args.shaders:
         n += against_reference(args.shaders)
+    cases = rule_cases()
     grammar()
     bad = malformed()
     print(lift_checks.run_all(check))
@@ -207,6 +243,6 @@ if __name__ == "__main__":
     check(emit.returncode == 0, f"test_emit_sbpf: {emit.stderr}")
     for f in failures:
         print("FAIL", f[:600], file=sys.stderr)
-    print(f"{n} modules against SPIRV-Tools, {bad} malformed variants, grammar tables: "
+    print(f"{n} modules against SPIRV-Tools, {cases} rule cases, {bad} malformed variants, grammar tables: "
           f"{checks - len(failures)}/{checks} checks pass")
     sys.exit(bool(failures))

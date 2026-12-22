@@ -447,16 +447,15 @@ theorem bufLoc_overlap {b b' : Fin 3} {k k' a : Nat} (h1 : (bufLoc b k).storageC
   | 0, 1 | 0, 2 | 1, 0 | 1, 2 | 2, 0 | 2, 1 => simp [bufLoc, inAt, slotAt, outAt] at h1 h2
 
 /-- Accesses to words of the three buffers overlap only if they are to the same word. -/
-theorem same_word {ex : Memory.Exec} {n m : Nat} {b b' : Fin 3} {k k' : Nat} (hs : ex.sloc n m)
-    (h1 : (ex.ev n).loc = bufLoc b k ∧ (ex.ev n).width = 4)
+theorem same_word {ex : Memory.Exec} (hl : ex.layout = .distinct) {n m : Nat} {b b' : Fin 3} {k k' : Nat}
+    (hs : ex.sloc n m) (h1 : (ex.ev n).loc = bufLoc b k ∧ (ex.ev n).width = 4)
     (h2 : (ex.ev m).loc = bufLoc b' k' ∧ (ex.ev m).width = 4) : b = b' ∧ k = k' := by
-  obtain ⟨c, c1, c2⟩ := sloc_iff.1 hs
-  have t1 := touches_iff.1 c1.2
-  have t2 := touches_iff.1 c2.2
-  rw [h1.1, h1.2] at t1
-  rw [h2.1, h2.2] at t2
-  exact bufLoc_overlap (t1.2.1.symm.trans t2.2.1) (t1.2.2.1.symm.trans t2.2.2.1) t1.2.2.2.2.1 t1.2.2.2.2.2
-    t2.2.2.2.2.1 t2.2.2.2.2.2
+  obtain ⟨hsc, hb, a, t1, t2⟩ := sloc_distinct hl hs
+  rw [h1.1] at hsc hb t1
+  rw [h1.2] at t1
+  rw [h2.1] at hsc hb t2
+  rw [h2.2] at t2
+  exact bufLoc_overlap hsc hb t1.1 t1.2 t2.1 t2.2
 
 theorem word_inj {a b : BitVec 32} (h : word a = word b) : a = b := by
   simp only [word, UInt64.ofBitVec.injEq] at h
@@ -484,7 +483,7 @@ theorem Ev.disjoint (h : Staged (dispatch x) R ex) (hv : Traces R v) : EpochDisj
       obtain ⟨w', b', k'⟩ := a'
       have f1 := accessKind_facts (E.kind ha)
       have f2 := accessKind_facts (F.kind hb)
-      obtain ⟨rfl, rfl⟩ := same_word hs ⟨f1.1, f1.2.1⟩ ⟨f2.1, f2.2.1⟩
+      obtain ⟨rfl, rfl⟩ := same_word h.layout hs ⟨f1.1, f1.2.1⟩ ⟨f2.1, f2.2.1⟩
       have hx := conflicts i j p q
       rw [ha, hb] at hx
       have hww : (w || w') = true := by
@@ -574,21 +573,22 @@ theorem write_cases (h : Staged (dispatch x) R ex) (hv : Traces R v) {n : Nat} (
 
 /-! ## Values -/
 
-theorem footprint {n m : Nat} {l : MemLoc} {w w' : Bool} {a a' : BitVec 32}
+theorem footprint (hl : ex.layout = .distinct) {n m : Nat} {l : MemLoc} {w w' : Bool} {a a' : BitVec 32}
     (h1 : (ex.ev n).kind = accessKind w l a) (h2 : (ex.ev m).kind = accessKind w' l a')
-    (hh : homeOf l.storageClass (ex.ev n).thread = homeOf l.storageClass (ex.ev m).thread) :
-    (ex.ev n).sameFootprint (ex.ev m) = true := by
+    (hh : Home.of l.storageClass (ex.ev n).thread = Home.of l.storageClass (ex.ev m).thread) :
+    (ex.ev n).sameFootprint ex.layout (ex.ev m) = true := by
   have f1 := accessKind_facts h1
   have f2 := accessKind_facts h2
-  simp [MemEvent.sameFootprint, MemEvent.overlaps, f1.1, f1.2.1, f1.2.2.1, f2.1, f2.2.1, f2.2.2.1, hh, Nat.blt]
+  rw [hl]
+  simp [MemEvent.sameFootprint, MemEvent.overlaps, MemEvent.base, Layout.distinct, f1.1, f1.2.1, f1.2.2.1, f2.1, f2.2.1, f2.2.2.1, hh, Nat.blt]
 
 theorem home_tid (l : MemLoc) (hl : l.storageClass = .workgroup ∨ l.storageClass = .storageBuffer)
-    (i j : Fin 8) : homeOf l.storageClass (tid i) = homeOf l.storageClass (tid j) := by
-  rcases hl with h | h <;> simp [h, homeOf, StorageClass.isInvocationPrivate, tid]
+    (i j : Fin 8) : Home.of l.storageClass (tid i) = Home.of l.storageClass (tid j) := by
+  rcases hl with h | h <;> simp [h, Home.of, StorageClass.isInvocationPrivate, tid]
 
 theorem home_buffer (l : MemLoc) (hl : l.storageClass = .storageBuffer) (a b : ThreadId) :
-    homeOf l.storageClass a = homeOf l.storageClass b := by
-  simp [hl, homeOf, StorageClass.isInvocationPrivate]
+    Home.of l.storageClass a = Home.of l.storageClass b := by
+  simp [hl, Home.of, StorageClass.isInvocationPrivate]
 
 theorem vals_of_kind {e : MemEvent} {w : Bool} {l : MemLoc} {a : BitVec 32} (h : e.kind = accessKind w l a) :
     (w = false → e.readVal = word a) ∧ (w = true → e.writtenVal = word a) := by
@@ -622,7 +622,7 @@ theorem values {pol : SimtStepPolicy} (he : VulkanDispatchExec pol (dispatch x) 
     obtain ⟨j, hj, hkw⟩ | ⟨j, hj, -⟩ | ⟨j, p, b, k, F, -⟩ := write_cases h hv hw
     · obtain rfl : i = j := Fin.ext hj
       have hR : ex.R n := ⟨E.lt, (accessKind_facts hk).2.2.2.2⟩
-      have hval := uniq i.val n hw hR (footprint hkw hk (home_buffer _ rfl _ _)) (by
+      have hval := uniq i.val n hw hR (footprint h.layout hkw hk (home_buffer _ rfl _ _)) (by
           rw [host0 (by omega), E.stage]; omega) (fun w' hw' hs hst hne => ?_) (fun w' hw' hs hst => ?_)
       · rw [(vals_of_kind hk).1 rfl, (vals_of_kind hkw).2 rfl] at hval
         exact word_inj hval
@@ -630,9 +630,9 @@ theorem values {pol : SimtStepPolicy} (he : VulkanDispatchExec pol (dispatch x) 
         have f := accessKind_facts hkw
         rcases write_cases h hv hw' with ⟨j, rfl, hj⟩ | ⟨j, rfl, hj⟩ | ⟨j, p, b, k, F, -⟩
         · have g := accessKind_facts hj
-          exact hne (same_word hs ⟨g.1, g.2.1⟩ ⟨f.1, f.2.1⟩).2
+          exact hne (same_word h.layout hs ⟨g.1, g.2.1⟩ ⟨f.1, f.2.1⟩).2
         · have g := accessKind_facts hj
-          have := (same_word hs ⟨g.1, g.2.1⟩ ⟨f.1, f.2.1⟩).1
+          have := (same_word h.layout hs ⟨g.1, g.2.1⟩ ⟨f.1, f.2.1⟩).1
           exact absurd this (by decide)
         · rw [F.stage, host0 (by omega)] at hst; omega
       · exfalso
@@ -641,7 +641,7 @@ theorem values {pol : SimtStepPolicy} (he : VulkanDispatchExec pol (dispatch x) 
         · rw [host0 (by omega), host0 (by omega)] at hst; omega
         · rw [host0 (by omega), host0 (by omega)] at hst; omega
         · have g := accessKind_facts (F.kind hF)
-          obtain ⟨rfl, -⟩ := same_word hs ⟨g.1, g.2.1⟩ ⟨f.1, f.2.1⟩
+          obtain ⟨rfl, -⟩ := same_word h.layout hs ⟨g.1, g.2.1⟩ ⟨f.1, f.2.1⟩
           have := inputs_kept j p
           rw [hF] at this
           simp at this
@@ -658,11 +658,11 @@ theorem values {pol : SimtStepPolicy} (he : VulkanDispatchExec pol (dispatch x) 
       intro w' hw' hs
       rcases write_cases h hv hw' with ⟨j', rfl, hj⟩ | ⟨j', rfl, hj⟩ | ⟨j', p', b', k', F', hF⟩
       · have g := accessKind_facts hj
-        exact absurd (same_word hs ⟨g.1, g.2.1⟩ ⟨f.1, f.2.1⟩).1 (by decide)
+        exact absurd (same_word h.layout hs ⟨g.1, g.2.1⟩ ⟨f.1, f.2.1⟩).1 (by decide)
       · have g := accessKind_facts hj
-        exact absurd (same_word hs ⟨g.1, g.2.1⟩ ⟨f.1, f.2.1⟩).1 (by decide)
+        exact absurd (same_word h.layout hs ⟨g.1, g.2.1⟩ ⟨f.1, f.2.1⟩).1 (by decide)
       · have g := accessKind_facts (F'.kind hF)
-        obtain ⟨rfl, rfl⟩ := same_word hs ⟨g.1, g.2.1⟩ ⟨f.1, f.2.1⟩
+        obtain ⟨rfl, rfl⟩ := same_word h.layout hs ⟨g.1, g.2.1⟩ ⟨f.1, f.2.1⟩
         have := writers j' j p' q
         rw [hF, hb] at this
         simp only [beq_self_eq_true, Bool.and_self, Bool.not_true, Bool.false_or, Bool.and_eq_true,
@@ -670,7 +670,7 @@ theorem values {pol : SimtStepPolicy} (he : VulkanDispatchExec pol (dispatch x) 
         obtain ⟨rfl, rfl⟩ := this
         exact ev_unique h F' F
     have hval := uniq m n ⟨F.lt, f.2.2.2.1⟩ ⟨E.lt, (accessKind_facts hk).2.2.2.2⟩
-      (footprint hkw hk (by rw [F.thread, E.thread]; exact home_tid _ (.inl rfl) _ _))
+      (footprint h.layout hkw hk (by rw [F.thread, E.thread]; exact home_tid _ (.inl rfl) _ _))
       (by rw [F.stage, E.stage]; omega)
       (fun w' hw' hs _ hne => absurd (only w' hw' hs) hne)
       (fun w' hw' hs hst => by rw [only w' hw' hs] at hst; exact absurd hst (Nat.lt_irrefl _))
@@ -701,20 +701,21 @@ theorem values {pol : SimtStepPolicy} (he : VulkanDispatchExec pol (dispatch x) 
         List.getElem?_map, hc, Option.map_some, Option.some.injEq] at hget
       exact hget
     have hR : ex.R n := ⟨hp.lt, by simp [MemEvent.isR, hk]⟩
-    have hfp : (ex.ev m).sameFootprint (ex.ev n) = true := by
+    have hfp : (ex.ev m).sameFootprint ex.layout (ex.ev n) = true := by
       have hh := home_buffer (outAt i) rfl (ex.ev m).thread (ex.ev n).thread
       have m1 : (ex.ev m).loc = outAt i := f.1
       have n1 : (ex.ev n).loc = outAt i := by simp [MemEvent.loc, hk]
       have n2 : (ex.ev n).width = 4 := by simp [MemEvent.width, hk]
       have n3 : (ex.ev n).isAccess = true := isAccess_of_isR hR.2
-      simp [MemEvent.sameFootprint, MemEvent.overlaps, m1, f.2.1, f.2.2.1, n1, n2, n3, Nat.blt, hh]
+      rw [h.layout]
+      simp [MemEvent.sameFootprint, MemEvent.overlaps, MemEvent.base, Layout.distinct, m1, f.2.1, f.2.2.1, n1, n2, n3, Nat.blt, hh]
     have only : ∀ w', ex.W w' → ex.sloc w' m → w' = m ∨ (dispatch x).stage R w' = 0 := by
       intro w' hw' hs
       rcases write_cases h hv hw' with ⟨j', rfl, hj⟩ | ⟨j', rfl, hj⟩ | ⟨j', p', b', k', F', hF⟩
       · exact .inr (host0 (by omega))
       · exact .inr (host0 (by omega))
       · have g := accessKind_facts (F'.kind hF)
-        obtain ⟨rfl, rfl⟩ := same_word hs ⟨g.1, g.2.1⟩ ⟨f.1, f.2.1⟩
+        obtain ⟨rfl, rfl⟩ := same_word h.layout hs ⟨g.1, g.2.1⟩ ⟨f.1, f.2.1⟩
         have := writers j' i p' 10
         rw [hF, show access i 10 = some (true, 2, i.val) from rfl] at this
         simp only [beq_self_eq_true, Bool.and_self, Bool.not_true, Bool.false_or, Bool.and_eq_true,

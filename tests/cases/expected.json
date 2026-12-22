@@ -1,0 +1,842 @@
+{
+ "addressing-physical64": {
+  "error": "Vulkan: addressing model Physical64",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "error: line 2: Capability Addresses is not allowed by Vulkan 1.2 specification (or requires extension)",
+   "ok": false
+  }
+ },
+ "addressing-psb-capability-only": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "addressing-psb64": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "addressing-psb64-no-capability": {
+  "error": "needs one of the capabilities [PhysicalStorageBufferAddresses]",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "error: line 2: Operand 1 of MemoryModel requires one of these capabilities: PhysicalStorageBufferAddresses ",
+   "ok": false
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "error: line 2: Operand 1 of MemoryModel requires one of these capabilities: PhysicalStorageBufferAddresses ",
+   "ok": false
+  }
+ },
+ "amd-ballot-extension": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "ballot-GroupNonUniformBallot": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "ballot-none": {
+  "error": "OpGroupNonUniformBallot needs one of",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "error: line 15: Opcode GroupNonUniformBallot requires one of these capabilities: GroupNonUniformBallot ",
+   "ok": false
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "error: line 15: Opcode GroupNonUniformBallot requires one of these capabilities: GroupNonUniformBallot ",
+   "ok": false
+  }
+ },
+ "ballot-only-GroupNonUniform": {
+  "error": "OpGroupNonUniformBallot needs one of the capabilities [GroupNonUniformBallot]",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "error: line 16: Opcode GroupNonUniformBallot requires one of these capabilities: GroupNonUniformBallot ",
+   "ok": false
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "error: line 16: Opcode GroupNonUniformBallot requires one of these capabilities: GroupNonUniformBallot ",
+   "ok": false
+  }
+ },
+ "builtin-mention-ClipDistance": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "builtin-mention-CullDistance": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "builtin-mention-PointSize": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "clustered-without-capability": {
+  "error": "needs one of the capabilities [GroupNonUniformClustered]",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "error: line 16: Operand 4 of GroupNonUniformIAdd requires one of these capabilities: GroupNonUniformClustered ",
+   "ok": false
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "error: line 16: Operand 4 of GroupNonUniformIAdd requires one of these capabilities: GroupNonUniformClustered ",
+   "ok": false
+  }
+ },
+ "float16-Float16": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "float16-StorageBuffer16BitAccess": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "float16-StorageInputOutput16": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "float16-StoragePushConstant16": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "float16-UniformAndStorageBuffer16BitAccess": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "float16-extension": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "float16-none": {
+  "error": "needs one of the capabilities",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "error: line 7: Using a 16-bit floating point type requires the Float16 or Float16Buffer capability, or an extension that explicitly enables 16-bit floating point.",
+   "ok": false
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "error: line 7: Using a 16-bit floating point type requires the Float16 or Float16Buffer capability, or an extension that explicitly enables 16-bit floating point.",
+   "ok": false
+  }
+ },
+ "float64-Float64": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "float64-none": {
+  "error": "needs one of the capabilities",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "error: line 7: Using a 64-bit floating point type requires the Float64 capability.",
+   "ok": false
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "error: line 7: Using a 64-bit floating point type requires the Float64 capability.",
+   "ok": false
+  }
+ },
+ "implied-Geometry-Shader": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "implied-Tessellation-Shader": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "int16-Int16": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "int16-StorageBuffer16BitAccess": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "int16-StorageInputOutput16": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "int16-StoragePushConstant16": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "int16-UniformAndStorageBuffer16BitAccess": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "int16-none": {
+  "error": "needs one of the capabilities",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "error: line 7: Using a 16-bit integer type requires the Int16 capability, or an extension that explicitly enables 16-bit integers.",
+   "ok": false
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "error: line 7: Using a 16-bit integer type requires the Int16 capability, or an extension that explicitly enables 16-bit integers.",
+   "ok": false
+  }
+ },
+ "int16-wrong-capability": {
+  "error": "needs one of the capabilities",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "error: line 8: Using a 16-bit integer type requires the Int16 capability, or an extension that explicitly enables 16-bit integers.",
+   "ok": false
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "error: line 8: Using a 16-bit integer type requires the Int16 capability, or an extension that explicitly enables 16-bit integers.",
+   "ok": false
+  }
+ },
+ "int64-Int64": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "int64-Int64Atomics": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "int64-none": {
+  "error": "needs one of the capabilities",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "error: line 7: Using a 64-bit integer type requires the Int64 capability.",
+   "ok": false
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "error: line 7: Using a 64-bit integer type requires the Int64 capability.",
+   "ok": false
+  }
+ },
+ "int8-Int8": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "int8-StorageBuffer8BitAccess": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "int8-StoragePushConstant8": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "int8-UniformAndStorageBuffer8BitAccess": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "int8-none": {
+  "error": "needs one of the capabilities",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "error: line 7: Using an 8-bit integer type requires the Int8 capability, or an extension that explicitly enables 8-bit integers.",
+   "ok": false
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "error: line 7: Using an 8-bit integer type requires the Int8 capability, or an extension that explicitly enables 8-bit integers.",
+   "ok": false
+  }
+ },
+ "memory-vulkan": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "memory-vulkan-no-capability": {
+  "error": "needs one of the capabilities [VulkanMemoryModel]",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "error: line 2: Operand 2 of MemoryModel requires one of these capabilities: VulkanMemoryModel ",
+   "ok": false
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "error: line 2: Operand 2 of MemoryModel requires one of these capabilities: VulkanMemoryModel ",
+   "ok": false
+  }
+ },
+ "not-implied-Matrix-Shader": {
+  "error": "OpMemoryModel with MemoryModel 1 needs one of the capabilities [Shader]",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "error: line 2: Operand 2 of MemoryModel requires one of these capabilities: Shader ",
+   "ok": false
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "error: line 2: Operand 2 of MemoryModel requires one of these capabilities: Shader ",
+   "ok": false
+  }
+ },
+ "not-implied-Shader-SampleRateShading": {
+  "error": "needs one of the capabilities [SampleRateShading]",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "error: line 5: Operand 4 of MemberDecorate requires one of these capabilities: SampleRateShading ",
+   "ok": false
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "error: line 5: Operand 4 of MemberDecorate requires one of these capabilities: SampleRateShading ",
+   "ok": false
+  }
+ },
+ "scan-GroupNonUniformArithmetic": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "size-builtin": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "size-builtin-spec": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "size-builtin-zero": {
+  "error": "workgroup dimension that is zero",
+  "stricter": true,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "size-id": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.3",
+   "message": "",
+   "ok": true
+  }
+ },
+ "size-id-null": {
+  "error": "workgroup dimension that is zero",
+  "stricter": true,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.3",
+   "message": "",
+   "ok": true
+  }
+ },
+ "size-id-zero": {
+  "error": "workgroup dimension that is zero",
+  "stricter": true,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.3",
+   "message": "",
+   "ok": true
+  }
+ },
+ "size-literal": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "size-literal-zero": {
+  "error": "workgroup dimension that is zero",
+  "stricter": true,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "size-none": {
+  "error": "has no LocalSize",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "error: line 3: [VUID-StandaloneSpirv-LocalSize-06426] In the Vulkan environment, GLCompute execution model entry points require either the LocalSize or LocalSizeId execution mode or an object decorated with WorkgroupSize must be specified.",
+   "ok": false
+  }
+ },
+ "switch32-selector-after": {
+  "error": "OpSwitch has literals whose width depends on id 20, which is not defined before it",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "error: line 15: Invalid OpSwitch: selector id 20 has no type",
+   "ok": false
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "error: line 15: Invalid OpSwitch: selector id 20 has no type",
+   "ok": false
+  }
+ },
+ "switch32-selector-before": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "switch64-selector-after": {
+  "error": "OpSwitch has literals whose width depends on id 20, which is not defined before it",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "error: line 16: Invalid OpSwitch: selector id 20 has no type",
+   "ok": false
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "error: line 16: Invalid OpSwitch: selector id 20 has no type",
+   "ok": false
+  }
+ },
+ "switch64-selector-before": {
+  "error": "",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "",
+   "ok": true
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "",
+   "ok": true
+  }
+ },
+ "wide-arithmetic-none": {
+  "error": "OpTypeInt of width 64 needs one of the capabilities [Int64]",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "error: line 7: Using a 64-bit integer type requires the Int64 capability.",
+   "ok": false
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "error: line 7: Using a 64-bit integer type requires the Int64 capability.",
+   "ok": false
+  }
+ },
+ "width-float80": {
+  "error": "cannot have width",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "error: line 7: Invalid number of bits (80) used for OpTypeFloat.",
+   "ok": false
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "error: line 7: Invalid number of bits (80) used for OpTypeFloat.",
+   "ok": false
+  }
+ },
+ "width-int0": {
+  "error": "cannot have width",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "error: line 7: Invalid number of bits (0) used for OpTypeInt.",
+   "ok": false
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "error: line 7: Invalid number of bits (0) used for OpTypeInt.",
+   "ok": false
+  }
+ },
+ "width-int7": {
+  "error": "needs one of the capabilities [ArbitraryPrecisionIntegersALTERA]",
+  "stricter": false,
+  "universal": {
+   "env": "spv1.6",
+   "message": "error: line 7: Invalid number of bits (7) used for OpTypeInt.",
+   "ok": false
+  },
+  "vulkan": {
+   "env": "vulkan1.2",
+   "message": "error: line 7: Invalid number of bits (7) used for OpTypeInt.",
+   "ok": false
+  }
+ }
+}

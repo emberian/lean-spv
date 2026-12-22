@@ -29,13 +29,26 @@ variable (ex : Exec)
 
 @[instance_reducible, noinline, nospecialize] def asmoI [RelImpl ex.size ex.mutordatom] : RelImpl ex.size ex.asmo := by delta asmo; infer_instance
 
+@[instance_reducible, noinline, nospecialize] def rsI [RelImpl ex.size ex.asmo] : RelImpl ex.size ex.rs := by
+  delta rs; infer_instance
+
 @[instance_reducible, noinline, nospecialize] def swI [RelImpl ex.size ex.mutordatom] [RelImpl ex.size ex.inscope] [RelImpl ex.size ex.asmo] :
     RelImpl ex.size ex.sw :=
   let : RelImpl ex.size ex.rfAtom := by delta rfAtom; infer_instance
-  let : RelImpl ex.size ex.rs := by delta rs; infer_instance
+  let : RelImpl ex.size ex.rs := ex.rsI
   let : RelImpl ex.size ex.hypors := by delta hypors; infer_instance
   let : RelImpl ex.size ex.swBarrier := by delta swBarrier; infer_instance
   by delta sw; infer_instance
+
+/-- The pairs of the release-sequence relation `rs`. -/
+def bitRs : List (Nat × Nat) :=
+  pairs ex.size (@rsI ex ex.asmoI).m
+
+theorem bitRs_iff {i j : Nat} : (i, j) ∈ ex.bitRs ↔ ex.rs i j :=
+  mem_pairs (@rsI ex ex.asmoI) (fun _ _ ⟨_, h, _⟩ => h.2.1.1)
+
+/-- Its length is therefore the cardinality `#rs`. -/
+theorem bitRs_nodup : ex.bitRs.Nodup := pairs_nodup _ _
 
 /-- All sublists. -/
 def subs {α : Type} : List α → List (List α)
@@ -167,19 +180,19 @@ set_option synthInstance.maxSize 1024 in
 
 /-- Every byte some event accesses. -/
 def cells : List Cell :=
-  ((List.range ex.size).flatMap fun i => (List.range (ex.ev i).width).map (ex.ev i).cell).eraseDups
+  ((List.range ex.size).flatMap fun i => (List.range (ex.ev i).width).map ((ex.ev i).cell ex.layout)).eraseDups
 
 theorem touches_mem_cells {i : Nat} {c : Cell} (h : ex.touch c i) : c ∈ ex.cells := by
   obtain ⟨hi, ht⟩ := h
   rw [touches_iff] at ht
-  obtain ⟨-, h2, h3, h4, h5, h6⟩ := ht
+  obtain ⟨-, h2, h3, h5, h6⟩ := ht
   rw [cells, List.mem_eraseDups, List.mem_flatMap]
-  refine ⟨i, List.mem_range.2 hi, List.mem_map.2 ⟨c.loc.byteAddr - (ex.ev i).loc.byteAddr,
+  refine ⟨i, List.mem_range.2 hi, List.mem_map.2 ⟨c.addr - ((ex.ev i).base ex.layout).addr,
     List.mem_range.2 (by omega), ?_⟩⟩
-  obtain ⟨hm, ⟨sc, b, a⟩⟩ := c
-  simp only at h2 h3 h4 h5 h6
-  subst h2 h3 h4
-  simp only [MemEvent.cell, Cell.mk.injEq, MemLoc.mk.injEq, true_and]
+  obtain ⟨hm, al, ad⟩ := c
+  simp only at h2 h3 h5 h6
+  subst h2 h3
+  simp only [MemEvent.cell, Cell.mk.injEq, true_and]
   omega
 
 /-- The relation whose acyclicity is coherence at byte `c`. -/
@@ -282,11 +295,11 @@ set_option synthInstance.maxSize 1024 in
 /-- `VulkanConsistent.singleCopy` at one byte. -/
 def singleCopyOk (r : Nat) (row : List (Option Nat)) (k : Nat) : Bool := match row.getD k none with
   | none => true
-  | some w => !((ex.ev w).isA && (ex.ev w).sameFootprint (ex.ev r))
+  | some w => !((ex.ev w).isA && (ex.ev w).sameFootprint ex.layout (ex.ev r))
       || (List.range (ex.ev r).width).all fun k' => row.getD k' none == some w
 
 theorem singleCopyOk_iff (r k : Nat) : ex.singleCopyOk r (ex.rf.getD r []) k = true ↔ ∀ w, ex.src r k = some w →
-    (ex.ev w).isA = true → (ex.ev w).sameFootprint (ex.ev r) = true →
+    (ex.ev w).isA = true → (ex.ev w).sameFootprint ex.layout (ex.ev r) = true →
     ∀ k', k' < (ex.ev r).width → ex.src r k' = some w := by
   unfold singleCopyOk src
   cases (ex.rf.getD r []).getD k none with
@@ -294,7 +307,7 @@ theorem singleCopyOk_iff (r k : Nat) : ex.singleCopyOk r (ex.rf.getD r []) k = t
   | some w =>
     simp only [Option.some.injEq, forall_eq', Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff,
       List.all_eq_true, List.mem_range, beq_iff_eq]
-    cases (ex.ev w).isA <;> cases (ex.ev w).sameFootprint (ex.ev r) <;> simp
+    cases (ex.ev w).isA <;> cases (ex.ev w).sameFootprint ex.layout (ex.ev r) <;> simp
 
 /-- `VulkanConsistent.singleCopy` for the read `r`, whose bytes have the sources `row`. -/
 def rowCopyOk (r : Nat) (row : List (Option Nat)) : Bool :=
@@ -504,6 +517,7 @@ theorem checkForbidden_sound (h : ex.checkForbidden = true) (rf : List (List (Op
 
 end Exec
 
+#leanspv_verify_axioms Exec.bitRs_iff
 #leanspv_verify_axioms checkConsistent_iff
 #leanspv_verify_axioms checkVulkanExec_iff
 #leanspv_verify_axioms Exec.checkAll_sound

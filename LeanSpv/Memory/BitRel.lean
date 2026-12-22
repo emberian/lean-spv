@@ -395,6 +395,33 @@ instance {ex : Exec} {r : Rel} {c : Cell} [Rel.Bdd ex.size r] : Rel.Bdd ex.size 
   delta Exec.at_; infer_instance
 instance {ex : Exec} {c : Cell} : Rel.Bdd ex.size (ex.frAt c) := by delta Exec.frAt; infer_instance
 
+/-! ### Listing the pairs of a relation -/
+
+/-- The entries of the matrix, each once. -/
+def pairs (n m : Nat) : List (Nat × Nat) :=
+  (List.range n).flatMap fun i => ((List.range n).filter (ent n m i)).map (Prod.mk i)
+
+theorem mem_pairs {r : Rel} (a : RelImpl n r) (hl : ∀ i j, r i j → i < n) {i j : Nat} :
+    (i, j) ∈ pairs n a.m ↔ r i j := by
+  simp only [pairs, List.mem_flatMap, List.mem_map, List.mem_filter, List.mem_range, Prod.mk.injEq]
+  constructor
+  · rintro ⟨_, hi, _, ⟨hj, h⟩, rfl, rfl⟩; exact (a.get _ _ hi hj).1 h
+  · intro h
+    have hi := hl i j h
+    have hj := (a.closed i j h).1 hi
+    exact ⟨i, hi, j, ⟨hj, (a.get i j hi hj).2 h⟩, rfl, rfl⟩
+
+theorem pairs_nodup (n m : Nat) : (pairs n m).Nodup := by
+  rw [pairs, List.Nodup, List.pairwise_flatMap]
+  constructor
+  · intro i _
+    rw [List.pairwise_map]
+    exact (List.nodup_range.sublist List.filter_sublist).imp fun h he => h (Prod.mk.inj he).2
+  · refine List.nodup_range.imp fun hne x hx y hy he => hne ?_
+    obtain ⟨_, _, rfl⟩ := List.mem_map.1 hx
+    obtain ⟨_, _, rfl⟩ := List.mem_map.1 hy
+    exact (Prod.mk.inj he).1
+
 /-! ### Decision of emptiness and acyclicity -/
 
 /-- The matrix has no entry below `n`. -/

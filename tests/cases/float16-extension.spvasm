@@ -1,0 +1,12 @@
+OpCapability Shader
+OpExtension "SPV_AMD_gpu_shader_half_float"
+OpMemoryModel Logical GLSL450
+OpEntryPoint GLCompute %main "main"
+OpExecutionMode %main LocalSize 1 1 1
+%void = OpTypeVoid
+%fn = OpTypeFunction %void
+%t = OpTypeFloat 16
+%main = OpFunction %void None %fn
+%entry = OpLabel
+OpReturn
+OpFunctionEnd

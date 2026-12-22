@@ -8,7 +8,7 @@ of `spirv.als` (CC-BY 4.0). `SATISFIABLE consistent && #dr=0` is `Allowed`, and 
 is `Forbidden`. Where a test leaves a load's value open, the stale value is checked as well.
 
 The abstract classes `SC0` and `SC1` are storage-buffer and image memory here, since `Workgroup` memory is
-not shared between workgroups.
+not shared between workgroups. `SLOC x y` puts both on one allocation (`slocL`).
 -/
 
 namespace LeanSpv.Memory.Litmus
@@ -17,6 +17,8 @@ open LeanSpv.Core
 
 /-- `sc1`: a word covered by `ImageMemory` semantics. -/
 def scI (addr : Nat) : Var := ⟨⟨.image, 0, addr⟩, 0⟩
+/-- `SLOC`: storage-buffer and image words with equal addresses are the same memory. -/
+def slocL : Layout := .ofList [((.storageBuffer, 0), { alloc := 0 }), ((.image, 0), { alloc := 0 })]
 /-- `semsc1`. -/
 def semI : MemSemMask := .imageMemory
 
@@ -176,17 +178,80 @@ litmus khr_noncohrmw : Allowed (run (noncohrmw two three one two) [no, no, frm 4
 /-- `noncohrmwfail`: both exchanges cannot take the plain store. -/
 #tooth khr_noncohrmwfail : Forbidden (run (noncohrmw one two one two))
 
+/-! ## Release sequences -/
+
+/-- `releaseseq1`: a relaxed store after the release, then a read-modify-write of the store. -/
+def releaseseq1 := [
+  (P 0 0, [stAtom .workgroup (sc0 0) one (rel ||| semsc0), stAtom .workgroup (sc0 0) two]),
+  (P 1 0, [rmw .workgroup (sc0 0) two three])]
+
+litmus khr_releaseseq1 : Allowed (run releaseseq1 [no, no, frm 1] [0, 1, 2])
+
+/-- `NOSOLUTION consistent[X] && (#rs>1)`: the store of the same thread does not continue the release
+sequence, which is the release alone. -/
+theorem khr_releaseseq1_rs (rf : List (List (Option Nat))) (co : List Nat)
+    (hc : VulkanConsistent ((run releaseseq1).withWitness rf co)) :
+    ((run releaseseq1).withWitness rf co).bitRs.length ≤ 1 := by
+  have := (run releaseseq1).checkAll_sound
+    (φ := fun e => !checkConsistent e || Nat.ble e.bitRs.length 1) (by decide +kernel) rf co hc
+  rw [(checkConsistent_iff _).2 hc] at this
+  exact Nat.le_of_ble_eq_true (by simpa using this)
+
+/-- `releaseseq2`: a read-modify-write of the release itself. -/
+def releaseseq2 := run [
+  (P 0 0, [stAtom .workgroup (sc0 0) one (rel ||| semsc0), stAtom .workgroup (sc0 0) three]),
+  (P 1 0, [rmw .workgroup (sc0 0) one two])] [no, no, frm 0] [0, 2, 1]
+
+litmus khr_releaseseq2 : Allowed releaseseq2
+
+/-- `SATISFIABLE consistent[X] && (#rs=2)`: the release and the read-modify-write. -/
+theorem khr_releaseseq2_rs : VulkanConsistent releaseseq2 ∧ releaseseq2.bitRs = [(0, 0), (0, 2)] :=
+  ⟨khr_releaseseq2.1, by decide +kernel⟩
+
 /-! ## System synchronization -/
 
-/-- `ssw1`: private accesses ordered by device-domain operations issued on the host. -/
-litmus khr_ssw1 : Allowed (run [
+/-- `ssw1`: private accesses of the same memory through different references and storage classes, ordered
+by device-domain operations issued on the host. -/
+def ssw1 (v : UInt64) := [
   (P 0 0, [st .device (sc0 0) one (priv := true)]), (P 1 0, [avDevice, visDevice]),
-  (P 2 0, [ld .device (sc0 0) one (priv := true)])]
-  [no, no, no, frm 0] [0] (ssw := [(0, 1), (2, 3)]))
+  (P 2 0, [ld .device (scI 0) v (priv := true)])]
+/-- `SSW 0 1`, `SSW 1 2`. -/
+def ssw1Edges : List (Nat × Nat) := [(0, 1), (0, 2), (1, 3), (2, 3)]
+
+litmus khr_ssw1 : Allowed (run (ssw1 one) [no, no, no, frm 0] [0] (ssw := ssw1Edges) (layout := slocL))
+#tooth khr_ssw1_stale : Forbidden (run (ssw1 0) (ssw := ssw1Edges) (layout := slocL))
 
 /-- `ssw2`: system synchronization without availability and visibility is not enough. -/
 #tooth khr_ssw2 : AlwaysRacy (run [
   (P 0 0, [st .device (sc0 0) one (priv := true)]), (P 1 0, [ld .device (sc0 0) one (priv := true)])]
   (ssw := [(0, 1)]))
+
+/-- `ssw4`: nor are the operations of the shader domain, when the references differ. -/
+#tooth khr_ssw4 : AlwaysRacy (run [
+  (P 0 0, [st .device (sc0 0) one (av := true)]), (P 1 0, [ld .device (scI 0) one (vis := true)])]
+  (ssw := [(0, 1)]) (layout := slocL))
+
+/-! ## Storage classes that share memory -/
+
+/-- `atomwrongsc`: an atomic load of `x` and a later plain store of its alias `z` in the other class. The
+atomics name only `semsc0`, which suffices because the load is itself an acquire with `semsc0`. -/
+def atomwrongsc := [
+  (P 0 0, [ldAtom .workgroup (scI 0) 0 (acq ||| semsc0), stAtom .workgroup (sc0 4) one (rel ||| semsc0)]),
+  (P 1 0, [ldAtom .workgroup (sc0 4) one (acq ||| semsc0), st .device (sc0 0) one (av := true)])]
+
+litmus khr_atomwrongsc : Allowed (run atomwrongsc [ini, no, frm 1, no] [1, 3] (layout := slocL))
+litmus khr_atomwrongsc_clean : NeverRacy (run atomwrongsc (layout := slocL))
+
+/-- `test11`: a load, a barrier, and a store of the alias in the other class. Write-after-read needs no
+availability, so it does not need a common reference. -/
+def test11 := [
+  (P 0 0, [ld .device (sc0 0) 0 (vis := true), cbar 0 .workgroup (acqRel ||| semsc0 ||| semI)]),
+  (P 1 0, [cbar 0 .workgroup (acqRel ||| semsc0 ||| semI), st .device (scI 0) one (av := true)])]
+
+litmus khr_test11 : Allowed (run test11 [ini, no, no, no] [3] (layout := slocL))
+litmus khr_test11_clean : NeverRacy (run test11 (layout := slocL))
+
+#leanspv_verify_axioms khr_releaseseq1_rs
+#leanspv_verify_axioms khr_releaseseq2_rs
 
 end LeanSpv.Memory.Litmus

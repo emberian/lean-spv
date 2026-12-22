@@ -126,6 +126,7 @@ theorem sound (h1 : P.runsOk = true) (h2 : noPrivate D = true) (h3 : VulkanConsi
       exact (h t).2 ha
     events := rfl
     refs := rfl
+    layout := rfl
     ssw := rfl
     chains := rfl
     init := fun b hb hp => by

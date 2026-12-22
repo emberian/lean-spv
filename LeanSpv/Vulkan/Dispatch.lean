@@ -341,7 +341,7 @@ def refOf (e : Emit) : Nat := match e.kind with
 elsewhere: descriptors are written by the host, and `Workgroup` memory starts undefined. -/
 def InitOk (init : Cell → UInt8) : Prop :=
   ∀ b ∈ D.mem, b.sc.isInvocationPrivate = true → ∀ i v, b.cells[i]? = some (some v) →
-    ∀ t k, k < b.ty.bytes → (init ⟨t, ⟨b.sc, b.binding, i * b.ty.bytes + k⟩⟩).toNat = byteOf ⟨v⟩ k
+    ∀ t k, k < b.ty.bytes → (init ⟨.invocation t, .bound b.sc b.binding, i * b.ty.bytes + k⟩).toNat = byteOf ⟨v⟩ k
 
 end Dispatch
 
@@ -362,6 +362,8 @@ structure VulkanDispatchExec (pol : SimtStepPolicy) (D : Dispatch) (R : D.Runs) 
     wgBarriers (R.trace w g) ((D.env w g).tid t) = (R.sites w g).length
   events : ex.events = toGraph (D.graph R)
   refs : ex.refs = (D.graph R).map Dispatch.refOf
+  /-- No two bindings of the dispatch alias. -/
+  layout : ex.layout = .distinct
   ssw : ex.ssw = D.ssw R
   chains : ex.chains = true
   init : D.InitOk ex.init
@@ -392,9 +394,9 @@ wrote there, or that of initial memory. -/
 theorem read_justified {p : SimtStepPolicy} {D : Dispatch} {R : D.Runs} {ex : Memory.Exec}
     (he : VulkanDispatchExec p D R ex) {r k : Nat} (hr : ex.R r) (hk : k < (ex.ev r).width) :
     match ex.src r k with
-    | none => byteOf (ex.ev r).readVal k = (ex.init ((ex.ev r).cell k)).toNat
-    | some w => ex.W w ∧ (ex.ev w).touches ((ex.ev r).cell k) = true ∧
-        byteOf (ex.ev r).readVal k = (ex.ev w).writtenByte ((ex.ev r).cell k) := by
+    | none => byteOf (ex.ev r).readVal k = (ex.init ((ex.ev r).cell ex.layout k)).toNat
+    | some w => ex.W w ∧ (ex.ev w).touches ex.layout ((ex.ev r).cell ex.layout k) = true ∧
+        byteOf (ex.ev r).readVal k = (ex.ev w).writtenByte ex.layout ((ex.ev r).cell ex.layout k) := by
   have h := he.consistent.wf.rfSource r hr.1 k (by simpa [MemEvent.readWidth, hr.2] using hk)
   split
   · rename_i hs

@@ -2,7 +2,7 @@
 
 `lean-spv` is a self-contained Lean 4 formalization of the Khronos SPIR-V 1.6 compute intermediate representation and Vulkan execution & memory consistency model, built directly from the authoritative machine-readable specifications:
 
-1. **`LeanSpv.Grammar` & `LeanSpv.Binary`** — Complete SPIR-V 1.6 opcode, capability, decoration, built-in, and operand tables generated mechanically from Khronos's official `spirv.core.grammar.json` + verified binary `.spv` (`Array UInt32`) decoder/encoder with round-trip injectivity theorems (`decodeWords (encodeWords m) = .ok m`), a §2.4 layout, id and block validator (`validate_sound`), and the `leanspv-inspect` command.
+1. **`LeanSpv.Grammar` & `LeanSpv.Binary`** — Complete SPIR-V 1.6 opcode, capability, decoration, built-in, and operand tables generated mechanically from Khronos's official `spirv.core.grammar.json` + verified binary `.spv` (`Array UInt32`) decoder/encoder with round-trip injectivity theorems (`decodeWords (encodeWords m) = .ok m`), a validator for §2.4 layout, ids, blocks and capabilities (`validate_sound`), the requirements of the Vulkan environment (`validateVulkan_sound`), and the `leanspv-inspect` command.
 2. **`LeanSpv.Cfg`** — Mechanization of SPIR-V §3.11 structured control flow (`OpSelectionMerge`, `OpLoopMerge`, `OpPhi`, dominance & post-dominance), porting Klimis, Wickerson & Donaldson (*"Taking Back Control in an Intermediate Representation for GPU Computing"*, POPL 2023, `vendor/imperial-popl23/StructuredDominanceCFG.als`).
 3. **`LeanSpv.Simt`** — Multi-wave / Wave32 operational semantics with Dynamic Basic Blocks, non-uniform subgroup collectives (`OpGroupNonUniform*` shuffles, ballots, reductions, scans), and explicit SPIR-V undefined-behavior detection, porting Chen, Rehman, Martínez & Sorensen (*"SIMT-Step Execution: A Flexible Operational Semantics for GPU Subgroup Behavior"*, PLDI 2026, `vendor/simt-step-pldi26/`).
 4. **`LeanSpv.Memory`** — Mechanization of the official Khronos Vulkan + SPIR-V scoped weak memory consistency model (`vendor/khronos/spirv.als`, CC-BY 4.0, and `vendor/dat3m/vulkan*.cat`, MIT), including storage-class semantics, hierarchical scopes (`Invocation`, `Subgroup`, `Workgroup`, `QueueFamily`, `Device`), availability/visibility domain chains, control-barrier dynamic instances, data-race freedom (DRF) confluence theorems, and executable litmus verification.
@@ -20,12 +20,13 @@ Zero `sorry`, zero custom `axiom`s, zero `bv_decide`, and zero `native_decide` a
 ```
 lake build && lake exe leanspv-inspect tests/fixtures/tr_naive.spv
 python3 scripts/gen_spirv_grammar.py --check   # generated tables match the vendored JSON
-python3 tests/run_tests.py                     # fixtures, grammar tables, malformed modules
+python3 tests/run_tests.py                     # fixtures, rule cases, grammar tables, malformed modules
 python3 tests/test_emit_sbpf.py                 # builder and sBPF compiler; uses spirv-val and Vulkan if present
 python3 tests/fuzz_against_spirv_val.py --exe .lake/build/bin/leanspv-inspect tests/fixtures/tr_naive.spv
 ```
 
-The last one needs `spirv-val`. SSA dominance, structured control flow and types are checked with `--check-full`.
+The last one needs `spirv-val`; `--vulkan` compares `leanspv-inspect --vulkan` with the Vulkan environment.
+`validate` does not check types or dominance, and definition before use only for ids that fix the width of a literal.
 
 ## Upstream Specification Attributions (`vendor/`)
 

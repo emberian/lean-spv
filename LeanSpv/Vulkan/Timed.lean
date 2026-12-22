@@ -253,7 +253,7 @@ def pairOk (t : MemEvent → Nat) (e f : MemEvent) : Bool :=
 
 /-- No write overlapping the read comes between it and its sources. -/
 def freshOk (ex : Exec) (t : MemEvent → Nat) (e : MemEvent) (row : List (Option Nat)) (f : MemEvent) : Bool :=
-  !(e.isR && f.isW && f.overlaps e) || row.all fun
+  !(e.isR && f.isW && f.overlaps ex.layout e) || row.all fun
     | none => false
     | some w => Nat.blt (t (ex.ev w)) (t e) && (Nat.ble (t f) (t (ex.ev w)) || Nat.blt (t e) (t f))
 
@@ -350,30 +350,30 @@ theorem timedOk_consistent {t : MemEvent → Nat} (h : timedOk ex t = true) : Vu
       have hin : some w ∈ ex.rf.getD r [] := by
         unfold src at hs
         rw [List.getD_eq_getElem?_getD] at hs
-        cases hg : (ex.rf.getD r [])[(ex.ev r).offset c]? with
+        cases hg : (ex.rf.getD r [])[(ex.ev r).offset ex.layout c]? with
         | none => rw [hg] at hs; cases hs
         | some a => rw [hg] at hs; simp only [Option.getD_some] at hs; exact hs ▸ List.mem_of_getElem? hg
       have key : ∀ w', ex.W w' → ex.touch c w' → t (ex.ev w) < t (ex.ev r) ∧
           (t (ex.ev w') ≤ t (ex.ev w) ∨ t (ex.ev r) < t (ex.ev w')) := by
         intro w' hW ht
-        have hov : (ex.ev w').overlaps (ex.ev r) = true := overlaps_iff.2 ⟨c, ht.2, htr⟩
+        have hov : (ex.ev w').overlaps ex.layout (ex.ev r) = true := overlaps_iff.2 ⟨c, ht.2, htr⟩
         have hW' : (ex.ev w').isW = true := hW.2
         have := hf r w' hr hW.1
         simp only [freshOk, hR, hW', hov, Bool.and_self, Bool.not_true, Bool.false_or, List.all_eq_true] at this
         have := this _ hin
         simpa [Nat.blt, Nat.succ_le_iff] using this
       obtain ⟨hWw, htw⟩ : ex.W w ∧ ex.touch c w := by
-        have hk : (ex.ev r).offset c < (ex.ev r).readWidth := by
+        have hk : (ex.ev r).offset ex.layout c < (ex.ev r).readWidth := by
           have ht' := touches_iff.1 htr
           simp only [MemEvent.offset, MemEvent.readWidth, hR, ite_true]; omega
         obtain ⟨w₂, h1, h2⟩ := hsrc r _ hr hk
         rw [hs] at h1; cases h1
-        have hcell : (ex.ev r).cell ((ex.ev r).offset c) = c := by
-          obtain ⟨-, h2, h3, h4, h5, -⟩ := touches_iff.1 htr
-          obtain ⟨hm, ⟨sc, b, a⟩⟩ := c
-          simp only at h2 h3 h4 h5
-          subst h2 h3 h4
-          simp only [MemEvent.cell, MemEvent.offset, Cell.mk.injEq, MemLoc.mk.injEq, true_and]
+        have hcell : (ex.ev r).cell ex.layout ((ex.ev r).offset ex.layout c) = c := by
+          obtain ⟨-, h2, h3, h5, -⟩ := touches_iff.1 htr
+          obtain ⟨hm, al, ad⟩ := c
+          simp only at h2 h3 h5
+          subst h2 h3
+          simp only [MemEvent.cell, MemEvent.offset, Cell.mk.injEq, true_and]
           omega
         simp only [srcOk, hcell, Bool.and_eq_true] at h2
         exact ⟨⟨h.1, h2.1.1.2⟩, h.1, h2.1.2⟩
@@ -382,7 +382,7 @@ theorem timedOk_consistent {t : MemEvent → Nat} (h : timedOk ex t = true) : Vu
       have h' := h.2
       simp only [Bool.and_eq_true, beq_iff_eq] at h'
       obtain ⟨⟨hR, htr⟩, hs⟩ := h'
-      have hk : (ex.ev r).offset c < (ex.ev r).readWidth := by
+      have hk : (ex.ev r).offset ex.layout c < (ex.ev r).readWidth := by
         have ht' := touches_iff.1 htr
         simp only [MemEvent.offset, MemEvent.readWidth, hR, ite_true]; omega
       obtain ⟨w₂, h1, -⟩ := hsrc r _ h.1 hk
