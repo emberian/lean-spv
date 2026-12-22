@@ -33,5 +33,13 @@ The last one needs `spirv-val`; `--vulkan` compares `leanspv-inspect --vulkan` w
 - `vendor/khronos/spirv.core.grammar.json` & `extinst.glsl.std.450.grammar.json`: Copyright The Khronos Group Inc. (`KhronosGroup/SPIRV-Headers`, MIT/Modified Khronos License, see `vendor/khronos/LICENSE`).
 - `vendor/khronos/spirv.als`: Official Khronos Vulkan + SPIR-V Memory Model, Copyright 2017–2019 The Khronos Group Inc. (`KhronosGroup/Vulkan-MemoryModel`, Creative Commons Attribution 4.0 International, CC-BY 4.0).
 - `vendor/dat3m/`: `vulkan.cat`, `vulkan-common.cat`, `vulkan-chains.cat` & Vulkan litmus tests from Dat3M / Dartagnan (`hernanponcedeleon/Dat3M`, MIT License, see `vendor/dat3m/LICENSE`).
-- `vendor/imperial-popl23/StructuredDominanceCFG.als`: SPIR-V Structured Dominance CFG Alloy specification by Vasileios Klimis, Jack Clark, Alan Baker, David Neto, John Wickerson, and Alastair F. Donaldson (`mc-imperial/spirv-control-flow`, POPL 2023).
-- `vendor/simt-step-pldi26/`: TLA+ specifications of SIMT-Step subgroup operational semantics by Zheyuan Chen, Naomi Rehman, Guido Martínez, and Tyler Sorensen (`ArberSephirotheca/gpu-subgroup_semantics-TLAPlus`, PLDI 2026).
+- `vendor/imperial-popl23/StructuredDominanceCFG.als`: SPIR-V Structured Dominance CFG Alloy specification by Vasileios Klimis, Jack Clark, Alan Baker, David Neto, John Wickerson, and Alastair F. Donaldson (`mc-imperial/spirv-control-flow`, POPL 2023, Apache-2.0 License, see `vendor/imperial-popl23/LICENSE`).
+- `vendor/simt-step-pldi26/`: TLA+ specifications of SIMT-Step subgroup operational semantics by Zheyuan Chen, Naomi Rehman, Guido Martínez, and Tyler Sorensen (`ArberSephirotheca/gpu-subgroup_semantics-TLAPlus`, PLDI 2026, BSD-3-Clause License, see `vendor/simt-step-pldi26/LICENSE`).
+
+## License
+
+`lean-spv` is dual-licensed under the terms of both the MIT license ([LICENSE-MIT](LICENSE-MIT)) and the Apache License (Version 2.0, [LICENSE-APACHE](LICENSE-APACHE)), at your option (`MIT OR Apache-2.0`).
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in `lean-spv` by you, as defined in the Apache-2.0 license, shall be dual-licensed as above, without any additional terms or conditions.
+
+Vendored third-party upstream specifications under `vendor/` retain their respective upstream licenses (`MIT`, `CC-BY-4.0`, `Apache-2.0`, and `BSD-3-Clause`; see *Upstream Specification Attributions* above and `vendor/*/LICENSE`).
