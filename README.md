@@ -2,7 +2,7 @@
 
 `lean-spv` is a self-contained Lean 4 formalization of the Khronos SPIR-V 1.6 compute intermediate representation and Vulkan execution & memory consistency model, built directly from the authoritative machine-readable specifications:
 
-1. **`LeanSpv.Grammar` & `LeanSpv.Binary`** — Complete SPIR-V 1.6 opcode, capability, decoration, built-in, and operand tables generated mechanically from Khronos's official `spirv.core.grammar.json` + verified binary `.spv` (`Array UInt32`) decoder/encoder with round-trip injectivity theorems (`decodeWords (encodeWords m) = .ok m`), a validator for §2.4 layout, ids, blocks and capabilities (`validate_sound`), the requirements of the Vulkan environment (`validateVulkan_sound`), and the `leanspv-inspect` command.
+1. **`LeanSpv.Grammar` & `LeanSpv.Binary`** — Complete SPIR-V 1.6 opcode, capability, decoration, built-in, and operand tables generated mechanically from Khronos's official `spirv.core.grammar.json` + verified binary `.spv` (`Array UInt32`) decoder/encoder with round-trip injectivity theorems (`decodeWords (encodeWords m) = .ok m`), a validator for §2.4 layout, ids, blocks and capabilities (`validate_sound`), the requirements of the Vulkan environment (`validateVulkan_sound`), the complete validator for compute modules (`validateVulkanComplete`, below), and the `leanspv-inspect` command.
 2. **`LeanSpv.Cfg`** — Mechanization of SPIR-V §3.11 structured control flow (`OpSelectionMerge`, `OpLoopMerge`, `OpPhi`, dominance & post-dominance), porting Klimis, Wickerson & Donaldson (*"Taking Back Control in an Intermediate Representation for GPU Computing"*, POPL 2023, `vendor/imperial-popl23/StructuredDominanceCFG.als`).
 3. **`LeanSpv.Simt`** — Multi-wave / Wave32 operational semantics with Dynamic Basic Blocks, non-uniform subgroup collectives (`OpGroupNonUniform*` shuffles, ballots, reductions, scans), byte-granular memory (8- to 64-bit members, vectors and structures in one buffer, `PhysicalStorageBuffer64` addresses), function calls, and explicit SPIR-V undefined-behavior detection (among it control barriers that some invocations do not reach), porting Chen, Rehman, Martínez & Sorensen (*"SIMT-Step Execution: A Flexible Operational Semantics for GPU Subgroup Behavior"*, PLDI 2026, `vendor/simt-step-pldi26/`).
 4. **`LeanSpv.Memory`** — Mechanization of the official Khronos Vulkan + SPIR-V scoped weak memory consistency model (`vendor/khronos/spirv.als`, CC-BY 4.0, and `vendor/dat3m/vulkan*.cat`, MIT), including storage-class semantics, hierarchical scopes (`Invocation`, `Subgroup`, `Workgroup`, `QueueFamily`, `Device`), availability/visibility domain chains, control-barrier dynamic instances, data-race freedom (DRF) confluence theorems, and executable litmus verification.
@@ -10,7 +10,7 @@
 5. **`LeanSpv.Lift`** — Types, decorations and std430 layouts of binary modules, SSA dominance, structured control flow and typing (`checkSsaAndCfg_sound`), and a lifter from `GLCompute` entry points to `Simt` programs with an executor that is proved to follow the semantics (`run_sound`). The tests run lifted production shaders (a Reed-Solomon coder and a BLAKE3 lattice hash) and compare every output byte with independent implementations.
 6. **`LeanSpv.Vulkan`** — Whole dispatches: every subgroup runs under a SIMT-Step policy, and the union of their events with the host's is a consistent execution of the memory model. Kernels that conflict only across barrier epochs are race-free and deterministic (`epoch_disjoint_dispatch_raceFree_and_deterministic`). `AllReduce` proves a compiled shader that sums across subgroups correct in all executions (`allReduce_correct`); `Teeth` shows the races that appear without the right barrier.
 
-7. **`LeanSpv.Verify`** — Theorems about `.spv` files. `compile` decodes, validates and lifts the words of a binary inside the Lean kernel, so the program a theorem runs is known to be the binary's. `kernel_sound` reduces the safety of a whole dispatch to conditions on one invocation at a time: its run finishes, it meets the other lanes at the same collectives and barriers, and it writes only words it owns in the current barrier epoch. Then, under every subgroup model, no execution is undefined, no consistent execution has a data race, and reads return the last write of an earlier epoch. `VerifiedKernels` applies this to two shaders compiled by `glslc -O`: a sum of 64 words by two Wave32 `subgroupAdd`s and shared memory (`subgroupReduce_verified`), and the addition of four partial LtHashes as 16-bit integers across four waves (`lthashReduce_verified`); the host reads the specified values in every execution. `KernelTeeth` shows a data race in the first shader compiled without its barrier, and undefined behaviour in shaders that use a barrier or a shuffle in divergent control flow.
+7. **`LeanSpv.Verify`** — Theorems about `.spv` files. `compile` decodes, validates and lifts the words of a binary inside the Lean kernel, so the program a theorem runs is known to be the binary's. `kernel_sound` reduces the safety of a whole dispatch to conditions on one invocation at a time: its run finishes, it meets the other lanes at the same collectives and barriers, and it writes only words it owns in the current barrier epoch. Then, under every subgroup model, no execution is undefined, no consistent execution has a data race, and reads return the last write of an earlier epoch. `VerifiedKernels` applies this to the five shaders below, and in every execution the host reads the specified values. `Segments` cuts long runs into pieces that are evaluated once for all lanes and all values. `KernelTeeth` and `FissionScanTeeth` show data races in shaders compiled without their barrier or with a barrier that lacks `WorkgroupMemory` semantics, and undefined behaviour in shaders that use a barrier or a shuffle in divergent control flow.
 
 - **`LeanSpv.Emit`** — A module builder that writes SPIR-V 1.5 and 1.6 binaries without a GLSL front end. Every module it returns decodes back to itself and numbers its results `1 … bound - 1`, each once (`buildRawModule_decodeBytes`, `buildRawModule_ids_unique_and_bounded`). `emitSimtProg` writes a `Simt` program as a compute shader.
 - **`LeanSpv.Sbpf`** — A compiler from flat sBPF bytecode, with arbitrary jumps, to 32-lane Vulkan compute shaders, proved down to the bytes of the `.spv` file.
@@ -22,6 +22,32 @@
 
 Zero `sorry`, zero custom `axiom`s, zero `bv_decide`, and zero `native_decide` across all proof modules (`python3 scripts/check_no_sins.py`).
 
+## The complete validator
+
+`validateVulkanComplete : RawModule → Except ValidationError ValidatedVulkanModule` (`LeanSpv/Binary/ValidateComplete.lean`; `leanspv-inspect --vulkan-full`) checks a Vulkan compute module. `validateVulkanComplete_sound` states what acceptance means, in terms that do not mention the checker (`ValidVulkanComplete`):
+
+- the §2.4 layout, id bounds and uniqueness, capabilities, addressing and memory model, and workgroup size;
+- structured control flow by the rules of the POPL 2023 model, with every `OpPhi` listing exactly the predecessors of its block;
+- the definition of every operand dominates its use, and each value of an `OpPhi` is available at the end of its parent;
+- the type of every instruction, with storage classes, access chains, scopes and memory semantics (`TypeRules.lean`: `ruleOf` gives each opcode its rule, `Rule.Holds` says what it asks);
+- declarations at module level, block decorations and offsets, descriptors, built-in inputs, the variables an entry point lists, and no recursion.
+
+An instruction without a typing rule (images, matrices, ray queries, cooperative matrices) is refused. The alignment and overlap of block members and the limits of a device are not checked. Time grows with the cube of the number of blocks in a function: functions of up to 350 blocks take seconds, and beyond that it soon takes minutes. `ValidateTeeth.lean` proves about five malformed binaries that `validateVulkan` accepts them and this validator does not.
+
+## Verified kernels
+
+Each theorem of `LeanSpv/Verify/VerifiedKernels.lean` speaks about the words of a `.spv` file made by `glslc -O`: they pass the complete validator, no execution is undefined under any subgroup model, no execution that the Vulkan memory model allows has a data race, and the host reads the specified result, for all inputs. Workgroup and subgroup sizes are fixed.
+
+| theorem | shader | result |
+|---|---|---|
+| `subgroupReduce_verified` | 2 waves of 32, `subgroupAdd` and shared memory | the sum of 64 words |
+| `lthashReduce_verified` | 4 waves of 32 | the sum of four partial LtHashes, as 16-bit integers |
+| `fissionScan_verified` | 4 waves of 32, exclusive scan, shared totals, barrier, reduction | the saturating fee accumulator each of 128 transactions starts from; the same as in-order processing if the sum fits 32 bits |
+| `gf2_64Butterfly_verified` | 32 lanes, 4-bit carry-less multiplication in a loop | butterflies of the additive FFT over GF(2)[X]/(X^64 + X^4 + X^3 + X + 1) |
+| `blake3Compress_verified` | 32 lanes, 7 unrolled rounds | the BLAKE3 compression function |
+
+The arithmetic of the last two is copied from production shaders; the shaders around it are written for these proofs (`tests/shaders`). `scripts/embed_kernel.py` writes the Lean file for a binary.
+
 ## Building and testing
 
 ```
@@ -32,8 +58,8 @@ python3 tests/test_emit_sbpf.py                 # builder, structurizer and sBPF
 python3 tests/fuzz_against_spirv_val.py --exe .lake/build/bin/leanspv-inspect tests/fixtures/tr_naive.spv
 ```
 
-The last one needs `spirv-val`; `--vulkan` compares `leanspv-inspect --vulkan` with the Vulkan environment.
-`validate` does not check types or dominance, and definition before use only for ids that fix the width of a literal.
+The last one needs `spirv-val`; `--vulkan` and `--vulkan-full` compare these flags of `leanspv-inspect` with the Vulkan environment.
+`leanspv-inspect` alone runs `validate`, which leaves types and dominance to `--vulkan-full`.
 
 ## Upstream Specification Attributions (`vendor/`)
 

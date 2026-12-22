@@ -1,0 +1,34 @@
+#version 460
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_KHR_memory_scope_semantics : require
+
+// The order-dependent part of splitting one pool's transactions over a workgroup: transaction i needs the fee
+// accumulator as the i transactions before it leave it, where the accumulator saturates at a cap. Each wave scans its
+// share, its last lane leaves the wave's total in shared memory, and after the barrier every wave adds up the totals of
+// the waves before it.
+#ifndef WAVES
+#define WAVES 4u
+#endif
+#ifndef WAVE
+#define WAVE 32u
+#endif
+layout(local_size_x = WAVES * WAVE) in;
+layout(std430, binding = 0) readonly buffer In  { uint start; uint cap; uint fee[]; };
+layout(std430, binding = 1) writeonly buffer Out { uint before[]; };
+shared uint spine[WAVES];
+
+void main() {
+    uint i = gl_LocalInvocationIndex, lane = gl_SubgroupInvocationID, wave = gl_SubgroupID;
+    uint f = fee[i];
+    uint scan = subgroupExclusiveAdd(f);
+    if (lane == WAVE - 1u) spine[wave] = scan + f;
+#if defined(BUFFER_BARRIER)
+    // The right barrier with the wrong semantics: it orders buffer memory only.
+    controlBarrier(gl_ScopeWorkgroup, gl_ScopeWorkgroup, gl_StorageSemanticsBuffer, gl_SemanticsAcquireRelease);
+#elif !defined(NO_BARRIER)
+    barrier();
+#endif
+    uint carry = subgroupAdd(lane < wave ? spine[lane] : 0u);
+    before[i] = min(start + carry + scan, cap);
+}

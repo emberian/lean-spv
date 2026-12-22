@@ -255,6 +255,43 @@ ACCOUNTS = [((5_000_000_000, noise(83, 3), 0, noise(32, 4)), (7, noise(83, 5), 1
             ((0, noise(10, 7), 0, noise(32, 8)), (2**40 + 9, noise(0, 9), 0, noise(32, 10)))]
 
 # name -> (module, job and expected final buffers)
+def fission_scan(start, cap, fees):
+    """Transactions one after another; the accumulator stops at the cap."""
+    acc, before = min(start, cap), []
+    for f in fees:
+        before.append(acc)
+        acc = min(acc + f, cap)
+    data = struct.pack("<130I", start, cap, *fees).hex()
+    return (dict(subgroupSize=32, buffers={"0": data, "1": "00" * 512}), {"1": struct.pack("<128I", *before).hex()})
+
+
+def gf64_mul(a, b):
+    """X^64 = X^4 + X^3 + X + 1."""
+    r = 0
+    for i in range(64):
+        r ^= a if b >> i & 1 else 0
+        a = (a << 1 ^ (0x1B if a >> 63 else 0)) & (1 << 64) - 1
+    return r
+
+
+def gf64_butterfly(twiddles, data):
+    want = []
+    for w, e, o in zip(twiddles, data[::2], data[1::2]):
+        want += [e ^ gf64_mul(w, o), e ^ gf64_mul(w, o) ^ o]
+    return (dict(subgroupSize=32, buffers={"0": struct.pack("<32Q", *twiddles).hex(), "1": struct.pack("<64Q", *data).hex()}),
+            {"1": struct.pack("<64Q", *want).hex()})
+
+
+def blake3_blocks(x):
+    """32 compressions of 28 words each: chaining value, block, counter, block length, flags."""
+    want = []
+    for t in range(32):
+        w = list(x[28 * t:28 * t + 28])
+        want += compress(w[:8], w[8:24], w[24] | w[25] << 32, w[26], w[27])
+    return (dict(subgroupSize=32, buffers={"0": struct.pack("<896I", *x).hex(), "1": "00" * 2048}),
+            {"1": struct.pack("<512I", *want).hex()})
+
+
 KERNELS = {
     "encode 32:32, 70-byte shreds": ("emb_reedsol_turbine", lambda: reedsol(32, 32, 70)),
     "recover 10:6 with 5 erasures": ("emb_reedsol_turbine", lambda: reedsol(10, 6, 41, erased={0, 3, 7, 11, 15})),
@@ -263,6 +300,11 @@ KERNELS = {
     "sum across subgroups": ("all_reduce", lambda: all_reduce([3, 1 << 31, 4, 1, 5, (1 << 31) + 9, 2, 6])),
     "sum of two Wave32 reductions": ("subgroup_reduce", lambda: subgroup_reduce(struct.unpack("<64I", noise(256, 78)))),
     "LtHash across four waves": ("lthash_reduce", lthash_waves),
+    "fee accumulator that reaches its cap": ("fission_scan", lambda: fission_scan(
+        1000, 1 << 20, [f & 0x3FFF for f in struct.unpack("<128I", noise(512, 79))])),
+    "butterflies over GF(2^64)": ("gf2_64_butterfly", lambda: gf64_butterfly(
+        struct.unpack("<32Q", noise(256, 80)), struct.unpack("<64Q", noise(512, 81)))),
+    "BLAKE3 compressions": ("blake3_compress", lambda: blake3_blocks(struct.unpack("<896I", noise(3584, 82)))),
     "mixed widths in one buffer": ("mixed_widths", lambda: mixed_widths(
         7, 10, [0x1_0000_0005, 5, 0x2_0000_0005, 0xFFFF_FFFF_0000_0001], [1, 2, 3, 4])),
     "LtHash partial sums": ("emb_blake3_lthash", lambda: lthash_reduce(3)),

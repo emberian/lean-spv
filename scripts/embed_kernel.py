@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Write the Lean file that embeds a compiled shader: its words, the program the lifter makes of it, and the theorem that
+the one compiles to the other.
+
+    python3 scripts/embed_kernel.py <file.spv> <Namespace> "<title>" "<command that made the file>" > <Namespace>Binary.lean
+
+Nothing here is trusted: the kernel checks the theorem, and `tests/lift_checks.py` compares the words with the file.
+"""
+import pathlib, re, struct, subprocess, sys, textwrap
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+path, name, title, command = pathlib.Path(sys.argv[1]), *sys.argv[2:5]
+WIDTH = 116
+
+
+def fill(text, indent, first=""):
+    # keep string-free Lean terms readable: break at spaces only
+    return textwrap.fill(text, WIDTH, initial_indent=first, subsequent_indent=indent, break_long_words=False, break_on_hyphens=False)
+
+
+def compact(s):
+    s = re.sub(r"LeanSpv\.(Core\.StorageClass|Core\.Scope|Core\.\w+|Simt\.\w+|Cfg\.\w+|Lift\.\w+)\.", ".", s)
+    s = re.sub(r"\((\.\w+)\)", r"\1", s)
+    access = {(".queueFamily", "0"): "plain", (".workgroup", "16384"): "ldsR", (".workgroup", "8192"): "ldsW"}
+    s = re.sub(r"\{ atomic := false, scope := (\.\w+), sem := \{ bits := (\d+) \}, isPriv := false \}",
+               lambda m: access[m.groups()], s)
+    s = re.sub(r"\{ idx := (\d+), stride := (\d+), bound := none \}", r"⟨\1, \2, none⟩", s)
+    s = re.sub(r"\{ idx := (\d+), stride := (\d+), bound := some \(?(\d+)\)? \}", r"⟨\1, \2, some \3⟩", s)
+    s = re.sub(r"\{ result := (\d+), incoming := (\[[^\]]*\]) \}", r"⟨\1, \2⟩", s)
+    s = re.sub(r"\{ bits := (\d+) \}", r"⟨\1⟩", s)
+    s = re.sub(r"\{ sc := (\.\w+), binding := (\d+), offset := (\d+), ty := (\.\w+) \}", r"⟨\1, \2, \3, \4⟩", s)
+    s = re.sub(r"0x([0-9a-f]+)#(\d+)", lambda m: str(int(m[1], 16)), s)
+    s = s.replace("merge := .none, ", "").replace("phis := [], ", "").replace("body := [], ", "")
+    return re.sub(r"(\.ptrChain [^\]]*\]) none", r"\1", s)
+
+
+out = subprocess.run([ROOT / ".lake/build/bin/leanspv-inspect", "--lift-program", path], capture_output=True, text=True, check=True).stdout
+blocks, rest = out.split("\n\n")
+consts, built_ins, size, buffers = rest.splitlines()
+data = path.read_bytes()
+words = struct.unpack(f"<{len(data) // 4}I", data)
+if len(words) <= 1000:
+    literal = "#[\n" + fill(", ".join(map(str, words)), "  ", "  ") + "\n]"
+else:  # a long binary as lines of 14 hexadecimal words
+    padded = words + (0,) * (-len(words) % 14)
+    lines = ("".join(f"{w:08x}" for w in padded[i:i + 14]) for i in range(0, len(padded), 14))
+    literal = f"ofLines {len(words)} [\n" + ",\n".join("  0x" + l for l in lines) + "]"
+print(f"""import LeanSpv.Verify.FastCompile
+
+/-!
+# {title} (`LeanSpv.Verify.{name}Binary`)
+
+`words` is `tests/fixtures/{path.name}`, which the test suite compares with this file. Written by
+`scripts/embed_kernel.py`.
+-/
+
+namespace LeanSpv.Verify.{name}
+
+open LeanSpv.Core LeanSpv.Cfg LeanSpv.Simt LeanSpv.Memory LeanSpv.Vulkan LeanSpv.Lift
+
+/-- `{command}`. -/
+def words : Array UInt32 := {literal}
+
+/-- Attributes of accesses to descriptors, and of loads and stores of `shared` variables. -/
+def plain : Access := {{}}
+def ldsR : Access := {{ scope := .workgroup, sem := .makeVisible }}
+def ldsW : Access := {{ scope := .workgroup, sem := .makeAvailable }}
+
+def prog : Prog := ⟨[""")
+print(",\n".join(fill(compact(b), "    ", "  ") for b in blocks.splitlines()) + "]⟩")
+print(f"""
+/-- What the lifter makes of the entry point. -/
+def entry : Entry where
+  prog := prog
+  consts :=
+{fill(compact(consts), "      ", "    ")}
+  builtIns := {compact(built_ins)}
+  localSize := {size}
+  buffers := {compact(buffers)}
+
+set_option maxRecDepth 1000000 in
+/-- **The program proved correct is the binary**: `words` is a valid Vulkan module in SSA form with structured
+control flow, and lifting it gives `entry`. -/
+theorem binary : CompilesTo words entry := compilesTo_list (by decide +kernel)
+
+#leanspv_verify_axioms binary
+
+end LeanSpv.Verify.{name}""")

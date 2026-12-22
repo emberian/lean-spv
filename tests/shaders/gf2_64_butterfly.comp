@@ -1,0 +1,50 @@
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_EXT_control_flow_attributes : require
+
+// One layer of the additive FFT over GF(2^64) = GF(2)[X]/(X^64 + X^4 + X^3 + X + 1): invocation j sends the pair
+// (e, o) to (e + w o, e + w o + o) for its twiddle w. `clmul64` and `gf64_reduce` are those of dsig-vulkan
+// (shaders/include/binext.glsl), character for character.
+layout(local_size_x = 32) in;
+layout(std430, binding = 0) readonly buffer Tw { uint64_t tw[]; };
+layout(std430, binding = 1) buffer Data { uint64_t data[]; };
+
+void clmul64(uint64_t a, uint64_t b, out uint64_t lo, out uint64_t hi) {
+    uint64_t a1l = a << 1, a1h = a >> 63;
+    uint64_t a2l = a << 2, a2h = a >> 62;
+    uint64_t a3l = a << 3, a3h = a >> 61;
+    lo = 0ul;
+    hi = 0ul;
+    [[dont_unroll]] for (uint s = 0u; s < 64u; s += 4u) {
+        uint nib = uint(b >> s) & 15u;
+        uint64_t m0 = 0ul - uint64_t(nib & 1u);
+        uint64_t m1 = 0ul - uint64_t((nib >> 1) & 1u);
+        uint64_t m2 = 0ul - uint64_t((nib >> 2) & 1u);
+        uint64_t m3 = 0ul - uint64_t((nib >> 3) & 1u);
+        uint64_t pl = (a & m0) ^ (a1l & m1) ^ (a2l & m2) ^ (a3l & m3);
+        uint64_t ph = (a1h & m1) ^ (a2h & m2) ^ (a3h & m3);
+        if (s == 0u) {
+            lo ^= pl;
+            hi ^= ph;
+        } else {
+            lo ^= pl << s;
+            hi ^= (ph << s) | (pl >> (64u - s));
+        }
+    }
+}
+
+uint64_t gf64_reduce(uint64_t lo, uint64_t hi) {
+    uint64_t mid_lo = (hi << 4) ^ (hi << 3) ^ (hi << 1) ^ hi;
+    uint64_t ov = (hi >> 60) ^ (hi >> 61) ^ (hi >> 63);
+    uint64_t top_fold = (ov << 4) ^ (ov << 3) ^ (ov << 1) ^ ov;
+    return lo ^ mid_lo ^ top_fold;
+}
+
+void main() {
+    uint j = gl_LocalInvocationIndex;
+    uint64_t w = tw[j], e = data[2u * j], o = data[2u * j + 1u], lo, hi;
+    clmul64(w, o, lo, hi);
+    uint64_t u = e ^ gf64_reduce(lo, hi);
+    data[2u * j] = u;
+    data[2u * j + 1u] = u ^ o;
+}

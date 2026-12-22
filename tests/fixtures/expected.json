@@ -1828,5 +1828,330 @@
   ],
   "valid": true,
   "validator": ""
+ },
+ "fission_scan.spv": {
+  "bytes": 1616,
+  "version": "1.6",
+  "bound": 87,
+  "instructions": 102,
+  "opcodes": {
+   "OpAccessChain": 6,
+   "OpBranch": 3,
+   "OpBranchConditional": 2,
+   "OpCapability": 3,
+   "OpConstant": 9,
+   "OpControlBarrier": 1,
+   "OpDecorate": 15,
+   "OpEntryPoint": 1,
+   "OpExecutionMode": 1,
+   "OpExtInst": 1,
+   "OpExtInstImport": 1,
+   "OpFunction": 1,
+   "OpFunctionEnd": 1,
+   "OpGroupNonUniformIAdd": 2,
+   "OpIAdd": 3,
+   "OpIEqual": 1,
+   "OpLabel": 6,
+   "OpLoad": 7,
+   "OpMemberDecorate": 8,
+   "OpMemoryModel": 1,
+   "OpPhi": 1,
+   "OpReturn": 1,
+   "OpSelectionMerge": 2,
+   "OpStore": 2,
+   "OpTypeArray": 1,
+   "OpTypeBool": 1,
+   "OpTypeFunction": 1,
+   "OpTypeInt": 2,
+   "OpTypePointer": 6,
+   "OpTypeRuntimeArray": 2,
+   "OpTypeStruct": 2,
+   "OpTypeVoid": 1,
+   "OpULessThan": 1,
+   "OpVariable": 6
+  },
+  "capabilities": [
+   "Shader",
+   "GroupNonUniform",
+   "GroupNonUniformArithmetic"
+  ],
+  "entryPoints": [
+   {
+    "model": "GLCompute",
+    "id": 4,
+    "name": "main"
+   }
+  ],
+  "definedIds": 61,
+  "functions": [
+   {
+    "id": 4,
+    "params": 0,
+    "blocks": 6,
+    "edges": 7,
+    "merges": 2
+   }
+  ],
+  "valid": true,
+  "validator": ""
+ },
+ "gf2_64_butterfly.spv": {
+  "bytes": 2720,
+  "version": "1.6",
+  "bound": 406,
+  "instructions": 157,
+  "opcodes": {
+   "OpAccessChain": 3,
+   "OpBitwiseAnd": 12,
+   "OpBitwiseOr": 1,
+   "OpBitwiseXor": 21,
+   "OpBranch": 5,
+   "OpBranchConditional": 2,
+   "OpCapability": 2,
+   "OpConstant": 16,
+   "OpDecorate": 10,
+   "OpEntryPoint": 1,
+   "OpExecutionMode": 1,
+   "OpExtInstImport": 1,
+   "OpFunction": 1,
+   "OpFunctionEnd": 1,
+   "OpIAdd": 2,
+   "OpIEqual": 1,
+   "OpIMul": 1,
+   "OpISub": 5,
+   "OpLabel": 8,
+   "OpLoad": 4,
+   "OpLoopMerge": 1,
+   "OpMemberDecorate": 3,
+   "OpMemoryModel": 1,
+   "OpPhi": 5,
+   "OpReturn": 1,
+   "OpSelectionMerge": 1,
+   "OpShiftLeftLogical": 11,
+   "OpShiftRightLogical": 11,
+   "OpStore": 2,
+   "OpTypeBool": 1,
+   "OpTypeFunction": 1,
+   "OpTypeInt": 3,
+   "OpTypePointer": 4,
+   "OpTypeRuntimeArray": 2,
+   "OpTypeStruct": 2,
+   "OpTypeVoid": 1,
+   "OpUConvert": 5,
+   "OpULessThan": 1,
+   "OpVariable": 3
+  },
+  "capabilities": [
+   "Shader",
+   "Int64"
+  ],
+  "entryPoints": [
+   {
+    "model": "GLCompute",
+    "id": 4,
+    "name": "main"
+   }
+  ],
+  "definedIds": 126,
+  "functions": [
+   {
+    "id": 4,
+    "params": 0,
+    "blocks": 8,
+    "edges": 9,
+    "merges": 2
+   }
+  ],
+  "valid": true,
+  "validator": ""
+ },
+ "blake3_compress.spv": {
+  "bytes": 28680,
+  "version": "1.6",
+  "bound": 10477,
+  "instructions": 1453,
+  "opcodes": {
+   "OpAccessChain": 44,
+   "OpBitwiseOr": 224,
+   "OpBitwiseXor": 240,
+   "OpCapability": 1,
+   "OpConstant": 33,
+   "OpDecorate": 11,
+   "OpEntryPoint": 1,
+   "OpExecutionMode": 1,
+   "OpExtInstImport": 1,
+   "OpFunction": 1,
+   "OpFunctionEnd": 1,
+   "OpIAdd": 378,
+   "OpIMul": 2,
+   "OpLabel": 1,
+   "OpLoad": 29,
+   "OpMemberDecorate": 4,
+   "OpMemoryModel": 1,
+   "OpReturn": 1,
+   "OpShiftLeftLogical": 224,
+   "OpShiftRightLogical": 224,
+   "OpStore": 16,
+   "OpTypeFunction": 1,
+   "OpTypeInt": 2,
+   "OpTypePointer": 4,
+   "OpTypeRuntimeArray": 2,
+   "OpTypeStruct": 2,
+   "OpTypeVoid": 1,
+   "OpVariable": 3
+  },
+  "capabilities": [
+   "Shader"
+  ],
+  "entryPoints": [
+   {
+    "model": "GLCompute",
+    "id": 4,
+    "name": "main"
+   }
+  ],
+  "definedIds": 1416,
+  "functions": [
+   {
+    "id": 4,
+    "params": 0,
+    "blocks": 1,
+    "edges": 0,
+    "merges": 0
+   }
+  ],
+  "valid": true,
+  "validator": ""
+ },
+ "fission_no_barrier.spv": {
+  "bytes": 1552,
+  "version": "1.6",
+  "bound": 83,
+  "instructions": 98,
+  "opcodes": {
+   "OpAccessChain": 6,
+   "OpBranch": 3,
+   "OpBranchConditional": 2,
+   "OpCapability": 3,
+   "OpConstant": 6,
+   "OpDecorate": 15,
+   "OpEntryPoint": 1,
+   "OpExecutionMode": 1,
+   "OpExtInst": 1,
+   "OpExtInstImport": 1,
+   "OpFunction": 1,
+   "OpFunctionEnd": 1,
+   "OpGroupNonUniformIAdd": 2,
+   "OpIAdd": 3,
+   "OpIEqual": 1,
+   "OpLabel": 6,
+   "OpLoad": 7,
+   "OpMemberDecorate": 8,
+   "OpMemoryModel": 1,
+   "OpPhi": 1,
+   "OpReturn": 1,
+   "OpSelectionMerge": 2,
+   "OpStore": 2,
+   "OpTypeArray": 1,
+   "OpTypeBool": 1,
+   "OpTypeFunction": 1,
+   "OpTypeInt": 2,
+   "OpTypePointer": 6,
+   "OpTypeRuntimeArray": 2,
+   "OpTypeStruct": 2,
+   "OpTypeVoid": 1,
+   "OpULessThan": 1,
+   "OpVariable": 6
+  },
+  "capabilities": [
+   "Shader",
+   "GroupNonUniform",
+   "GroupNonUniformArithmetic"
+  ],
+  "entryPoints": [
+   {
+    "model": "GLCompute",
+    "id": 4,
+    "name": "main"
+   }
+  ],
+  "definedIds": 58,
+  "functions": [
+   {
+    "id": 4,
+    "params": 0,
+    "blocks": 6,
+    "edges": 7,
+    "merges": 2
+   }
+  ],
+  "valid": true,
+  "validator": ""
+ },
+ "fission_buffer_barrier.spv": {
+  "bytes": 1584,
+  "version": "1.6",
+  "bound": 86,
+  "instructions": 100,
+  "opcodes": {
+   "OpAccessChain": 6,
+   "OpBranch": 3,
+   "OpBranchConditional": 2,
+   "OpCapability": 3,
+   "OpConstant": 7,
+   "OpControlBarrier": 1,
+   "OpDecorate": 15,
+   "OpEntryPoint": 1,
+   "OpExecutionMode": 1,
+   "OpExtInst": 1,
+   "OpExtInstImport": 1,
+   "OpFunction": 1,
+   "OpFunctionEnd": 1,
+   "OpGroupNonUniformIAdd": 2,
+   "OpIAdd": 3,
+   "OpIEqual": 1,
+   "OpLabel": 6,
+   "OpLoad": 7,
+   "OpMemberDecorate": 8,
+   "OpMemoryModel": 1,
+   "OpPhi": 1,
+   "OpReturn": 1,
+   "OpSelectionMerge": 2,
+   "OpStore": 2,
+   "OpTypeArray": 1,
+   "OpTypeBool": 1,
+   "OpTypeFunction": 1,
+   "OpTypeInt": 2,
+   "OpTypePointer": 6,
+   "OpTypeRuntimeArray": 2,
+   "OpTypeStruct": 2,
+   "OpTypeVoid": 1,
+   "OpULessThan": 1,
+   "OpVariable": 6
+  },
+  "capabilities": [
+   "Shader",
+   "GroupNonUniform",
+   "GroupNonUniformArithmetic"
+  ],
+  "entryPoints": [
+   {
+    "model": "GLCompute",
+    "id": 4,
+    "name": "main"
+   }
+  ],
+  "definedIds": 59,
+  "functions": [
+   {
+    "id": 4,
+    "params": 0,
+    "blocks": 6,
+    "edges": 7,
+    "merges": 2
+   }
+  ],
+  "valid": true,
+  "validator": ""
  }
 }

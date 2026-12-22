@@ -54,9 +54,10 @@ def main():
     ap.add_argument("--env", default="spv1.6", help="target environment of spirv-val")
     ap.add_argument("--vulkan", action="store_true", help="pass --vulkan, and compare with --env vulkan1.3")
     ap.add_argument("files", nargs="+", type=pathlib.Path)
+    ap.add_argument("--vulkan-full", action="store_true", help="pass --vulkan-full, and compare with --env vulkan1.3")
     a = ap.parse_args()
-    flags = ["--vulkan"] if a.vulkan else []
-    if a.vulkan:
+    flags = ["--vulkan-full"] if a.vulkan_full else ["--vulkan"] if a.vulkan else []
+    if flags:
         a.env = "vulkan1.3"
     rng = random.Random(a.seed)
     seeds = [list(struct.unpack(f"<{p.stat().st_size // 4}I", p.read_bytes())) for p in a.files]
@@ -85,7 +86,7 @@ def main():
             tally[("accept" if g["ok"] else "refuse", "accept" if ok else "refuse")] += 1
             if g.get("roundTrip") is False or (ok and not g["ok"]):
                 bad += 1
-                print(f"MISMATCH {p.name}: {g.get('error')}; round trip {g.get('roundTrip')}", file=sys.stderr)
+                print(f"MISMATCH {p.name}: {g.get('error', '')[:400]}; round trip {g.get('roundTrip')}", file=sys.stderr)
             if p.stem.endswith("capability"):
                 caps[g["ok"], ok] += 1
             if g["ok"] and not ok:

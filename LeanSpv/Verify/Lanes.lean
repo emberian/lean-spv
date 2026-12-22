@@ -46,6 +46,13 @@ theorem word_toUInt64 (a : UInt32) : word a.toBitVec = a.toUInt64 := by
 theorem loaded_of {rv : Oracle} {v : BitVec 32} (h : loadedWord rv = word v) : loaded rv = v :=
   word_inj ((loadedWord_eq rv).symm.trans h)
 
+/-- The value of a 64-bit load, in the register and in the event. -/
+def loaded64 (rv : Oracle) : BitVec 64 := ElemTy.u64.trunc (BitVec.ofNat 64 rv)
+
+/-- An access to a 64-bit word of a descriptor. -/
+def readBuf64 (l : MemLoc) (v : BitVec 64) : LaneEvent := ⟨.read l 8 ⟨v⟩ false, .queueFamily, .none, false⟩
+def writeBuf64 (l : MemLoc) (v : BitVec 64) : LaneEvent := ⟨.write l 8 ⟨v⟩ false, .queueFamily, .none, false⟩
+
 /-- An access to a descriptor, and to a shared variable. -/
 def readBuf (l : MemLoc) (v : UInt64) : LaneEvent := ⟨.read l 4 v false, .queueFamily, .none, false⟩
 def writeBuf (l : MemLoc) (v : UInt64) : LaneEvent := ⟨.write l 4 v false, .queueFamily, .none, false⟩
@@ -104,30 +111,46 @@ theorem sum_toBitVec (l : List UInt32) : l.sum.toBitVec = (l.map (·.toBitVec)).
   | nil => rfl
   | cons a l ih => simp only [List.sum_cons, List.map_cons, UInt32.toBitVec_add, ih]
 
+theorem foldRes_iAdd {n : Nat} {v : Fin n → BitVec 32} : ∀ (l : List (Fin n)) (a : BitVec 32),
+    foldRes ReduceOp.iAdd.eval (.u32 a) (l.map fun j => .u32 (v j)) = .ok (.u32 (a + (l.map v).sum))
+  | [], a => by simp [foldRes]
+  | j :: l, a => by
+    simp only [List.map_cons, foldRes, List.sum_cons]
+    show foldRes _ (.u32 (a + v j)) _ = _
+    rw [foldRes_iAdd l, BitVec.add_assoc]
+
+/-- `OpGroupNonUniformIAdd` over all active lanes, or over those before the lane. -/
+theorem group_iAdd {n : Nat} {act : Fin n → Bool} {args : Fin n → List Value} {v : Fin n → BitVec 32} (i : Fin n)
+    (hi : act i = true) (h : ∀ j, act j = true → args j = [.scalar (.u32 (v j))]) (g : GroupOp)
+    (hg : g = .reduce ∨ g = .exclusiveScan) : groupEval (.arith .iAdd g 0) act args i =
+      .ok (.scalar (.u32 (((lanes act).filter fun j : Fin n => participates g 0 i.val j.val).map v).sum)) := by
+  have h0 : ∀ j, act j = true → scalar0 args j = .ok (.u32 (v j)) := fun j hj => by
+    simp only [scalar0, arg0, h j hj]; rfl
+  have hc : collect (scalar0 args) ((lanes act).filter fun j : Fin n => participates g 0 i.val j.val) =
+      .ok (((lanes act).filter fun j : Fin n => participates g 0 i.val j.val).map fun j => .u32 (v j)) :=
+    collect_ok fun j hj => h0 j (mem_lanes.mp (List.mem_filter.mp hj).1)
+  rcases hg with rfl | rfl <;>
+    simp only [groupEval, h0 i hi, hc, reduceCtorEq, false_and, ite_false, Res.ok_bind, ReduceOp.identity, foldRes_iAdd] <;>
+    simp
+
 /-- **`OpGroupNonUniformIAdd` with `Reduce`** gives every lane the sum of the operands of the active lanes. -/
 theorem reduce_iAdd {n : Nat} {act : Fin n → Bool} {args : Fin n → List Value} {v : Fin n → BitVec 32} (i : Fin n)
     (hi : act i = true) (h : ∀ j, act j = true → args j = [.scalar (.u32 (v j))]) :
     groupEval (.arith .iAdd .reduce 0) act args i = .ok (.scalar (.u32 ((lanes act).map v).sum)) := by
-  have h0 : ∀ j, act j = true → scalar0 args j = .ok (.u32 (v j)) := fun j hj => by
-    simp only [scalar0, arg0, h j hj]; rfl
-  have hc : collect (scalar0 args) (lanes act) = .ok ((lanes act).map fun j => .u32 (v j)) :=
-    collect_ok fun j hj => h0 j (mem_lanes.mp hj)
-  have hf : ∀ (l : List (Fin n)) (a : BitVec 32), foldRes ReduceOp.iAdd.eval (.u32 a) (l.map fun j => .u32 (v j)) =
-      .ok (.u32 (a + (l.map v).sum)) := by
-    intro l
-    induction l with
-    | nil => intro a; simp [foldRes]
-    | cons j l ih =>
-      intro a
-      simp only [List.map_cons, foldRes, List.sum_cons]
-      show foldRes _ (.u32 (a + v j)) _ = _
-      rw [ih, BitVec.add_assoc]
   have hl : ((lanes act).filter fun j : Fin n => participates .reduce 0 i.val j.val) = lanes act :=
     List.filter_eq_self.mpr fun _ _ => rfl
-  simp only [groupEval, h0 i hi, hl, hc, reduceCtorEq, false_and, ite_false, Res.ok_bind, ReduceOp.identity, hf]
-  simp
+  rw [group_iAdd i hi h .reduce (.inl rfl), hl]
+
+/-- **`OpGroupNonUniformIAdd` with `ExclusiveScan`** gives every lane the sum of the operands of the active lanes
+before it. -/
+theorem exclusiveScan_iAdd {n : Nat} {act : Fin n → Bool} {args : Fin n → List Value} {v : Fin n → BitVec 32} (i : Fin n)
+    (hi : act i = true) (h : ∀ j, act j = true → args j = [.scalar (.u32 (v j))]) :
+    groupEval (.arith .iAdd .exclusiveScan 0) act args i =
+      .ok (.scalar (.u32 (((lanes act).filter fun j => decide (j < i)).map v).sum)) :=
+  group_iAdd i hi h .exclusiveScan (.inr rfl)
 
 #leanspv_verify_axioms reduce_iAdd
+#leanspv_verify_axioms exclusiveScan_iAdd
 #leanspv_verify_axioms mem_cells
 
 end LeanSpv.Verify

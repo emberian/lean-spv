@@ -8,12 +8,14 @@
 * the grammar tables compiled into the binary against the Khronos JSON;
 * small modules in `tests/cases`, each about one rule, against the verdicts of `spirv-val` recorded by
   `tests/make_cases.py`, in the universal and in the Vulkan environment;
+* `tests/complete`: the rules that only `--vulkan-full` checks (`tests/complete_cases.py`);
 * malformed variants of a fixture, each of which must be refused for the right reason;
 * the full check, the lifter and its kernel runs (`tests/lift_checks.py`).
 """
-import argparse, json, pathlib, struct, subprocess, sys, tempfile
+import argparse, json, pathlib, re, struct, subprocess, sys, tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import complete_cases
 import lift_checks
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -58,7 +60,20 @@ def against_reference(directory):
     _, rows = inspect([directory / n for n in names], "--vulkan")
     for name, got in zip(names, rows):
         check(got["ok"] == expected[name]["valid"], f"{name} --vulkan: ok={got['ok']} ({got.get('error')})")
+    _, rows = inspect([directory / n for n in names], "--vulkan-full")
+    for name, got in zip(names, rows):
+        check(got["ok"] == expected[name]["valid"], f"{name} --vulkan-full: ok={got['ok']} ({got.get('error')})")
     return len(names)
+
+
+def teeth_words():
+    """The words in `Binary/ValidateTeeth.lean` are the files it names."""
+    text = (ROOT / "LeanSpv/Binary/ValidateTeeth.lean").read_text()
+    found = re.findall(r"/-- `tests/complete/([\w-]+)\.spv`.*?#\[(.*?)\]", text, re.S)
+    check(len(found) == 6, f"ValidateTeeth.lean: {len(found)} binaries")
+    for name, words in found:
+        words = [int(w) for w in words.replace(",", " ").split()]
+        check(struct.pack(f"<{len(words)}I", *words) == (ROOT / f"tests/complete/{name}.spv").read_bytes(), f"ValidateTeeth.lean and {name}.spv differ")
 
 
 def rule_cases():
@@ -235,6 +250,8 @@ if __name__ == "__main__":
     if args.shaders:
         n += against_reference(args.shaders)
     cases = rule_cases()
+    complete = complete_cases.run(check, EXE)
+    teeth_words()
     grammar()
     bad = malformed()
     print(lift_checks.run_all(check))
@@ -243,6 +260,6 @@ if __name__ == "__main__":
     check(emit.returncode == 0, f"test_emit_sbpf: {emit.stderr}")
     for f in failures:
         print("FAIL", f[:600], file=sys.stderr)
-    print(f"{n} modules against SPIRV-Tools, {cases} rule cases, {bad} malformed variants, grammar tables: "
+    print(f"{n} modules against SPIRV-Tools, {cases} rule cases, {complete} complete-validator cases, {bad} malformed variants, grammar tables: "
           f"{checks - len(failures)}/{checks} checks pass")
     sys.exit(bool(failures))

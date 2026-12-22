@@ -1,0 +1,82 @@
+OpCapability Shader
+OpCapability GroupNonUniform
+OpCapability GroupNonUniformArithmetic
+OpCapability Int64
+OpMemoryModel Logical GLSL450
+OpEntryPoint GLCompute %main "main" %index %data %lds %push
+OpExecutionMode %main LocalSize 4 1 1
+OpDecorate %index BuiltIn LocalInvocationIndex
+OpDecorate %arr ArrayStride 4
+OpDecorate %block Block
+OpDecorate %data DescriptorSet 0
+OpDecorate %data Binding 0
+OpDecorate %pc Block
+OpMemberDecorate %pc 0 Offset 0
+%void = OpTypeVoid
+%fn = OpTypeFunction %void
+%u32 = OpTypeInt 32 0
+%u64 = OpTypeInt 64 0
+%bool = OpTypeBool
+%in = OpTypePointer Input %u32
+%index = OpVariable %in Input
+%arr = OpTypeRuntimeArray %u32
+%block = OpTypeStruct %arr
+%pblock = OpTypePointer StorageBuffer %block
+%data = OpVariable %pblock StorageBuffer
+%pdata = OpTypePointer StorageBuffer %u32
+%plds = OpTypePointer Workgroup %u32
+%lds = OpVariable %plds Workgroup
+%pc = OpTypeStruct %u32
+%ppc = OpTypePointer PushConstant %pc
+%pcu = OpTypePointer PushConstant %u32
+%push = OpVariable %ppc PushConstant
+%c0 = OpConstant %u32 0
+%c1 = OpConstant %u32 1
+%c2 = OpConstant %u32 2
+%c3 = OpConstant %u32 3
+%c264 = OpConstant %u32 264
+%long = OpConstant %u64 5
+%helper = OpTypeFunction %u32 %u32
+%main = OpFunction %void None %fn
+%entry = OpLabel
+%i = OpLoad %u32 %index
+%p = OpAccessChain %pdata %data %c0 %i
+%x = OpLoad %u32 %p
+%q = OpAccessChain %pcu %push %c0
+%k = OpLoad %u32 %q
+%b = OpULessThan %bool %x %k
+OpSelectionMerge %join None
+OpBranchConditional %b %then %else
+%then = OpLabel
+%y = OpIAdd %u32 %x %c1
+OpBranch %join
+%else = OpLabel
+%z = OpIMul %u32 %x %k
+OpBranch %join
+%join = OpLabel
+%r = OpPhi %u32 %y %then %z %else
+%s = OpGroupNonUniformIAdd %u32 %c3 Reduce %r
+OpControlBarrier %c2 %c2 %c264
+%old = OpAtomicIAdd %u32 %p %c1 %c0 %s
+%f = OpFunctionCall %u32 %twice %s
+OpStore %p %f
+OpBranch %head
+%head = OpLabel
+%n = OpPhi %u32 %c0 %join %m %cont
+%t = OpULessThan %bool %n %c3
+OpLoopMerge %done %cont None
+OpBranchConditional %t %body %done
+%body = OpLabel
+OpBranch %cont
+%cont = OpLabel
+%m = OpIAdd %u32 %n %c1
+OpBranch %head
+%done = OpLabel
+OpReturn
+OpFunctionEnd
+%twice = OpFunction %u32 None %helper
+%a = OpFunctionParameter %u32
+%te = OpLabel
+%d = OpIAdd %u32 %a %a
+OpReturnValue %d
+OpFunctionEnd

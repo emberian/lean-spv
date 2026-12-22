@@ -1,0 +1,167 @@
+{
+ "valid": {
+  "ok": true,
+  "error": "",
+  "spirv_val": ""
+ },
+ "use-not-dominated": {
+  "ok": false,
+  "error": "whose definition does not dominate it",
+  "spirv_val": "error: line 57: ID '37[%37]' defined in block '35[%35]' does not dominate its use in block '34[%34]'"
+ },
+ "use-before-definition": {
+  "ok": false,
+  "error": "whose definition does not dominate it",
+  "spirv_val": "error: line 73: ID '46[%46]' has not been defined"
+ },
+ "phi-missing-predecessor": {
+  "ok": false,
+  "error": "WellFormed",
+  "spirv_val": "error: line 58: OpPhi's number of incoming blocks (1) does not match block's predecessor count (2)."
+ },
+ "phi-extra-parent": {
+  "ok": false,
+  "error": "WellFormed",
+  "spirv_val": "error: line 58: OpPhi's number of incoming blocks (3) does not match block's predecessor count (2)."
+ },
+ "phi-value-not-available": {
+  "ok": false,
+  "error": "where it is not available",
+  "spirv_val": "error: line 58: In OpPhi instruction '39[%39]', ID '37[%37]' definition does not dominate its parent '36[%36]'"
+ },
+ "phi-type": {
+  "ok": false,
+  "error": "OpPhi (id",
+  "spirv_val": "error: line 58: OpPhi's result type <id> '11[%uint]' does not match incoming value <id> '25[%ulong_5]' type <id> '12[%ulong]'."
+ },
+ "cross-branch-into-loop": {
+  "ok": false,
+  "error": "is not structured",
+  "spirv_val": "error: line 58: OpPhi's number of incoming blocks (2) does not match block's predecessor count (1)."
+ },
+ "branch-without-merge": {
+  "ok": false,
+  "error": "is not structured",
+  "spirv_val": "error: line 49: Selection must be structured"
+ },
+ "shared-merge-block": {
+  "ok": false,
+  "error": "is not structured",
+  "spirv_val": "error: line 68: Merge Block and Continue Target must be different ids"
+ },
+ "access-chain-storage-class": {
+  "ok": false,
+  "error": "OpAccessChain (id",
+  "spirv_val": "error: line 44: The result pointer storage class and base pointer storage class in OpAccessChain do not match."
+ },
+ "access-chain-past-struct": {
+  "ok": false,
+  "error": "OpAccessChain (id",
+  "spirv_val": "error: line 44: Index '21[%uint_1]' is out of bounds: OpAccessChain cannot find index 1 into the structure <id> '7[%_struct_7]'. This structure has 1 members. Largest valid index is 0."
+ },
+ "access-chain-dynamic-struct": {
+  "ok": false,
+  "error": "OpAccessChain (id",
+  "spirv_val": "error: line 44: The <id> passed to OpAccessChain to index '28[%28]' into a structure must be an OpConstant."
+ },
+ "variable-storage-class": {
+  "ok": false,
+  "error": "OpVariable (id",
+  "spirv_val": "error: line 29: Storage class must match result type storage class"
+ },
+ "store-to-push-constant": {
+  "ok": false,
+  "error": "a storage class that can be written",
+  "spirv_val": "error: line 63: OpStore Pointer <id> '31[%31]' storage class is read-only"
+ },
+ "atomic-on-push-constant": {
+  "ok": false,
+  "error": "OpAtomicIAdd (id",
+  "spirv_val": "error: line 61: AtomicIAdd: Can not be used with storage class PushConstant by universal validation rules"
+ },
+ "add-widths": {
+  "ok": false,
+  "error": "OpIAdd (id",
+  "spirv_val": "error: line 52: Expected arithmetic operands to have the same bit width as Result Type: IAdd operand index 3"
+ },
+ "add-boolean": {
+  "ok": false,
+  "error": "OpIAdd (id",
+  "spirv_val": "error: line 52: Expected int scalar or vector type as operand: IAdd operand index 3"
+ },
+ "branch-on-integer": {
+  "ok": false,
+  "error": "the condition must be a Boolean",
+  "spirv_val": "error: line 50: Condition operand for OpBranchConditional must be of boolean type"
+ },
+ "load-type": {
+  "ok": false,
+  "error": "OpLoad (id",
+  "spirv_val": "error: line 45: OpLoad Result Type <id> '12[%ulong]' does not match Pointer <id> '29[%29]'s type."
+ },
+ "store-type": {
+  "ok": false,
+  "error": "OpStore: ",
+  "spirv_val": "error: line 63: OpStore Pointer <id> '29[%29]'s type does not match Object <id> '25[%ulong_5]'s type."
+ },
+ "call-argument": {
+  "ok": false,
+  "error": "OpFunctionCall (id",
+  "spirv_val": "error: line 62: OpFunctionCall Argument <id> '25[%ulong_5]'s type does not match Function <id> '11[%uint]'s parameter type."
+ },
+ "return-type": {
+  "ok": false,
+  "error": "the function returns another type",
+  "spirv_val": "error: line 82: OpReturnValue Value <id> '25[%ulong_5]'s type does not match OpFunction's return type."
+ },
+ "group-scope": {
+  "ok": false,
+  "error": "whose scope must be Subgroup",
+  "spirv_val": "error: line 59: [VUID-StandaloneSpirv-None-04642] GroupNonUniformIAdd: in Vulkan environment Execution scope is limited to Subgroup"
+ },
+ "barrier-scope-not-constant": {
+  "ok": false,
+  "error": "must be constants that Vulkan allows",
+  "spirv_val": "error: line 60: Scope ids must be OpConstant when Shader capability is present"
+ },
+ "function-type": {
+  "ok": false,
+  "error": "does not have the type it names",
+  "spirv_val": "error: line 76: OpReturn can only be called from a function with void return type."
+ },
+ "vector-of-64": {
+  "ok": false,
+  "error": "OpTypeVector (id",
+  "spirv_val": "error: line 21: [VUID-StandaloneSpirv-None-12295] Illegal number of components (7) for TypeVector"
+ },
+ "duplicate-type": {
+  "ok": false,
+  "error": "declared twice",
+  "spirv_val": "error: line 21: Duplicate non-aggregate type declarations are not allowed. Opcode: TypeInt id: 14"
+ },
+ "no-binding": {
+  "ok": false,
+  "error": "lacks decorations",
+  "spirv_val": "error: line 25: [VUID-StandaloneSpirv-UniformConstant-06677] StorageBuffer id '3' is missing Binding decoration."
+ },
+ "no-offset": {
+  "ok": false,
+  "error": "lacks decorations",
+  "spirv_val": "error: line 23: Structure member 0 must be explicitly laid out with Offset or OffsetIdEXT decorations. Instantiated via '3[%3]' in the StorageBuffer storage class using standard layout rules."
+ },
+ "no-block": {
+  "ok": false,
+  "error": "lacks decorations",
+  "spirv_val": "error: line 23: [VUID-StandaloneSpirv-OpTypeRuntimeArray-04680] Vulkan, OpTypeStruct containing an OpTypeRuntimeArray must be decorated with Block or BufferBlock."
+ },
+ "interface-incomplete": {
+  "ok": false,
+  "error": "used but not in the interface",
+  "spirv_val": "error: line 26: Interface variable id <7> is used by entry point 'main' id <1>, but is not listed as an interface"
+ },
+ "recursion": {
+  "ok": false,
+  "error": "calls itself",
+  "spirv_val": "error: line 41: [VUID-StandaloneSpirv-None-04634] Entry points may not have a call graph with cycles."
+ }
+}

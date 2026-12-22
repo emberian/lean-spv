@@ -162,6 +162,11 @@ def refused(check, spirv_val=None):
 PROVED = [("Vulkan/AllReduceBinary", "AllReduce", "all_reduce"),
           ("Verify/SubgroupReduceBinary", "SubgroupReduce", "subgroup_reduce"),
           ("Verify/LtHashReduceBinary", "LtHashReduce", "lthash_reduce"),
+          ("Verify/FissionScanBinary", "FissionScan", "fission_scan"),
+          ("Verify/Gf2_64ClmulBinary", "Gf2_64Clmul", "gf2_64_butterfly"),
+          ("Verify/Blake3CompressBinary", "Blake3Compress", "blake3_compress"),
+          ("Verify/FissionNoBarrierBinary", "FissionNoBarrier", "fission_no_barrier"),
+          ("Verify/FissionBufferBarrierBinary", "FissionBufferBarrier", "fission_buffer_barrier"),
           ("Verify/WrongBinaries", "MissingBarrier", "missing_barrier"),
           ("Verify/WrongBinaries", "DivergentBarrier", "divergent_barrier"),
           ("Verify/WrongBinaries", "InactiveShuffle", "inactive_shuffle")]
@@ -173,7 +178,12 @@ def proved_binaries(check):
         text = (ROOT / f"LeanSpv/{module}.lean").read_text()
         text = text[re.search(rf"^namespace .*\b{namespace}$", text, re.M).end():]
         words = text[text.index("def words"):]
-        words = [int(w) for w in words[words.index("#[") + 2:words.index("]")].replace(",", " ").split()]
+        words = words[:words.index("]")]
+        if "ofLines" in words:  # lines of 14 hexadecimal words, the last one padded
+            count = int(re.search(r"ofLines (\d+)", words)[1])
+            words = [int(l[i:i + 8], 16) for l in re.findall(r"0x([0-9a-f]+)", words) for i in range(0, len(l), 8)][:count]
+        else:
+            words = [int(w) for w in words[words.index("#[") + 2:].replace(",", " ").split()]
         data = (FIXTURES / f"{name}.spv").read_bytes()
         check(struct.pack(f"<{len(words)}I", *words) == data, f"{module}.lean and {name}.spv differ")
 
