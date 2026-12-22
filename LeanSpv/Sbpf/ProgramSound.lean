@@ -71,48 +71,24 @@ end Site
 /-! ## What a well-formed program guarantees -/
 
 /-- Targets exist and are not the entry block. -/
-theorem wf_target {p : SbpfCfgProg} (hw : p.WellFormed) {b : SbpfBlock} (hb : b ∈ p.blocks) {l : Id}
+theorem wf_target {p : SbpfCfgProg} (hw : p.Runnable) {b : SbpfBlock} (hb : b ∈ p.blocks) {l : Id}
     (hl : l ∈ b.term.shape.succs) : (∃ b', p.block? l = some b') ∧ l ≠ p.entry := by
-  obtain ⟨hwf, d, -, hall, -⟩ := Cfg.checkStructuredCfg_sound _ hw.structured
-  have hlab : p.cfg.labels = p.blocks.map (·.label) := by simp [SbpfCfgProg.cfg, Fn.labels]
-  have hmem : b.label ∈ p.cfg.labels := by rw [hlab]; exact List.mem_map.mpr ⟨b, hb, rfl⟩
-  have hblock : p.cfg.block? b.label = some
-      { label := b.label, merge := b.merge, body := b.body, term := b.term.shape } := by
-    have hn := hwf.nodup
-    rw [hlab] at hn
-    unfold Fn.block? SbpfCfgProg.cfg
-    generalize p.blocks = bs at hb hn
-    induction bs with
-    | nil => cases hb
-    | cons c cs ih =>
-      simp only [List.map_cons, List.nodup_cons, List.find?_cons] at hn ⊢
-      rcases List.mem_cons.mp hb with rfl | hb
-      · simp
-      · have : (c.label == b.label) = false := by
-          simp only [beq_eq_false_iff_ne, ne_eq]
-          intro e; exact hn.1 (e ▸ List.mem_map.mpr ⟨b, hb, rfl⟩)
-        rw [this]; exact ih hb hn.2
-  have hsucc : l ∈ p.cfg.succs b.label := by rw [Fn.succs, hblock]; exact hl
-  constructor
-  · have := hwf.targets _ hmem l (by simp [Fn.structSucc, hsucc])
-    rw [hlab] at this
-    obtain ⟨b', hb', rfl⟩ := List.mem_map.mp this
-    cases hf : p.block? b'.label with
-    | some c => exact ⟨c, rfl⟩
-    | none =>
-      have := List.find?_eq_none.mp hf b' hb'
-      simp at this
-  · intro he
-    have hen : p.cfg.entry = p.entry := by
-      unfold Fn.entry SbpfCfgProg.cfg SbpfCfgProg.entry; cases p.blocks <;> rfl
-    have := hall.entryNotTargeted _ hmem
-    rw [hen, ← he] at this
-    simp [Cfg.Rules.isEdge, hsucc] at this
+  obtain ⟨h1, h2⟩ := hw.targets b hb l hl
+  refine ⟨?_, h2⟩
+  obtain ⟨b', hb', rfl⟩ := List.mem_map.mp h1
+  cases hf : p.block? b'.label with
+  | some c => exact ⟨c, rfl⟩
+  | none =>
+    have := List.find?_eq_none.mp hf b' hb'
+    simp at this
 
 theorem next_mem {s : SbpfState} {t : SbpfTerm} {l : Id} (h : t.next s = some l) : l ∈ t.shape.succs := by
   cases t <;> simp only [SbpfTerm.next, reduceCtorEq, Option.some.injEq] at h
   · subst h; simp [SbpfTerm.shape, Term.succs]
   · subst h; split <;> simp [SbpfTerm.shape, Term.succs]
+
+theorem SbpfCfgProg.Runnable.free {p : SbpfCfgProg} (hw : p.Runnable) : p.Progress :=
+  fun b hb h0 _ l hl => hw.progress b hb h0 l (next_mem hl)
 
 theorem drain_mem {d : DrainTable} {t : SbpfTerm} {l : Id} (h : d.drain t = some l) : l ∈ t.shape.succs := by
   cases t <;> simp only [DrainTable.drain, reduceCtorEq, Option.some.injEq] at h
@@ -144,7 +120,7 @@ def AtTerm (p : SbpfCfgProg) (g u n : Nat) (t : SbpfTerm) (s : SbpfState) (σ : 
   | .br c d src l m => Base (ctx p) g u s σ ∧ σ.getS (tid n 11) = some (.bool
       (if s.status = 0 then evalCond c (s.regs d) (src.val s) else (drainTable p).first l m))
 
-theorem main_sound (hw : p.WellFormed) (hu : u < 32) (hg : (g + 1) * p.fields * 32 ≤ 2 ^ 32)
+theorem main_sound (hw : p.Runnable) (hu : u < 32) (hg : (g + 1) * p.fields * 32 ≤ 2 ^ 32)
     {b : SbpfBlock} (hb : b ∈ p.blocks) {n : Nat} (h1 : firstTemp p ≤ n) (h2 : n + b.idCount ≤ idBound p)
     {s : SbpfState} {σ : LC} (h : Base (ctx p) g u s σ) :
     wp (owns p g u) (mainCode (ctx p) n b)
@@ -155,7 +131,7 @@ theorem main_sound (hw : p.WellFormed) (hu : u < 32) (hg : (g + 1) * p.fields * 
   have h1' : 32 + (ctx p).pool.length ≤ n := h1
   simp only [SbpfBlock.idCount, stride] at h2 ⊢
   have hf1 : Fresh (ctx p) (n + stride) := ⟨by omega, by simp only [stride]; omega⟩
-  have hcost : b.cost < 2 ^ 64 := by simp only [SbpfBlock.cost]; omega
+  have hcost : b.cost < 2 ^ 64 := hw.costs b hb
   rw [mainCode, List.append_assoc, wp_append]
   refine wp_mono (fun σ₁ r1 => ?_) (charge_sound (q := owns p g u) hc hf1 h (c := b.cost) hcost
     (hm _ (by simp [SbpfBlock.consts, SbpfBlock.costConst])))
@@ -176,10 +152,10 @@ theorem main_sound (hw : p.WellFormed) (hu : u < 32) (hg : (g + 1) * p.fields * 
   have hf2 : Fresh (ctx p) (n + 64 * (b.body.length + 2)) := ⟨by omega, by simp only [stride]; omega⟩
   cases ht : b.term with
   | exit =>
-    refine wp_mono (fun σ₃ ⟨b3, r3⟩ => ?_) (copyOut_sound hc hf2 hu hg r2.toBase 13 (Nat.le_refl _))
+    refine wp_mono (fun σ₃ ⟨b3, r3⟩ => ?_) (copyOut_sound hc hf2 hu hg r2.toBase 14 (Nat.le_refl _))
     intro k hk
-    by_cases h13 : k < 13
-    · exact r3 k h13
+    by_cases h14 : k < 14
+    · exact r3 k h14
     · exact b3.mem k (by omega) hk
   | jmp t => exact r2.toBase
   | br c d src t f =>
@@ -188,7 +164,7 @@ theorem main_sound (hw : p.WellFormed) (hu : u < 32) (hg : (g + 1) * p.fields * 
     exact .inr (.inr hk)
 
 /-- From the start of a block's main code, the lane finishes if it does from wherever it goes. -/
-theorem block_finishes (hw : p.WellFormed) (hu : u < 32) (hg : (g + 1) * p.fields * 32 ≤ 2 ^ 32)
+theorem block_finishes (hw : p.Runnable) (hu : u < 32) (hg : (g + 1) * p.fields * 32 ≤ 2 ^ 32)
     {l : Id} {b : SbpfBlock} (hl : p.block? l = some b) {n : Nat} (h1 : firstTemp p ≤ n)
     (h2 : n + b.idCount ≤ idBound p) (hB : (compileSbpfWave32 p).block? l = some (lowerBlock (ctx p) n b))
     {pre : List Instr} (hpre : (lowerBlock (ctx p) n b).body = pre ++ mainCode (ctx p) n b)
@@ -248,7 +224,7 @@ theorem block_finishes (hw : p.WellFormed) (hu : u < 32) (hg : (g + 1) * p.field
     · simp only [execTerm, hterm, ht, SbpfTerm.lower, LC.getScalar_th hpost.2, Res.ok_bind, Scalar.asBool]
 
 /-- A block other than the entry starts with its main code. -/
-theorem enter_block (hw : p.WellFormed) {l : Id} {b : SbpfBlock} (hl : p.block? l = some b)
+theorem enter_block (hw : p.Runnable) {l : Id} {b : SbpfBlock} (hl : p.block? l = some b)
     (hne : l ≠ p.entry) {P : Cells → Prop} {σ : LC} {d : Dyn} (hd : d.label = l) {prev : Id}
     {stack : List Frame} {po : Nat}
     (h : ∀ n, firstTemp p ≤ n → n + b.idCount ≤ idBound p →
@@ -264,7 +240,7 @@ theorem enter_block (hw : p.WellFormed) {l : Id} {b : SbpfBlock} (hl : p.block? 
   simp only [lowerBlock, he, ite_false]
 
 /-- A stopped lane finishes, and nothing changes. -/
-theorem stopped_finishes (hw : p.WellFormed) (hu : u < 32) (hg : (g + 1) * p.fields * 32 ≤ 2 ^ 32)
+theorem stopped_finishes (hw : p.Runnable) (hu : u < 32) (hg : (g + 1) * p.fields * 32 ≤ 2 ^ 32)
     {s : SbpfState} (hs : s.status ≠ 0) (r : Nat) : ∀ {l : Id} {b : SbpfBlock},
     (drainTable p).dist l = r → p.block? l = some b → l ≠ p.entry → ∀ {σ : LC} {d : Dyn} {prev : Id}
       {stack : List Frame} {po : Nat}, Base (ctx p) g u s σ → d.label = l →
@@ -284,9 +260,9 @@ theorem stopped_finishes (hw : p.WellFormed) (hu : u < 32) (hg : (g + 1) * p.fie
     exact ih _ hlt rfl hb' hne' h' hd'
 
 /-- From the main code of any block, the lane finishes in the state `runFrom` computes. -/
-theorem running_finishes (hw : p.WellFormed) (hu : u < 32) (hg : (g + 1) * p.fields * 32 ≤ 2 ^ 32) :
+theorem running_finishes (hw : p.Runnable) (hu : u < 32) (hg : (g + 1) * p.fields * 32 ≤ 2 ^ 32) :
     ∀ (fuel : Nat) {l : Id} {b : SbpfBlock} {s : SbpfState} {n : Nat} {pre : List Instr},
-      s.cu.toNat < fuel → p.block? l = some b → firstTemp p ≤ n → n + b.idCount ≤ idBound p →
+      p.bound s.cu.toNat (p.hopsAt l) < fuel → p.block? l = some b → firstTemp p ≤ n → n + b.idCount ≤ idBound p →
       (compileSbpfWave32 p).block? l = some (lowerBlock (ctx p) n b) →
       (lowerBlock (ctx p) n b).body = pre ++ mainCode (ctx p) n b →
       ∀ (σ : LC) (d : Dyn) (prev : Id) (stack : List Frame) (po : Nat), Base (ctx p) g u s σ →
@@ -301,13 +277,12 @@ theorem running_finishes (hw : p.WellFormed) (hu : u < 32) (hg : (g + 1) * p.fie
           | none => runBody p b s
           | some l' => runFrom p fuel l' (runBody p b s) := by simp only [runFrom, hl]; rfl
     by_cases hs : (runBody p b s).status = 0
-    · have hlt := runBody_cu_lt hs
-      have : 0 < b.cost := Nat.succ_pos _
-      refine block_finishes hw hu hg hl h1 h2 hB hpre h hd (fun hf => ?_)
+    · refine block_finishes hw hu hg hl h1 h2 hB hpre h hd (fun hf => ?_)
         fun l' hf σ' d' prev' stack' po' h' hd' => ?_
       · simp only [follow, hs, ite_true] at hf
         rw [er]; simp [hs, hf]
       · simp only [follow, hs, ite_true] at hf
+        have hlt := bound_lt hw.free hl hs hf
         obtain ⟨⟨b', hb'⟩, hne'⟩ := wf_target hw hbm.1 (next_mem hf)
         have er' : runFrom p (fuel + 1) l s = runFrom p fuel l' (runBody p b s) := by
           rw [er]; simp [hs, hf]
@@ -378,15 +353,13 @@ theorem starting (hp : 32 + (pool p).length ≤ 2 ^ 32) {s : SbpfState} {c : Cel
   rw [h0]
 
 /-- One lane, from the start of the program. -/
-theorem lane_finishes (hw : p.WellFormed) (hu : u < 32) (hg : (g + 1) * p.fields * 32 ≤ 2 ^ 32)
+theorem lane_finishes (hw : p.Runnable) (hu : u < 32) (hg : (g + 1) * p.fields * 32 ≤ 2 ^ 32)
     {s : SbpfInit} {c : Cells} (hc : Record p g u s c) :
     Finishes (owns p g u) (compileSbpfWave32 p)
       { dyn := .entry (compileSbpfWave32 p).entry, regs := (sbpfInterface p).regs (builtins g u) } c
       (Record p g u (eval p s)) := by
   have hid := hw.ids
-  have hne : p.blocks ≠ [] := by
-    obtain ⟨hwf, -⟩ := Cfg.checkStructuredCfg_sound _ hw.structured
-    intro h; exact hwf.nonempty (by simp [SbpfCfgProg.cfg, h])
+  have hne := hw.nonempty
   obtain ⟨b, hb⟩ : ∃ b, p.block? p.entry = some b := by
     unfold SbpfCfgProg.block? SbpfCfgProg.entry
     cases h : p.blocks with
@@ -412,7 +385,7 @@ theorem lane_finishes (hw : p.WellFormed) (hu : u < 32) (hg : (g + 1) * p.fields
   refine .of_runs (.head rfl (step_label (prev := 0) (stack := []) (po := 0) (d := d)
     (σ := ⟨(sbpfInterface p).regs (builtins g u), [], c⟩) (site_label hB) rfl) (.refl _ _)) ?_
   refine .of_runs hruns ?_
-  exact running_finishes hw hu hg _ (Nat.lt_succ_self _) hb h1 h2 hB hbody _ _ _ _ _ hbase hd
+  exact running_finishes hw hu hg _ (Nat.lt_succ_of_le (Nat.add_le_add_left (p.hopsAt_le _) _)) hb h1 h2 hB hbody _ _ _ _ _ hbase hd
 
 end
 

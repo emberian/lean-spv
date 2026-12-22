@@ -14,7 +14,7 @@ open LeanSpv.Simt
 
 /-- Field `k` of a state, in the order of the record. -/
 def SbpfState.field (s : SbpfState) (k : Nat) : BitVec 64 :=
-  if h : k < 11 then s.regs ⟨k, h⟩
+  if h : k < 12 then s.regs ⟨k, h⟩
   else if k = cuField then s.cu
   else if k = statusField then s.status
   else s.mem (k - memField)
@@ -90,7 +90,7 @@ theorem old_ne {x : Ctx} {n j : Nat} (hf : Fresh x n) {r : Id} (hr : r.toNat < n
   have := tid_toNat hf hj
   rw [← h] at this; omega
 
-theorem vid_lt {x : Ctx} {n k : Nat} (hf : Fresh x n) (hk : k < 13) : (vid k).toNat < n := by
+theorem vid_lt {x : Ctx} {n k : Nat} (hf : Fresh x n) (hk : k < 14) : (vid k).toNat < n := by
   have := hf.lo
   rw [vid, UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]; omega
 
@@ -106,15 +106,15 @@ theorem small_lt {x : Ctx} {n : Nat} (hf : Fresh x n) {r : Id} (hr : r.toNat < 3
 
 /-! ## The relation -/
 
-/-- Registers hold the names; variables hold fields `0..12`; the record holds the memory window. -/
+/-- Registers hold the names; variables hold fields `0..13`; the record holds the memory window. -/
 structure Base (x : Ctx) (g u : Nat) (s : SbpfState) (σ : LC) : Prop where
   ssbo  : σ.getS idSsbo = some (.ptr ⟨.storageBuffer, 0, 0, .u64⟩)
   base  : ∃ b : BitVec 32, σ.getS idBase = some (.u32 b) ∧ b.toNat = slot x.prog g u 0
-  var   : ∀ k, k < 13 → σ.getS (vid k) = some (varPtr k)
+  var   : ∀ k, k < 14 → σ.getS (vid k) = some (varPtr k)
   const : ∀ c ∈ x.pool, σ.getS (x.k c) = some c
-  vals  : ∀ k, k < 13 → σ.vals[k]? = some (some (s.field k))
-  len   : σ.vals.length = 13
-  mem   : ∀ k, 13 ≤ k → k < x.prog.fields →
+  vals  : ∀ k, k < 14 → σ.vals[k]? = some (some (s.field k))
+  len   : σ.vals.length = 14
+  mem   : ∀ k, 14 ≤ k → k < x.prog.fields →
     σ.cells[slot x.prog g u k]? = some (some (s.field k))
   own   : ∀ k, k < x.prog.fields → ∃ v, σ.cells[slot x.prog g u k]? = some (some v)
 
@@ -131,7 +131,7 @@ theorem Base.bind {x : Ctx} {g u : Nat} {s : SbpfState} {σ : LC} (h : Base x g 
 
 /-- Writing variable `k` changes field `k`. -/
 theorem Base.setVal {x : Ctx} {g u : Nat} {s s' : SbpfState} {σ : LC} (h : Base x g u s σ) {k : Nat}
-    (hk : k < 13) {v : BitVec 64} (hv : s'.field k = v)
+    (hk : k < 14) {v : BitVec 64} (hv : s'.field k = v)
     (hs : ∀ j, j ≠ k → s'.field j = s.field j) : Base x g u s' (σ.setVal k v) := by
   obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩ := h
   refine ⟨h1, h2, h3, h4, fun j hj => ?_, by simp [h6], fun j hj hj' => ?_, h8⟩
@@ -142,8 +142,8 @@ theorem Base.setVal {x : Ctx} {g u : Nat} {s s' : SbpfState} {σ : LC} (h : Base
 
 /-- Writing element `k` of the record: a word of the window, or field 0 with any value. -/
 theorem Base.setCell {x : Ctx} {g u : Nat} {s s' : SbpfState} {σ : LC} (h : Base x g u s σ) {k : Nat}
-    (hk : k < x.prog.fields) {v : BitVec 64} (hv : 13 ≤ k → s'.field k = v)
-    (hs : ∀ j, j ≠ k ∨ j < 13 → s'.field j = s.field j) :
+    (hk : k < x.prog.fields) {v : BitVec 64} (hv : 14 ≤ k → s'.field k = v)
+    (hs : ∀ j, j ≠ k ∨ j < 14 → s'.field j = s.field j) :
     Base x g u s' (σ.setCell (slot x.prog g u k) v) := by
   obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩ := h
   have hlt : slot x.prog g u k < σ.cells.length := by
@@ -169,7 +169,7 @@ structure Rel (x : Ctx) (g u n : Nat) (live : Id) (s : SbpfState) (σ : LC) : Pr
 theorem field_setReg (s : SbpfState) (d : SbpfReg) (v : BitVec 64) (k : Nat) :
     (s.setReg d v).field k = if k = d.val then v else s.field k := by
   unfold SbpfState.field SbpfState.setReg
-  by_cases h : k < 11
+  by_cases h : k < 12
   · simp only [h, dite_true, Fin.ext_iff]
   · have : k ≠ d.val := by omega
     simp [h, this]
@@ -192,19 +192,19 @@ theorem field_setMem (s : SbpfState) (w : Nat) (v : BitVec 64) (k : Nat) :
     (s.setMem w v).field k = if k = memField + w then v else s.field k := by
   unfold SbpfState.field SbpfState.setMem
   simp only [cuField, statusField, memField]
-  by_cases h : k < 11
-  · have : k ≠ 13 + w := by omega
+  by_cases h : k < 12
+  · have : k ≠ 14 + w := by omega
     simp [h, this]
-  · by_cases h1 : k = 11
+  · by_cases h1 : k = 12
     · subst h1; simp; omega
-    · by_cases h2 : k = 12
+    · by_cases h2 : k = 13
       · subst h2; simp; omega
-      · have : (k - 13 = w) ↔ k = 13 + w := by omega
+      · have : (k - 14 = w) ↔ k = 14 + w := by omega
         simp [h, h1, h2, this]
 
 theorem field_mem (s : SbpfState) (w : Nat) : s.field (memField + w) = s.mem w := by
   unfold SbpfState.field
-  have h1 : ¬ memField + w < 11 := by simp only [memField]; omega
+  have h1 : ¬ memField + w < 12 := by simp only [memField]; omega
   have h2 : ¬ memField + w = cuField := by simp only [memField, cuField]; omega
   have h3 : ¬ memField + w = statusField := by simp only [memField, statusField]; omega
   simp [h1, h2, h3]

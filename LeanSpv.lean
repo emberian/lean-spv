@@ -43,10 +43,15 @@ import LeanSpv.Cfg.Shape
 import LeanSpv.Simt.Solo
 import LeanSpv.Simt.Straight
 import LeanSpv.Simt.Interface
+import LeanSpv.Simt.Free
+import LeanSpv.Simt.FreeStraight
 import LeanSpv.Emit.Builder
 import LeanSpv.Emit.ValidEmit
 import LeanSpv.Emit.Kernel
 import LeanSpv.Emit.Suite
+import LeanSpv.Emit.Weld
+import LeanSpv.Emit.WeldSound
+import LeanSpv.Emit.EmitLiftSound
 import LeanSpv.Sbpf.Spec
 import LeanSpv.Sbpf.Lower
 import LeanSpv.Sbpf.Soundness
@@ -54,6 +59,8 @@ import LeanSpv.Sbpf.Ssa
 import LeanSpv.Sbpf.Witness
 import LeanSpv.Sbpf.Structured
 import LeanSpv.Sbpf.Emit
+import LeanSpv.Sbpf.FreeRun
+import LeanSpv.Sbpf.BinarySound
 import LeanSpv.Vulkan.LaneRun
 import LeanSpv.Vulkan.AllReduce
 import LeanSpv.Vulkan.Timed
@@ -65,6 +72,7 @@ import LeanSpv.Lift.RunSound
 import LeanSpv.Verify.Epochs
 import LeanSpv.Verify.KernelSound
 import LeanSpv.Verify.Lanes
+import LeanSpv.Verify.Separate
 import LeanSpv.Verify.SubgroupReduceBinary
 import LeanSpv.Verify.SubgroupReduce
 import LeanSpv.Verify.SubgroupReduceExec

@@ -38,8 +38,8 @@ theorem charge_sound (hc : Consts x) (hf : Fresh x n) (h : Base x g u s σ) {c :
     (hm : .u64 (BitVec.ofNat 64 c) ∈ x.pool) :
     wp q (chargeCode x n (.u64 (BitVec.ofNat 64 c)))
       (Rel x g u (n + stride) (tid n 4) (charge c s)) σ := by
-  have c1 : cuField < 13 := by decide
-  have c2 : statusField < 13 := by decide
+  have c1 : cuField < 14 := by decide
+  have c2 : statusField < 14 := by decide
   have o := fun {r : Id} (hr : r.toNat < n) {j : Nat} (hj : j < 64) => old_ne (j := j) hf hr hj
   have hne : (cuField = statusField) = False := by decide
   have hq := h.vals _ c2
@@ -79,7 +79,7 @@ theorem br_sound (hc : Consts x) (hf : Fresh x n) {live : Id} (h : Rel x g u n l
     wp q (termCode x n live (.br c d src t f)) (fun σ' => Base x g u s σ' ∧ σ'.getS (tid n 11) =
       some (.bool (if s.status = 0 then evalCond c (s.regs d) (src.val s) else x.drain.first t f))) σ := by
   obtain ⟨hb, ho, hl⟩ := h
-  have hd : d.val < 13 := by omega
+  have hd : d.val < 14 := by omega
   simp only [termCode, wp_append]
   refine wp_loadVar hf hb hd (by decide) ?_
   rw [wp_append]
@@ -124,13 +124,13 @@ def Record (p : SbpfCfgProg) (g u : Nat) (s : SbpfState) (c : Cells) : Prop :=
 structure Loading (x : Ctx) (g u : Nat) (s : SbpfState) (m : Nat) (σ : LC) : Prop where
   ssbo  : σ.getS idSsbo = some (.ptr ⟨.storageBuffer, 0, 0, .u64⟩)
   base  : ∃ b : BitVec 32, σ.getS idBase = some (.u32 b) ∧ b.toNat = slot x.prog g u 0
-  var   : ∀ k, k < 13 → σ.getS (vid k) = some (varPtr k)
+  var   : ∀ k, k < 14 → σ.getS (vid k) = some (varPtr k)
   const : ∀ c ∈ x.pool, σ.getS (x.k c) = some c
   vals  : ∀ k, k < m → σ.vals[k]? = some (some (s.field k))
-  len   : σ.vals.length = 13
+  len   : σ.vals.length = 14
   record : Record x.prog g u s σ.cells
 
-theorem Loading.toBase {σ : LC} (h : Loading x g u s 13 σ) : Base x g u s σ :=
+theorem Loading.toBase {σ : LC} (h : Loading x g u s 14 σ) : Base x g u s σ :=
   ⟨h.ssbo, h.base, h.var, h.const, h.vals, h.len, fun k _ hk => h.record k hk,
     fun k hk => ⟨_, h.record k hk⟩⟩
 
@@ -143,53 +143,60 @@ theorem fieldIndex {p : SbpfCfgProg} (hu : u < 32) (hg : (g + 1) * p.fields * 32
   rw [BitVec.toNat_add, BitVec.toNat_ofNat, hb]
   omega
 
-theorem small_field (p : SbpfCfgProg) {k : Nat} (hk : k < 13) : k < p.fields :=
+theorem small_field (p : SbpfCfgProg) {k : Nat} (hk : k < 14) : k < p.fields :=
   Nat.lt_of_lt_of_le hk (Nat.le_add_right _ _)
 
+/-- Copy one field. -/
+theorem copyIn_step (hc : Consts x) (hf : Fresh x n) (hu : u < 32)
+    (hg : (g + 1) * x.prog.fields * 32 ≤ 2 ^ 32) {m : Nat} (hm : m < 14) {σ₁ : LC} (h1 : Loading x g u s m σ₁) :
+    wp (owns x.prog g u) (copyIn x n m) (Loading x g u s (m + 1)) σ₁ := by
+  obtain ⟨h1, ⟨b, h2, h2'⟩, h3, h4, h5, h6, h7⟩ := h1
+  have hk := small_field x.prog (show m < 14 by omega)
+  have o := fun {r : Id} (hr : r.toNat < n) {j : Nat} (hj : j < 64) => old_ne (j := j) hf hr hj
+  have idx := fieldIndex hu hg h2' hk
+  have hv := vid_lt hf (show m < 14 by omega)
+  have hd := k_lt hf (hc.df m (by omega))
+  have cm := h4 _ (hc.df m (by omega))
+  rw [fieldConst] at hd cm
+  have hb := small_lt hf (r := idBase) (by decide)
+  have hs := small_lt hf (r := idSsbo) (by decide)
+  have lt : ∀ i, i < 3 → 3 * m + i < 64 := by intro i hi; omega
+  have lt0 : 3 * m < 64 := by omega
+  simp only [copyIn, fieldConst, wp, run1, h2, cm,
+    ev_iAdd', Option.some.injEq, exists_eq_left', LC.getS_bind, o hs lt0, h1, ite_true, ite_false,
+    ElemTy.bytes, idx, Nat.zero_add, Nat.mul_mod_right, Nat.mul_div_cancel_left _ (by decide : 0 < 8),
+    owns_slot hu hk, and_self, LC.cells_bind, h7 m hk, o hv lt0, o hv (lt 1 (by decide)),
+    o hv (lt 2 (by decide)), h3 m (by omega), varPtr, LC.vals_bind, h6, (show m < 14 by omega)]
+  have ne : ∀ {r : Id}, r.toNat < n → (((((σ₁.bind (tid n (3 * m)) (.u32 (b + BitVec.ofNat 32 (m * 32)))).bind
+      (tid n (3 * m + 1)) (.ptr ⟨.storageBuffer, 0, 8 * slot x.prog g u m, .u64⟩)).bind (tid n (3 * m + 2))
+      (.u64 (s.field m))).setVal m (s.field m)).getS r) = σ₁.getS r := by
+    intro r hr
+    simp only [LC.getS_setVal, LC.getS_bind, o hr lt0, o hr (lt 1 (by decide)), o hr (lt 2 (by decide)),
+      ite_false]
+  refine ⟨?_, ⟨b, ?_, h2'⟩, fun k hk => ?_, fun c hc => ?_, fun k hk => ?_, by simp [h6], h7⟩
+  · rw [ne hs, h1]
+  · rw [ne hb, h2]
+  · rw [ne (vid_lt hf hk), h3 k hk]
+  · rw [ne (k_lt hf hc), h4 c hc]
+  · by_cases hkm : k = m
+    · subst hkm
+      have hk14 : k < 14 := by omega
+      simp [h6, hk14]
+    · rw [LC.vals_setVal, LC.vals_bind, LC.vals_bind, LC.vals_bind,
+        List.getElem?_set_ne (Ne.symm hkm), h5 k (by omega)]
+
 theorem copyIn_sound (hc : Consts x) (hf : Fresh x n) (hu : u < 32)
-    (hg : (g + 1) * x.prog.fields * 32 ≤ 2 ^ 32) (h : Loading x g u s 0 σ) : ∀ m, m ≤ 13 →
+    (hg : (g + 1) * x.prog.fields * 32 ≤ 2 ^ 32) (h : Loading x g u s 0 σ) : ∀ m, m ≤ 14 →
     wp (owns x.prog g u) ((List.range m).flatMap (copyIn x n)) (Loading x g u s m) σ
   | 0, _ => h
   | m + 1, hm => by
     rw [List.range_succ, List.flatMap_append, wp_append]
     refine wp_mono (fun σ₁ h1 => ?_) (copyIn_sound hc hf hu hg h m (by omega))
-    obtain ⟨h1, ⟨b, h2, h2'⟩, h3, h4, h5, h6, h7⟩ := h1
-    have hk := small_field x.prog (show m < 13 by omega)
-    have o := fun {r : Id} (hr : r.toNat < n) {j : Nat} (hj : j < 64) => old_ne (j := j) hf hr hj
-    have idx := fieldIndex hu hg h2' hk
-    have hv := vid_lt hf (show m < 13 by omega)
-    have hd := k_lt hf (hc.df m (by omega))
-    have cm := h4 _ (hc.df m (by omega))
-    rw [fieldConst] at hd cm
-    have hb := small_lt hf (r := idBase) (by decide)
-    have hs := small_lt hf (r := idSsbo) (by decide)
-    have lt : ∀ i, i < 3 → 3 * m + i < 64 := by intro i hi; omega
-    have lt0 : 3 * m < 64 := by omega
-    simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, copyIn, fieldConst, wp, run1, h2, cm,
-      ev_iAdd', Option.some.injEq, exists_eq_left', LC.getS_bind, o hs lt0, h1, ite_true, ite_false,
-      ElemTy.bytes, idx, Nat.zero_add, Nat.mul_mod_right, Nat.mul_div_cancel_left _ (by decide : 0 < 8),
-      owns_slot hu hk, and_self, LC.cells_bind, h7 m hk, o hv lt0, o hv (lt 1 (by decide)),
-      o hv (lt 2 (by decide)), h3 m (by omega), varPtr, LC.vals_bind, h6, (show m < 13 by omega)]
-    have ne : ∀ {r : Id}, r.toNat < n → (((((σ₁.bind (tid n (3 * m)) (.u32 (b + BitVec.ofNat 32 (m * 32)))).bind
-        (tid n (3 * m + 1)) (.ptr ⟨.storageBuffer, 0, 8 * slot x.prog g u m, .u64⟩)).bind (tid n (3 * m + 2))
-        (.u64 (s.field m))).setVal m (s.field m)).getS r) = σ₁.getS r := by
-      intro r hr
-      simp only [LC.getS_setVal, LC.getS_bind, o hr lt0, o hr (lt 1 (by decide)), o hr (lt 2 (by decide)),
-        ite_false]
-    refine ⟨?_, ⟨b, ?_, h2'⟩, fun k hk => ?_, fun c hc => ?_, fun k hk => ?_, by simp [h6], h7⟩
-    · rw [ne hs, h1]
-    · rw [ne hb, h2]
-    · rw [ne (vid_lt hf hk), h3 k hk]
-    · rw [ne (k_lt hf hc), h4 c hc]
-    · by_cases hkm : k = m
-      · subst hkm
-        have hk13 : k < 13 := by omega
-        simp [h6, hk13]
-      · rw [LC.vals_setVal, LC.vals_bind, LC.vals_bind, LC.vals_bind,
-          List.getElem?_set_ne (Ne.symm hkm), h5 k (by omega)]
+    rw [List.flatMap_cons, List.flatMap_nil, List.append_nil]
+    exact copyIn_step hc hf hu hg (by omega) h1
 
 theorem copyOut_sound (hc : Consts x) (hf : Fresh x n) (hu : u < 32)
-    (hg : (g + 1) * x.prog.fields * 32 ≤ 2 ^ 32) (h : Base x g u s σ) : ∀ m, m ≤ 13 →
+    (hg : (g + 1) * x.prog.fields * 32 ≤ 2 ^ 32) (h : Base x g u s σ) : ∀ m, m ≤ 14 →
     wp (owns x.prog g u) ((List.range m).flatMap (copyOut x n)) (fun σ' => Base x g u s σ' ∧
       ∀ k, k < m → σ'.cells[slot x.prog g u k]? = some (some (s.field k))) σ
   | 0, _ => ⟨h, by simp⟩
@@ -197,10 +204,10 @@ theorem copyOut_sound (hc : Consts x) (hf : Fresh x n) (hu : u < 32)
     rw [List.range_succ, List.flatMap_append, wp_append]
     refine wp_mono (fun σ₁ ⟨h1, hd⟩ => ?_) (copyOut_sound hc hf hu hg h m (by omega))
     obtain ⟨b, h2, h2'⟩ := h1.base
-    have hk := small_field x.prog (show m < 13 by omega)
+    have hk := small_field x.prog (show m < 14 by omega)
     have o := fun {r : Id} (hr : r.toNat < n) {j : Nat} (hj : j < 64) => old_ne (j := j) hf hr hj
     have idx := fieldIndex hu hg h2' hk
-    have hv := vid_lt hf (show m < 13 by omega)
+    have hv := vid_lt hf (show m < 14 by omega)
     have cm := h1.const _ (hc.df m (by omega))
     rw [fieldConst] at cm
     have hs := small_lt hf (r := idSsbo) (by decide)
@@ -231,7 +238,7 @@ structure Starting (x : Ctx) (g u : Nat) (s : SbpfState) (σ : LC) : Prop where
   vals  : σ.vals = []
   record : Record x.prog g u s σ.cells
 
-theorem declare_sound (h : Starting x g u s σ) (hp : 32 + x.pool.length ≤ 2 ^ 32) : ∀ m, m ≤ 13 →
+theorem declare_sound (h : Starting x g u s σ) (hp : 32 + x.pool.length ≤ 2 ^ 32) : ∀ m, m ≤ 14 →
     wp q ((List.range m).map fun k => .variable (vid k) .function .u64 1) (fun σ' =>
       (∀ r : Id, r.toNat < 16 ∨ 32 ≤ r.toNat → σ'.getS r = σ.getS r) ∧
       (∀ k, k < m → σ'.getS (vid k) = some (varPtr k)) ∧
@@ -240,7 +247,7 @@ theorem declare_sound (h : Starting x g u s σ) (hp : 32 + x.pool.length ≤ 2 ^
   | m + 1, hm => by
     rw [List.range_succ, List.map_append, wp_append]
     refine wp_mono (fun σ₁ ⟨h1, h2, h3, h4⟩ => ?_) (declare_sound h hp m (by omega))
-    have vn : ∀ k, k < 13 → (vid k).toNat = 16 + k := by
+    have vn : ∀ k, k < 14 → (vid k).toNat = 16 + k := by
       intro k hk; rw [vid, UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
     simp only [List.map_cons, List.map_nil, wp, run1, Option.some.injEq, exists_eq_left', h3]
     have e : ∀ r, ({ σ₁.bind (vid m) (varPtr m) with vals := σ₁.vals ++ [none] } : LC).getS r =
@@ -258,18 +265,19 @@ theorem declare_sound (h : Starting x g u s σ) (hp : 32 + x.pool.length ≤ 2 ^
           rw [← hr', vn k (by omega)] at h5; omega
         simp only [this, ite_false]; exact h2 k (by omega)
 
-theorem prologue_sound (hc : Consts x) (hf : Fresh x n) (hu : u < 32)
+/-- The prologue up to the first field. -/
+theorem prologue_start (hc : Consts x) (hf : Fresh x n) (hu : u < 32)
     (hg : (g + 1) * x.prog.fields * 32 ≤ 2 ^ 32) (h : Starting x g u s σ) :
-    wp (owns x.prog g u) (prologue x n) (Base x g u s) σ := by
+    wp q ((List.range memField).map (fun k => .variable (vid k) .function .u64 1) ++
+      [.bin idOffset .iMul idGroup (x.k (groupConst x.prog)), .bin idBase .iAdd idOffset idLocal]) (Loading x g u s 0) σ := by
   have hp : 32 + x.pool.length ≤ 2 ^ 32 := by
     have := hf.lo; have := hf.hi; simp only [stride] at *; omega
   have kn : ∀ c ∈ x.pool, 32 ≤ (x.k c).toNat := by
     intro c hc
     have h3 := List.idxOf_lt_length_of_mem hc
     rw [Ctx.k, UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]; omega
-  rw [prologue, List.append_assoc, wp_append]
-  refine wp_mono (fun σ₁ ⟨h1, h2, h3, h4⟩ => ?_) (declare_sound h hp 13 (Nat.le_refl _))
   rw [wp_append]
+  refine wp_mono (fun σ₁ ⟨h1, h2, h3, h4⟩ => ?_) (declare_sound h hp 14 (Nat.le_refl _))
   have cg := (h1 _ (.inr (kn _ hc.dg))).trans (h.const _ hc.dg)
   have lo : ∀ r : Id, r.toNat < 16 → σ₁.getS r = σ.getS r := fun r hr => h1 r (.inl hr)
   have ng : (x.k (groupConst x.prog) = idOffset) = False := eq_false fun e => by
@@ -278,8 +286,8 @@ theorem prologue_sound (hc : Consts x) (hf : Fresh x n) (hu : u < 32)
   simp only [groupConst, wp, run1, lo _ (by decide : idGroup.toNat < 16), h.group, cg, ev_iMul',
     Option.some.injEq, exists_eq_left', LC.getS_bind, ite_true, (by decide : (idLocal = idOffset) = False),
     ite_false, lo _ (by decide : idLocal.toNat < 16), h.lane, ev_iAdd']
-  refine wp_mono (P := Loading x g u s 13) (fun _ h => h.toBase) (copyIn_sound hc hf hu hg
-    ⟨?_, ⟨BitVec.ofNat 32 g * BitVec.ofNat 32 (x.prog.fields * 32) + BitVec.ofNat 32 u, ?_, ?_⟩, fun k hk => ?_, fun c hc => ?_, by simp, by exact h3, ?_⟩ 13 (Nat.le_refl _))
+  refine ⟨?_, ⟨BitVec.ofNat 32 g * BitVec.ofNat 32 (x.prog.fields * 32) + BitVec.ofNat 32 u, ?_, ?_⟩, fun k hk => ?_,
+    fun c hc => ?_, by simp, by exact h3, ?_⟩
   · simp only [LC.getS_bind, (by decide : (idSsbo = idBase) = False), (by decide : (idSsbo = idOffset) = False),
       ite_false, lo _ (by decide : idSsbo.toNat < 16), h.ssbo]
   · simp only [LC.getS_bind, ite_true]
@@ -310,6 +318,13 @@ theorem prologue_sound (hc : Consts x) (hf : Fresh x n) (hu : u < 32)
     simp only [LC.getS_bind, n1, n2, ite_false]
     exact (h1 _ (.inr this)).trans (h.const c hc)
   · simp only [LC.cells_bind, h4]; exact h.record
+
+theorem prologue_sound (hc : Consts x) (hf : Fresh x n) (hu : u < 32)
+    (hg : (g + 1) * x.prog.fields * 32 ≤ 2 ^ 32) (h : Starting x g u s σ) :
+    wp (owns x.prog g u) (prologue x n) (Base x g u s) σ := by
+  rw [prologue, wp_append]
+  refine wp_mono (fun σ₁ h1 => ?_) (prologue_start hc hf hu hg h)
+  exact wp_mono (fun _ h => h.toBase) (copyIn_sound hc hf hu hg h1 14 (Nat.le_refl _))
 
 end
 

@@ -54,7 +54,7 @@ def storeState (p : SbpfCfgProg) (s : SbpfState) (go : Bool) (a v : BitVec 64) :
   if go then (match wordAt p a with | some w => s.setMem w v | none => s) else s
 
 theorem store_field {p : SbpfCfgProg} {s : SbpfState} {go : Bool} {a v v' : BitVec 64}
-    (hgo : go = true → (wordAt p a).isSome = true) (h : 13 ≤ selField p go a) :
+    (hgo : go = true → (wordAt p a).isSome = true) (h : 14 ≤ selField p go a) :
     (storeState p s go a v).field (selField p go a) = if go = true then v else v' := by
   cases go with
   | false => simp [selField] at h
@@ -63,7 +63,7 @@ theorem store_field {p : SbpfCfgProg} {s : SbpfState} {go : Bool} {a v v' : BitV
     simp [selField, storeState, hw, field_setMem]
 
 theorem store_others {p : SbpfCfgProg} {s : SbpfState} {go : Bool} {a v : BitVec 64} (j : Nat)
-    (h : j ≠ selField p go a ∨ j < 13) : (storeState p s go a v).field j = s.field j := by
+    (h : j ≠ selField p go a ∨ j < 14) : (storeState p s go a v).field j = s.field j := by
   cases go with
   | false => rfl
   | true =>
@@ -223,7 +223,7 @@ theorem insn_sound (hc : Consts x) (hf : Fresh x n) (hu : u < 32)
     simp only at e
     have hv : ∀ hgo : (decide (s.status = 0) && ok) = true, v = s.field k := by
       intro hgo
-      have hk : 13 ≤ k := by
+      have hk : 14 ≤ k := by
         simp only [Bool.and_eq_true] at hgo
         have hs := hgo.2
         simp only [k, selField, hgo.1, hgo.2, Bool.and_self, ite_true, memField]

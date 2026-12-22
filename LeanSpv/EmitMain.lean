@@ -48,7 +48,7 @@ def number : Gen (BitVec 64) := do
       0x7fffffffffffffff, 0x8000000000000000, 0xffffffffffffffff, 0xff, 0x0123456789abcdef]
   | _ => return (← next).toBitVec
 
-def reg : Gen SbpfReg := return ⟨(← below 11) % 11, Nat.mod_lt _ (by decide)⟩
+def reg : Gen SbpfReg := return ⟨(← below 11) % 11, by omega⟩
 /-- Any register but `r10`, the window pointer. -/
 def dst : Gen SbpfReg := return ⟨(← below 10) % 10, by omega⟩
 
@@ -161,7 +161,7 @@ def writeModule (path : System.FilePath) : Except EmitError RawModule → IO Uni
   | .ok m => IO.FS.writeBinFile path (encodeBytes .little m)
 
 def sbpfSamples : List (String × SbpfCfgProg) :=
-  let r (n : Fin 11) : SbpfSrc := .reg n
+  let r (n : SbpfReg) : SbpfSrc := .reg n
   [("sbpf_divergent", divergent),
    ("sbpf_exit", { blocks := [{ label := 1, term := .exit }], memWords := 0 }),
    ("sbpf_loop", (SbpfStmt.loop .jne 1 (.imm 0) (.code [.alu .w64 .add 0 (r 1), .alu .w64 .sub 1 (.imm 1)])).toProg 0),

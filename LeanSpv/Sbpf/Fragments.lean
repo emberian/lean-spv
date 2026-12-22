@@ -175,7 +175,7 @@ structure Consts (x : Ctx) : Prop where
   c2 : .u64 2#64 ∈ x.pool
   c3 : .u64 3#64 ∈ x.pool
   c7 : .u64 7#64 ∈ x.pool
-  c13 : .u64 13#64 ∈ x.pool
+  c14 : .u64 14#64 ∈ x.pool
   c63 : .u64 63#64 ∈ x.pool
   cff : .u64 255#64 ∈ x.pool
   cw : .u64 (BitVec.ofNat 64 x.prog.memWords) ∈ x.pool
@@ -187,15 +187,15 @@ structure Consts (x : Ctx) : Prop where
   e2 : .u64 Status.divByZero ∈ x.pool
   e3 : .u64 Status.accessViolation ∈ x.pool
   dg : groupConst x.prog ∈ x.pool
-  df : ∀ k, k < 13 → fieldConst k ∈ x.pool
+  df : ∀ k, k < 14 → fieldConst k ∈ x.pool
 
 theorem consts_ctx (p : SbpfCfgProg) : Consts (ctx p) := by
-  have h : ∀ c ∈ [Scalar.u64 0, .u64 1, .u64 2, .u64 3, .u64 7, .u64 13, .u64 63, .u64 255,
+  have h : ∀ c ∈ [Scalar.u64 0, .u64 1, .u64 2, .u64 3, .u64 7, .u64 14, .u64 63, .u64 255,
       .u64 (BitVec.ofNat 64 p.memWords), .u32 0, .u32 1, .u32 5, .u32 31, groupConst p], c ∈ pool p :=
     fun c hc => fixed_mem (List.mem_append_left _ hc)
   simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at h
-  obtain ⟨h0, h1, h2, h3, h7, h13, h63, hff, hw, d0, d1, d5, d31, dg⟩ := h
-  exact ⟨h0, h1, h2, h3, h7, h13, h63, hff, hw, d0, d1, d5, d31, h1, h2, h3, dg, fun k hk =>
+  obtain ⟨h0, h1, h2, h3, h7, h14, h63, hff, hw, d0, d1, d5, d31, dg⟩ := h
+  exact ⟨h0, h1, h2, h3, h7, h14, h63, hff, hw, d0, d1, d5, d31, h1, h2, h3, dg, fun k hk =>
     fixed_mem (List.mem_append_right _ (List.mem_map.mpr ⟨k, List.mem_range.mpr hk, rfl⟩))⟩
 
 /-! ## Arithmetic -/
@@ -244,7 +244,7 @@ theorem core_sound (hc : Consts x) (hf : Fresh x n) (h : Base x g u s σ) {w : S
 
 /-! ## Common pieces -/
 
-theorem wp_loadVar (hf : Fresh x n) (h : Base x g u s σ) {k j : Nat} (hk : k < 13) (hj : j < 64)
+theorem wp_loadVar (hf : Fresh x n) (h : Base x g u s σ) {k j : Nat} (hk : k < 14) (hj : j < 64)
     {P : LC → Prop} {a : Simt.Access} (hP : P (σ.bind (tid n j) (.u64 (s.field k)))) :
     wp q [.load (tid n j) (vid k) a] P σ := by
   simp only [wp, run1, h.var k hk, varPtr, h.vals k hk, Option.some.injEq, exists_eq_left']
@@ -255,7 +255,7 @@ theorem wp_assign (hf : Fresh x n) (h : Base x g u s σ) {go v old : Id} {d : Sb
     (ho : σ.getS old = some (.u64 (s.regs d))) {P : LC → Prop}
     (hP : ∀ σ', Base x g u (if b then s.setReg d y else s) σ' → Same n 10 11 σ σ' → P σ') :
     wp q (assign n go d v old) P σ := by
-  have hd : d.val < 13 := by omega
+  have hd : d.val < 14 := by omega
   have h' := h.bind hf (j := 10) (by decide) (.u64 (if b then y else s.regs d))
   simp only [assign, wp, run1, hg, hv, ho, Option.some.injEq, exists_eq_left', ite_u64, h'.var d hd,
     varPtr, LC.getS_bind, ite_true, LC.vals_bind, h.len, hd]
@@ -274,7 +274,7 @@ theorem wp_stopIf (hf : Fresh x n) (h : Base x g u s σ) {live bad : Id} {code :
   have h1 := h.bind hf (j := 13) (by decide) (.bool (l && z))
   have h2 := h1.bind hf (j := 14) (by decide) (.u64 s.status)
   have h3 := h2.bind hf (j := 15) (by decide) (.u64 (if l && z then code else s.status))
-  have hs : statusField < 13 := by decide
+  have hs : statusField < 14 := by decide
   have e : s.field statusField = s.status := field_statusField s
   simp only [stopIf, wp, run1, hl, hb, ev_land, Option.some.injEq, exists_eq_left', h.var _ hs, varPtr,
     LC.vals_bind, h.vals _ hs, e, h.const _ hc, LC.getS_bind, tid_eq, Nat.reduceLT, Nat.reduceEqDiff,
@@ -427,7 +427,7 @@ theorem window_ok {p : SbpfCfgProg} (hw : p.memWords < 2 ^ 64) (addr : BitVec 64
 
 theorem window_sel {p : SbpfCfgProg} {go : Bool} {addr : BitVec 64}
     (hgo : go = true → (wordAt p addr).isSome = true) :
-    (if go = true then (addr - p.memBase) >>> 3 + 13#64 else 0#64).toNat = selField p go addr := by
+    (if go = true then (addr - p.memBase) >>> 3 + 14#64 else 0#64).toNat = selField p go addr := by
   cases go with
   | false => rfl
   | true =>
@@ -476,13 +476,13 @@ theorem window_sound (hc : Consts x) (hf : Fresh x n) (hu : u < 32)
   obtain ⟨bv, hb, hb'⟩ := h.base
   have hbase : idBase.toNat < n := small_lt hf (by decide)
   have hssbo : idSsbo.toNat < n := small_lt hf (by decide)
-  have hreg : b.val < 13 := by omega
+  have hreg : b.val < 14 := by omega
   have o := fun {r : Id} (hr : r.toNat < n) {j : Nat} (hj : j < 64) => old_ne (j := j) hf hr hj
   rw [windowCode, wp_append]
   simp only [windowAddr, wp, run1, h.var _ hreg, varPtr, h.vals _ hreg, Option.some.injEq, exists_eq_left',
     LC.getS_bind, tid_eq, Nat.reduceLT, Nat.reduceEqDiff, ite_true, ite_false, h.const _ hm,
-    h.const _ hc.c0, h.const _ hc.c3, h.const _ hc.c7, h.const _ hc.c13, h.const _ hc.cw, h.const _ hc.d5,
-    o (k_lt hf hm), o (k_lt hf hc.c0), o (k_lt hf hc.c3), o (k_lt hf hc.c7), o (k_lt hf hc.c13),
+    h.const _ hc.c0, h.const _ hc.c3, h.const _ hc.c7, h.const _ hc.c14, h.const _ hc.cw, h.const _ hc.d5,
+    o (k_lt hf hm), o (k_lt hf hc.c0), o (k_lt hf hc.c3), o (k_lt hf hc.c7), o (k_lt hf hc.c14),
     o (k_lt hf hc.cw), o (k_lt hf hc.d5), o hl', o hbase, o hssbo, hl, hb, h.ssbo, ev_iAdd, ev_and, ev_eq,
     ev_shr3, ev_ult, ev_land, ev_lnot, ite_u64, ev_trunc, ev_shl5, ev_iAdd', field_reg,
     windowOffset_add, window_ok hw]

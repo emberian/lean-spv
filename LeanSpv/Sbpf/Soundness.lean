@@ -4,9 +4,10 @@ import LeanSpv.Memory.DrfTheorems
 /-!
 # The compiler is correct (`LeanSpv.Sbpf.Soundness`)
 
-For every well-formed program and all inputs of the 32 lanes, under every SIMT-Step policy:
+For every runnable program and all inputs of the 32 lanes, under every SIMT-Step policy:
 
-* `compileSbpf_structured`: the output is valid structured control flow;
+* `compileSbpf_structured`: if the program's graph is structured, the output is valid structured control
+  flow;
 * `compileSbpf_safe_sso`, `compileSbpf_safe_all_policies`: no execution has undefined behaviour;
 * `compileSbpf_refines_sbpf`: when all lanes have returned, the record of each lane holds the final
   state of `eval` on that lane's input, and nothing outside the workgroup's records has changed;
@@ -43,7 +44,7 @@ theorem lanes_disjoint (p : SbpfCfgProg) (g : Nat) (u v : Fin 32) (i : Nat) (h :
   owns_disjoint (fun e => h (Fin.ext e)) hi
 
 /-- Every lane has a solo run that ends in the state `eval` computes. -/
-theorem solo_start {p : SbpfCfgProg} (h : p.WellFormed) {g : Nat} {inputs : Fin 32 → SbpfInit} {c : Cells}
+theorem solo_start {p : SbpfCfgProg} (h : p.Runnable) {g : Nat} {inputs : Fin 32 → SbpfInit} {c : Cells}
     (hc : Loaded p g inputs c) :
     ∃ F G k, Solo (compileSbpfWave32 p) (fun u : Fin 32 => owns p g u) c F G k (initState p g c) ∧
       ∀ u : Fin 32, Record p g u (eval p (inputs u)) (G u) := by
@@ -54,7 +55,7 @@ theorem solo_start {p : SbpfCfgProg} (h : p.WellFormed) {g : Nat} {inputs : Fin 
     fun u => (hl u).choose_spec.choose_spec.choose_spec.2.2⟩
 
 section
-variable {p : SbpfCfgProg} (h : p.WellFormed) {g : Nat} {inputs : Fin 32 → SbpfInit} {c : Cells}
+variable {p : SbpfCfgProg} (h : p.Runnable) {g : Nat} {inputs : Fin 32 → SbpfInit} {c : Cells}
   (hc : Loaded p g inputs c) {env : Env} (hm : env.memMode = .sc)
 include h hc hm
 

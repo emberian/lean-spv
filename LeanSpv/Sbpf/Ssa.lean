@@ -131,7 +131,7 @@ def condSlots : SbpfCond → List Nat
   | _ => [8]
 
 def termSlots (first : Bool) : SbpfTerm → List Nat
-  | .exit => List.range 39
+  | .exit => List.range 42
   | .jmp _ => []
   | .br c _ src _ _ => [0] ++ srcSlots src ++ condSlots c ++ if first then [10, 11] else [11]
 
@@ -183,7 +183,7 @@ theorem copyIn_results (x : Ctx) (n : Nat) : ∀ m,
     simp [copyIn, results, resultOf]
 
 theorem prologue_results (x : Ctx) (n : Nat) :
-    results (prologue x n) = entryIds ++ (List.range 39).map (tid n) := by
+    results (prologue x n) = entryIds ++ (List.range 42).map (tid n) := by
   have h : results ((List.range memField).map fun k => .variable (vid k) .function .u64 1) =
       (List.range memField).map vid := by
     rw [results, List.filterMap_map]
@@ -205,13 +205,10 @@ theorem rest_within (x : Ctx) : ∀ (bs : List SbpfBlock) (n : Nat), (∀ b ∈ 
     exact (h1.mono (by omega) (Nat.le_refl _)).append (h2.mono (Nat.le_refl _) (by omega)) (by omega) (by omega)
 
 /-- No id is defined twice, by an instruction or by the interface. -/
-theorem compileSbpf_ssa {p : SbpfCfgProg} (hw : p.WellFormed) :
+theorem compileSbpf_ssa {p : SbpfCfgProg} (hw : p.Runnable) :
     ((sbpfInterface p).preloads.map (·.1) ++ progResults (compileSbpfWave32 p)).Nodup := by
   have hid := hw.ids
-  obtain ⟨hwf, -⟩ := Cfg.checkStructuredCfg_sound _ hw.structured
-  have hn := hwf.nodup
-  have hlab : p.cfg.labels = p.blocks.map (·.label) := by simp [SbpfCfgProg.cfg, Cfg.Fn.labels]
-  rw [hlab] at hn
+  have hn := hw.nodup
   -- constants
   have hc : Within 32 (firstTemp p) ((pool p).mapIdx fun i _ => (UInt32.ofNat (32 + i) : Id)) := by
     have hf : firstTemp p ≤ 2 ^ 32 := Nat.le_trans (Nat.le_add_right _ _) hid
@@ -246,7 +243,7 @@ theorem compileSbpf_ssa {p : SbpfCfgProg} (hw : p.WellFormed) :
         have : b.label = (ctx p).prog.entry := hentry.symm
         simp only [lowerBlock, this, ite_true]
       have hcount : 64 ≤ b.idCount := by simp only [SbpfBlock.idCount, stride]; omega
-      have h1 : Within (firstTemp p) (firstTemp p + 64) ((List.range 39).map (tid (firstTemp p))) := by
+      have h1 : Within (firstTemp p) (firstTemp p + 64) ((List.range 42).map (tid (firstTemp p))) := by
         have hv : ∀ j, j < 64 → (tid (firstTemp p) j).toNat = firstTemp p + j := by
           intro j hj; rw [tid, UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
         refine ⟨?_, fun r hr => ?_⟩

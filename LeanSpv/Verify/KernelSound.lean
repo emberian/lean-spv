@@ -38,6 +38,7 @@ def compile (ws : Array UInt32) : Option Compiled := do
 /-- What `compile` has checked. -/
 structure Compiled.Ok (ws : Array UInt32) (c : Compiled) : Prop where
   decoded : decodeWords ws = .ok c.module
+  accepted : validateVulkan c.module = .ok c.view
   valid   : ValidVulkanView c.module c.view
   /-- Structured control flow and SSA form of every function with a body. -/
   shape   : ∀ f ∈ c.view.functions, f.blocks ≠ [] → StructurallyValid (ofFunction f) ∧ SsaValid c.view f
@@ -52,7 +53,7 @@ theorem compile_ok {ws : Array UInt32} {c : Compiled} (h : compile ws = some c) 
   simp only [compile, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
   obtain ⟨m, h1, v, h2, u, h3, k, h4, h5⟩ := h
   cases h5
-  exact ⟨opt h1, validateVulkan_sound (opt h2), (checkSsaAndCfg_sound (opt h3)).2, opt h4⟩
+  exact ⟨opt h1, opt h2, validateVulkan_sound (opt h2), (checkSsaAndCfg_sound (opt h3)).2, opt h4⟩
 
 /-- The parts of a lifted kernel that determine its dispatches. -/
 structure Entry where

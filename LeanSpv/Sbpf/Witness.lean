@@ -74,19 +74,19 @@ theorem divergent_runs : ∃ tr s' c',
     Exec SSO {} (compileSbpfWave32 divergent)
       (initState divergent 0 (pack divergent 1 fun _ => divergentInput)) tr s' ∧
     s'.core.done ∧ s'.core.ub = none ∧ s'.core.mem = ssbo c' ∧
-    c'[slot divergent 0 3 0]? = some (some 9) ∧ c'[slot divergent 0 3 12]? = some (some 0) ∧
-    c'[slot divergent 0 13 0]? = some (some 8192000) ∧ c'[slot divergent 0 13 12]? = some (some 0) ∧
-    c'[slot divergent 0 12 0]? = some (some 1000) ∧ c'[slot divergent 0 12 12]? = some (some 2) ∧
-    c'[slot divergent 0 16 0]? = some (some 1000) ∧ c'[slot divergent 0 16 12]? = some (some 2) := by
+    c'[slot divergent 0 3 0]? = some (some 9) ∧ c'[slot divergent 0 3 13]? = some (some 0) ∧
+    c'[slot divergent 0 13 0]? = some (some 8192000) ∧ c'[slot divergent 0 13 13]? = some (some 0) ∧
+    c'[slot divergent 0 12 0]? = some (some 1000) ∧ c'[slot divergent 0 12 13]? = some (some 2) ∧
+    c'[slot divergent 0 16 0]? = some (some 1000) ∧ c'[slot divergent 0 16 13]? = some (some 2) := by
   have hl : Loaded divergent 0 (fun u => divergentInput u) (pack divergent 1 fun _ => divergentInput) :=
     pack_loaded (p := divergent) (n := 1) (g := 0) (inputs := fun _ => divergentInput) (by decide) (by decide)
-  obtain ⟨tr, s', he, hd⟩ := compileSbpf_completes divergent_wellFormed hl (env := {}) rfl .nil
-  obtain ⟨c', hm, -, hr, -⟩ := compileSbpf_refines_sbpf divergent_wellFormed hl (env := {}) rfl he hd
+  obtain ⟨tr, s', he, hd⟩ := compileSbpf_completes divergent_wellFormed.toRunnable hl (env := {}) rfl .nil
+  obtain ⟨c', hm, -, hr, -⟩ := compileSbpf_refines_sbpf divergent_wellFormed.toRunnable hl (env := {}) rfl he hd
   have r := fun (u : Fin 32) (k : Nat) (hk : k < divergent.fields) => hr u k hk
-  refine ⟨tr, s', c', he, hd, compileSbpf_safe_sso divergent_wellFormed hl rfl tr s' he, hm,
-    (r 3 0 (by decide)).trans ?_, (r 3 12 (by decide)).trans ?_, (r 13 0 (by decide)).trans ?_,
-    (r 13 12 (by decide)).trans ?_, (r 12 0 (by decide)).trans ?_, (r 12 12 (by decide)).trans ?_,
-    (r 16 0 (by decide)).trans ?_, (r 16 12 (by decide)).trans ?_⟩ <;> decide +kernel
+  refine ⟨tr, s', c', he, hd, compileSbpf_safe_sso divergent_wellFormed.toRunnable hl rfl tr s' he, hm,
+    (r 3 0 (by decide)).trans ?_, (r 3 13 (by decide)).trans ?_, (r 13 0 (by decide)).trans ?_,
+    (r 13 13 (by decide)).trans ?_, (r 12 0 (by decide)).trans ?_, (r 12 13 (by decide)).trans ?_,
+    (r 16 0 (by decide)).trans ?_, (r 16 13 (by decide)).trans ?_⟩ <;> decide +kernel
 
 #leanspv_verify_axioms pack_loaded
 #leanspv_verify_axioms divergent_wellFormed

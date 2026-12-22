@@ -90,6 +90,10 @@ inductive EmitError where
   | badType (what : String) (r : Id)
   | unsupported (what : String)
   | build (e : BuildError Name)
+  /-- The binary does not pass the validator of the Vulkan environment, or cannot be lifted. -/
+  | invalid
+  /-- The lifted binary is not the program (`LeanSpv.Emit.Weld`). -/
+  | notWelded
   deriving Repr, Inhabited
 
 structure Options where

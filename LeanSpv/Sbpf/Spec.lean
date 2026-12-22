@@ -3,7 +3,7 @@ import LeanSpv.Cfg.StructuredCfg
 /-!
 # An sBPF compute machine (`LeanSpv.Sbpf.Spec`)
 
-Registers `r0..r10`, a word-addressed memory window, a compute-unit meter and an exit status, running
+Registers `r0..r11`, a word-addressed memory window, a compute-unit meter and an exit status, running
 programs given as basic blocks with the merge annotations of SPIR-V structured control flow.
 
 * Arithmetic follows `solana-sbpf` for v0 and v1: shift amounts are masked to the operand width,
@@ -11,8 +11,9 @@ programs given as basic blocks with the merge annotations of SPIR-V structured c
   `sub` and `mul` sign-extend their result while the others zero-extend it.
 * `load64` and `store64` access an aligned 64-bit word of the window that starts at `memBase`. Any
   other address is a fault.
-* Compute units are charged per block, on entry: one for each instruction and one for the terminator.
-  A block that costs more than what is left does not run, and the program ends with `outOfCu`.
+* Compute units are charged per block, on entry: `cost`, by default one for each instruction and one for
+  the terminator. A block that costs more than what is left does not run, and the program ends with
+  `outOfCu`. Blocks may be free, as long as no loop is (`SbpfCfgProg.Progress`).
 
 `status = 0` means running, and at the end a clean exit; every other value means that the lane has
 stopped, and its state no longer changes. A lane may start stopped.
@@ -23,7 +24,9 @@ namespace LeanSpv.Sbpf
 open LeanSpv.Core (Id)
 open LeanSpv.Cfg (MergeAnn)
 
-abbrev SbpfReg := Fin 11
+/-- `r0 … r10`, and `r11`, which sBPF does not have: `LeanSpv.Sbpf.Structurize` keeps a program counter
+there. -/
+abbrev SbpfReg := Fin 12
 
 inductive SbpfWidth where
   | w64 | w32
@@ -77,6 +80,10 @@ structure SbpfBlock where
   merge : MergeAnn := .none
   body  : List SbpfInsn := []
   term  : SbpfTerm
+  /-- Compute units. -/
+  cost  : Nat := body.length + 1
+  /-- For a block that is free, a number above those of its successors. -/
+  hops  : Nat := 0
   deriving DecidableEq, Repr, Inhabited
 
 /-- A program; the first block is the entry. `memWords` is the size of the window in 64-bit words. -/
@@ -205,8 +212,6 @@ def evalCond (c : SbpfCond) (a b : BitVec 64) : Bool := match c with
 
 /-! ## Blocks and programs -/
 
-def SbpfBlock.cost (b : SbpfBlock) : Nat := b.body.length + 1
-
 /-- Pay for a block, or stop. -/
 def charge (cost : Nat) (s : SbpfState) : SbpfState :=
   if s.status ≠ 0 then s
@@ -243,9 +248,23 @@ def runFrom (p : SbpfCfgProg) : Nat → Id → SbpfState → SbpfState
         | none => s'
         | some l' => runFrom p fuel l' s'
 
-/-- The final state of a lane. Every block costs at least one unit, so the budget bounds the number of
-blocks; `runFrom_fuel` shows that this much fuel is never exhausted. -/
-def eval (p : SbpfCfgProg) (s : SbpfInit) : SbpfState := runFrom p (s.cu.toNat + 1) p.entry s
+/-- The largest `hops` of a block. -/
+def SbpfCfgProg.maxHops (p : SbpfCfgProg) : Nat := p.blocks.foldr (fun b m => max b.hops m) 0
+
+/-- The `hops` of the block with label `l`. -/
+def SbpfCfgProg.hopsAt (p : SbpfCfgProg) (l : Id) : Nat := ((p.block? l).map (·.hops)).getD 0
+
+/-- Blocks a lane with `cu` units can run at most, starting at a block with this number of `hops`. -/
+def SbpfCfgProg.bound (p : SbpfCfgProg) (cu hops : Nat) : Nat := cu * (p.maxHops + 1) + hops
+
+/-- Every free block leads to blocks with fewer `hops`. -/
+def SbpfCfgProg.Progress (p : SbpfCfgProg) : Prop :=
+  ∀ b ∈ p.blocks, b.cost = 0 → ∀ s l, b.term.next s = some l → p.hopsAt l < b.hops
+
+/-- The final state of a lane. The budget and `hops` bound the number of blocks; `runFrom_fuel` shows that
+this much fuel is never exhausted. -/
+def eval (p : SbpfCfgProg) (s : SbpfInit) : SbpfState :=
+  runFrom p (p.bound s.cu.toNat p.maxHops + 1) p.entry s
 
 /-! ## Facts about the machine -/
 
@@ -296,9 +315,39 @@ theorem runBody_cu_lt {p : SbpfCfgProg} {b : SbpfBlock} {s : SbpfState}
   simp only [BitVec.toNat_sub, BitVec.toNat_ofNat]
   omega
 
-/-- More fuel than compute units makes no difference. -/
-theorem runFrom_fuel {p : SbpfCfgProg} : ∀ {m n : Nat} {l : Id} {s : SbpfState},
-    s.cu.toNat < m → s.cu.toNat < n → runFrom p m l s = runFrom p n l s
+theorem SbpfCfgProg.hopsAt_le (p : SbpfCfgProg) (l : Id) : p.hopsAt l ≤ p.maxHops := by
+  unfold hopsAt block? maxHops
+  generalize p.blocks = bs
+  induction bs with
+  | nil => simp
+  | cons b bs ih =>
+    simp only [List.find?_cons, List.foldr_cons]
+    split
+    · simp only [Option.map_some, Option.getD_some]; exact Nat.le_max_left _ _
+    · exact Nat.le_trans ih (Nat.le_max_right _ _)
+
+theorem SbpfCfgProg.block_hops {p : SbpfCfgProg} {l : Id} {b : SbpfBlock} (h : p.block? l = some b) :
+    p.hopsAt l = b.hops := by simp [hopsAt, h]
+
+/-- After a block that is left running, fewer blocks remain. -/
+theorem bound_lt {p : SbpfCfgProg} (hp : p.Progress) {l l' : Id} {b : SbpfBlock} {s : SbpfState}
+    (hb : p.block? l = some b) (hs : (runBody p b s).status = 0) (hn : b.term.next (runBody p b s) = some l') :
+    p.bound (runBody p b s).cu.toNat (p.hopsAt l') < p.bound s.cu.toNat (p.hopsAt l) := by
+  have hcu := runBody_cu_lt hs
+  have hle := p.hopsAt_le l'
+  unfold SbpfCfgProg.bound
+  by_cases h0 : b.cost = 0
+  · have := hp b (List.mem_of_find?_eq_some hb) h0 _ _ hn
+    rw [SbpfCfgProg.block_hops hb, show (runBody p b s).cu.toNat = s.cu.toNat by omega]
+    omega
+  · have : (runBody p b s).cu.toNat + 1 ≤ s.cu.toNat := by omega
+    have := Nat.mul_le_mul_right (p.maxHops + 1) this
+    rw [Nat.succ_mul] at this
+    omega
+
+/-- More fuel than that makes no difference. -/
+theorem runFrom_fuel {p : SbpfCfgProg} (hp : p.Progress) : ∀ {m n : Nat} {l : Id} {s : SbpfState},
+    p.bound s.cu.toNat (p.hopsAt l) < m → p.bound s.cu.toNat (p.hopsAt l) < n → runFrom p m l s = runFrom p n l s
   | 0, _, _, _, h, _ => by omega
   | _, 0, _, _, _, h => by omega
   | m + 1, n + 1, l, s, hm, hn => by
@@ -309,11 +358,11 @@ theorem runFrom_fuel {p : SbpfCfgProg} : ∀ {m n : Nat} {l : Id} {s : SbpfState
       split
       · rfl
       · rename_i hst
-        have hlt := runBody_cu_lt (p := p) (b := b) (s := s) (by simpa using hst)
-        have : 0 < b.cost := Nat.succ_pos _
         split
         · rfl
-        · exact runFrom_fuel (by omega) (by omega)
+        · rename_i l' hl'
+          have := bound_lt hp hb (by simpa using hst) hl'
+          exact runFrom_fuel hp (by omega) (by omega)
 
 /-- `byteSwap` reverses bytes: bit `j` of byte `k` comes from bit `j` of byte `n - 1 - k`. -/
 theorem getLsbD_byteSwap (w : SbpfBeWidth) (x : BitVec 64) (i : Nat) :

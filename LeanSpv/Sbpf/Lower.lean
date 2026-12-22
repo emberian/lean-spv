@@ -8,7 +8,7 @@ One workgroup of 32 invocations runs 32 independent copies of a program, one per
 
 **Memory layout.** Binding 0 is an array of 64-bit words. A workgroup owns one record per lane; field
 `k` of lane `u` in workgroup `g` is element `(g * R + k) * 32 + u`, where `R` is the number of fields:
-`r0..r10`, the compute-unit meter, the status, and then the memory window. The lanes' records are
+`r0..r11`, the compute-unit meter, the status, and then the memory window. The lanes' records are
 interleaved, so that a field of all lanes is 32 consecutive elements.
 
 **Control flow.** Each block becomes one block with the same label, merge annotation and targets.
@@ -32,9 +32,9 @@ open LeanSpv.Simt
 /-! ## Names -/
 
 /-- Number of fields before the memory window. -/
-def memField : Nat := 13
-def cuField : Nat := 11
-def statusField : Nat := 12
+def memField : Nat := 14
+def cuField : Nat := 12
+def statusField : Nat := 13
 
 /-- Fields per record. -/
 def SbpfCfgProg.fields (p : SbpfCfgProg) : Nat := memField + p.memWords
@@ -129,7 +129,7 @@ def groupConst (p : SbpfCfgProg) : Scalar := .u32 (BitVec.ofNat 32 (p.fields * 3
 def fieldConst (k : Nat) : Scalar := .u32 (BitVec.ofNat 32 (k * 32))
 
 def fixedConsts (p : SbpfCfgProg) : List Scalar :=
-  [.u64 0#64, .u64 1#64, .u64 2#64, .u64 3#64, .u64 7#64, .u64 13#64, .u64 63#64, .u64 255#64,
+  [.u64 0#64, .u64 1#64, .u64 2#64, .u64 3#64, .u64 7#64, .u64 14#64, .u64 63#64, .u64 255#64,
     .u64 (BitVec.ofNat 64 p.memWords), .u32 0#32, .u32 1#32, .u32 5#32, .u32 31#32, groupConst p] ++
   (List.range memField).map fieldConst
 
@@ -249,7 +249,7 @@ def windowAddr (x : Ctx) (n : Nat) (live : Id) (base : SbpfReg) (off : BitVec 16
     .bin (tid n 25) .uLessThan (tid n 24) (x.k (.u64 (BitVec.ofNat 64 x.prog.memWords))),
     .bin (tid n 26) .logicalAnd (tid n 23) (tid n 25),
     .bin (tid n 27) .logicalAnd live (tid n 26),
-    .bin (tid n 28) .iAdd (tid n 24) (x.k (.u64 13#64)),
+    .bin (tid n 28) .iAdd (tid n 24) (x.k (.u64 14#64)),
     .select (tid n 29) (tid n 27) (tid n 28) (x.k (.u64 0#64)),
     .un (tid n 30) (.uConvert .u32) (tid n 29),
     .bin (tid n 31) .shiftLeftLogical (tid n 30) (x.k (.u32 5#32)),
@@ -405,17 +405,27 @@ def SbpfTerm.shape : SbpfTerm → Term
 def SbpfCfgProg.cfg (p : SbpfCfgProg) : Fn SbpfInsn :=
   ⟨p.blocks.map fun b => { label := b.label, merge := b.merge, body := b.body, term := b.term.shape }⟩
 
-/-- Conditions on the source program. -/
-structure SbpfCfgProg.WellFormed (p : SbpfCfgProg) : Prop where
-  /-- The program's graph is structured in the sense of SPIR-V. -/
-  structured : Cfg.checkStructuredCfg p.cfg = true
+/-- What the compiler needs of a program to be correct, apart from the shape of its graph. -/
+structure SbpfCfgProg.Runnable (p : SbpfCfgProg) : Prop where
+  nonempty : p.blocks ≠ []
+  nodup : (p.blocks.map (·.label)).Nodup
+  /-- Every branch goes to a block other than the first. -/
+  targets : ∀ b ∈ p.blocks, ∀ l ∈ b.term.shape.succs, l ∈ p.blocks.map (·.label) ∧ l ≠ p.entry
   /-- From every block an `exit` can be reached: some successor is nearer to one. -/
   exits : ∀ b ∈ p.blocks, ∀ l, (drainTable p).drain b.term = some l →
     (drainTable p).dist l < (drainTable p).dist b.label
+  /-- No loop is free. -/
+  progress : ∀ b ∈ p.blocks, b.cost = 0 → ∀ l ∈ b.term.shape.succs, p.hopsAt l < b.hops
+  costs : ∀ b ∈ p.blocks, b.cost < 2 ^ 64
   /-- Ids fit into 32 bits. -/
   ids : idBound p ≤ 2 ^ 32
   /-- Indices into one workgroup's records fit into 32 bits. -/
   window : p.fields * 32 < 2 ^ 32
+
+/-- Conditions on the source program. -/
+structure SbpfCfgProg.WellFormed (p : SbpfCfgProg) : Prop extends p.Runnable where
+  /-- The program's graph is structured in the sense of SPIR-V. -/
+  structured : Cfg.checkStructuredCfg p.cfg = true
 
 /-- The condition `exits` for a given table. -/
 def exitsOk (p : SbpfCfgProg) (t : DrainTable) : Bool :=
@@ -423,19 +433,43 @@ def exitsOk (p : SbpfCfgProg) (t : DrainTable) : Bool :=
     | none => true
     | some l => decide (t.dist l < t.dist b.label)
 
+theorem exitsOk_iff {p : SbpfCfgProg} {t : DrainTable} :
+    exitsOk p t = true ↔ ∀ b ∈ p.blocks, ∀ l, t.drain b.term = some l → t.dist l < t.dist b.label := by
+  rw [exitsOk, List.all_eq_true]
+  constructor
+  · intro h x hx l hl
+    have := h x hx
+    rw [hl] at this; simpa using this
+  · intro h x hx
+    cases e : t.drain x.term with
+    | none => rfl
+    | some l => simpa using h x hx l e
+
+/-- `Runnable` as a computation. -/
+def SbpfCfgProg.runnable? (p : SbpfCfgProg) : Bool :=
+  !p.blocks.isEmpty && decide (p.blocks.map (·.label)).Nodup &&
+  (p.blocks.all fun b => b.term.shape.succs.all fun l => (p.blocks.map (·.label)).contains l && l != p.entry) &&
+  (drainTable p).force (exitsOk p) &&
+  (p.blocks.all fun b => b.cost != 0 || b.term.shape.succs.all fun l => decide (p.hopsAt l < b.hops)) &&
+  (p.blocks.all fun b => decide (b.cost < 2 ^ 64)) && decide (idBound p ≤ 2 ^ 32) &&
+  decide (p.fields * 32 < 2 ^ 32)
+
+theorem SbpfCfgProg.runnable?_iff (p : SbpfCfgProg) : p.runnable? = true ↔ p.Runnable := by
+  simp only [runnable?, DrainTable.force_eq, Bool.and_eq_true, exitsOk_iff, decide_eq_true_eq, List.all_eq_true,
+    Bool.or_eq_true, bne_iff_ne, List.contains_iff_mem, Bool.not_eq_true', List.isEmpty_eq_false_iff]
+  constructor
+  · rintro ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩
+    exact ⟨h1, h2, h3, h4, fun b hb h0 => (h5 b hb).resolve_left fun h => h h0, h6, h7, h8⟩
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
+    refine ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, fun b hb => ?_⟩, h6⟩, h7⟩, h8⟩
+    by_cases h0 : b.cost = 0
+    · exact .inr (h5 b hb h0)
+    · exact .inl h0
+
+instance (p : SbpfCfgProg) : Decidable p.Runnable := decidable_of_iff _ p.runnable?_iff
+
 instance (p : SbpfCfgProg) : Decidable p.WellFormed :=
-  decidable_of_iff (Cfg.checkStructuredCfg p.cfg = true ∧ (drainTable p).force (exitsOk p) = true ∧
-      idBound p ≤ 2 ^ 32 ∧ p.fields * 32 < 2 ^ 32) <| by
-    rw [DrainTable.force_eq, exitsOk, List.all_eq_true]
-    constructor
-    · rintro ⟨a, b, c, d⟩
-      refine ⟨a, fun x hx l hl => ?_, c, d⟩
-      have := b x hx
-      rw [hl] at this; simpa using this
-    · rintro ⟨a, b, c, d⟩
-      refine ⟨a, fun x hx => ?_, c, d⟩
-      cases h : (drainTable p).drain x.term with
-      | none => rfl
-      | some l => simpa using b x hx l h
+  decidable_of_iff (p.Runnable ∧ Cfg.checkStructuredCfg p.cfg = true)
+    ⟨fun h => ⟨h.1, h.2⟩, fun h => ⟨h.toRunnable, h.structured⟩⟩
 
 end LeanSpv.Sbpf
