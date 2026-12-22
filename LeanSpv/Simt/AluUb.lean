@@ -18,6 +18,9 @@ inductive BinOp where
   | uLessThan | uLessThanEqual | uGreaterThan | uGreaterThanEqual
   | sLessThan | sLessThanEqual | sGreaterThan | sGreaterThanEqual
   | logicalAnd | logicalOr | logicalEqual | logicalNotEqual
+  | sMod
+  /-- `GLSL.std.450` `UMin`, `UMax`, `SMin`, `SMax`. -/
+  | uMin | uMax | sMin | sMax
   deriving DecidableEq, Repr, Inhabited
 
 /-- One-operand instructions. `uConvert` and `sConvert` carry the result width. -/
@@ -25,6 +28,9 @@ inductive UnOp where
   | sNegate | not | logicalNot | bitCount
   | uConvert (ty : ElemTy)
   | sConvert (ty : ElemTy)
+  | bitReverse
+  /-- `GLSL.std.450` `FindILsb`, `FindUMsb`, `FindSMsb`, on 32-bit operands. -/
+  | findILsb | findUMsb | findSMsb
   deriving DecidableEq, Repr, Inhabited
 
 /-- The integer instructions at width `w`; `mk` injects an integer result. -/
@@ -56,6 +62,14 @@ def intBin {w : Nat} (mk : BitVec w → Scalar) (op : BinOp) (a b : BitVec w) : 
   | .sLessThanEqual => .ok (.bool (a.sle b))
   | .sGreaterThan => .ok (.bool (b.slt a))
   | .sGreaterThanEqual => .ok (.bool (b.sle a))
+  | .sMod =>
+    if b = 0 then .ub .divByZero
+    else if a = BitVec.intMin w ∧ b = -1 then .ub .signedOverflow
+    else .ok (mk (a.smod b))
+  | .uMin => .ok (mk (if a.ule b then a else b))
+  | .uMax => .ok (mk (if a.ule b then b else a))
+  | .sMin => .ok (mk (if a.sle b then a else b))
+  | .sMax => .ok (mk (if a.sle b then b else a))
   | _ => .ub .illTyped
 
 /-- Shifts. The shift operand may have a different width from the base. -/
@@ -91,6 +105,37 @@ def evalBin (op : BinOp) : Scalar → Scalar → Res Scalar
 
 def popCount {w : Nat} (a : BitVec w) : Nat := (List.range w).countP a.getLsbD
 
+/-- Position of the first set bit among `bits`, or `-1`. -/
+def firstBit (bits : List Nat) (a : BitVec 32) : BitVec 32 :=
+  match bits.find? a.getLsbD with
+  | some i => BitVec.ofNat 32 i
+  | none => -1
+
+/-- `count` bits starting at `offset`. -/
+def fieldMask (w offset count : Nat) : BitVec w := BitVec.ofNat w (2 ^ count - 1) <<< offset
+
+/-- `OpBitFieldInsert`. "The resulting value is undefined if Count or Offset or their sum is greater
+than the number of bits in the result." -/
+def evalBitFieldInsert : Scalar → Scalar → Scalar → Scalar → Res Scalar
+  | .u32 base, .u32 ins, .u32 o, .u32 c =>
+    if o.toNat + c.toNat ≤ 32 then
+      let m := fieldMask 32 o.toNat c.toNat
+      .ok (.u32 ((base &&& ~~~m) ||| ((ins <<< o.toNat) &&& m)))
+    else .ok .poison
+  | .poison, _, _, _ | _, .poison, _, _ | _, _, .poison, _ | _, _, _, .poison => .ub .taintedPoison
+  | _, _, _, _ => .ub .illTyped
+
+/-- `OpBitFieldUExtract` and `OpBitFieldSExtract`. An empty field is zero. -/
+def evalBitFieldExtract (signed : Bool) : Scalar → Scalar → Scalar → Res Scalar
+  | .u32 base, .u32 o, .u32 c =>
+    if o.toNat + c.toNat ≤ 32 then
+      let f := (base >>> o.toNat) &&& fieldMask 32 0 c.toNat
+      let sign := c.toNat ≠ 0 ∧ f.getLsbD (c.toNat - 1) = true
+      .ok (.u32 (if signed = true ∧ sign then f ||| ~~~fieldMask 32 0 c.toNat else f))
+    else .ok .poison
+  | .poison, _, _ | _, .poison, _ | _, _, .poison => .ub .taintedPoison
+  | _, _, _ => .ub .illTyped
+
 def evalUn (op : UnOp) : Scalar → Res Scalar
   | .poison => .ub .taintedPoison
   | .bool a => match op with
@@ -102,12 +147,17 @@ def evalUn (op : UnOp) : Scalar → Res Scalar
     | .bitCount => .ok (.u32 (BitVec.ofNat 32 (popCount a)))
     | .uConvert .u64 => .ok (.u64 (a.setWidth 64))
     | .sConvert .u64 => .ok (.u64 (a.signExtend 64))
+    | .bitReverse => .ok (.u32 a.reverse)
+    | .findILsb => .ok (.u32 (firstBit (List.range 32) a))
+    | .findUMsb => .ok (.u32 (firstBit (List.range 32).reverse a))
+    | .findSMsb => .ok (.u32 (firstBit (List.range 32).reverse (if a.msb then ~~~a else a)))
     | _ => .ub .illTyped
   | .u64 a => match op with
     | .sNegate => .ok (.u64 (-a))
     | .not => .ok (.u64 (~~~a))
     | .bitCount => .ok (.u32 (BitVec.ofNat 32 (popCount a)))
     | .uConvert .u32 | .sConvert .u32 => .ok (.u32 (a.setWidth 32))
+    | .bitReverse => .ok (.u64 a.reverse)
     | _ => .ub .illTyped
   | .ptr _ => .ub .illTyped
 
@@ -185,6 +235,16 @@ theorem poison_consumed (op : BinOp) (s : Scalar) :
   · rfl
   · cases s <;> rfl
 
+theorem bitField_examples :
+    evalBitFieldInsert (.u32 0xAABBCCDD) (.u32 0x11) (.u32 8) (.u32 8) = .ok (.u32 0xAABB11DD) ∧
+    evalBitFieldInsert (.u32 7) (.u32 9) (.u32 0) (.u32 32) = .ok (.u32 9) ∧
+    evalBitFieldExtract true (.u32 0xAABBCCDD) (.u32 8) (.u32 8) = .ok (.u32 0xFFFFFFCC) ∧
+    evalBitFieldExtract false (.u32 0xAABBCCDD) (.u32 8) (.u32 8) = .ok (.u32 0xCC) ∧
+    evalUn .findILsb (.u32 0x50) = .ok (.u32 4) ∧ evalUn .findUMsb (.u32 0x50) = .ok (.u32 6) ∧
+    evalUn .findSMsb (.u32 (-1)) = .ok (.u32 (-1)) ∧ evalUn .bitReverse (.u32 1) = .ok (.u32 0x80000000) ∧
+    evalBin .sMod (.u32 (-7)) (.u32 4) = .ok (.u32 1) := by decide +kernel
+
+#leanspv_verify_axioms bitField_examples
 #leanspv_verify_axioms umulExtended_u32_exact
 #leanspv_verify_axioms uDiv_zero
 #leanspv_verify_axioms uMod_zero

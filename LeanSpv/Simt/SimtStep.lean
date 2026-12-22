@@ -61,6 +61,14 @@ def RmwOp.eval {w : Nat} (op : RmwOp) (old v : BitVec w) : BitVec w := match op 
   | .or => old ||| v
   | .xor => old ^^^ v
 
+/-- One index of an access chain: the register holding it, the distance between elements in bytes, and
+the number of elements when the type fixes it. -/
+structure PtrIndex where
+  idx    : Id
+  stride : Nat
+  bound  : Option Nat := none
+  deriving DecidableEq, Repr, Inhabited
+
 /-- Non-terminator instructions. The first field of a producing instruction is its result `<id>`;
 operands are `<id>`s, with constants and built-ins preloaded in the register file. -/
 inductive Instr where
@@ -75,6 +83,13 @@ inductive Instr where
   | compositeExtract (r a : Id) (index : Nat)
   /-- `OpAccessChain` into a runtime array: `&base[index]`. -/
   | accessChain (r base index : Id)
+  /-- `OpAccessChain` through structures and nested arrays: `base + offset + Σ stride * index` bytes,
+  each index within its bound. -/
+  | ptrChain (r base : Id) (offset : Nat) (indices : List PtrIndex)
+  /-- `OpArrayLength` of the runtime array that starts `offset` bytes after `p`. -/
+  | arrayLength (r p : Id) (offset stride : Nat)
+  | bitFieldInsert (r base insert offset count : Id)
+  | bitFieldExtract (r : Id) (signed : Bool) (base offset count : Id)
   | load (r p : Id) (acc : Access)
   | store (p v : Id) (acc : Access)
   | atomicRmw (r p : Id) (op : RmwOp) (v : Id) (acc : Access)
@@ -310,6 +325,20 @@ def phis (th : Thread) : List Phi → Res (List (Id × Value))
 
 end Thread
 
+/-- An access-chain index as a number. Negative signed indices are out of any bound. -/
+def Scalar.asIndex : Scalar → Res Nat
+  | .u32 v => .ok v.toNat
+  | .u64 v => .ok v.toNat
+  | .poison => .ub .taintedPoison
+  | _ => .ub .illTyped
+
+/-- Byte offset an access chain reaches from `off`. -/
+def Thread.chain (th : Thread) : List PtrIndex → Nat → Res Nat
+  | [], off => .ok off
+  | x :: xs, off => do
+    let i ← (← th.getS x.idx).asIndex
+    if x.bound.all (i < ·) then th.chain xs (off + x.stride * i) else .ub .outOfBoundsAccess
+
 /-- An access performed by an instruction, before thread and position are attached. -/
 abbrev Proto := EventKind × Access
 
@@ -361,6 +390,21 @@ def execInstr (mode : MemMode) (rv : BitVec 64) (th : Thread) (mem : Mem) :
     let p ← (← th.getS base).asPtr
     let i ← (← th.getS index).asU32
     .ok (th.def_ r (.scalar (.ptr { p with offset := p.offset + p.ty.bytes * i.toNat })), mem, none)
+  | .ptrChain r base offset indices => do
+    let p ← (← th.getS base).asPtr
+    let off ← th.chain indices (p.offset + offset)
+    .ok (th.def_ r (.scalar (.ptr { p with offset := off })), mem, none)
+  | .arrayLength r p offset stride => do
+    let p ← (← th.getS p).asPtr
+    let b ← Res.ofOption .outOfBoundsAccess (mem.find? (Mem.isAt p))
+    let n := (b.cells.length * b.ty.bytes - (p.offset + offset)) / stride
+    .ok (th.def_ r (.scalar (.u32 (BitVec.ofNat 32 n))), mem, none)
+  | .bitFieldInsert r base ins offset count => do
+    let v ← evalBitFieldInsert (← th.getS base) (← th.getS ins) (← th.getS offset) (← th.getS count)
+    .ok (th.def_ r (.scalar v), mem, none)
+  | .bitFieldExtract r signed base offset count => do
+    let v ← evalBitFieldExtract signed (← th.getS base) (← th.getS offset) (← th.getS count)
+    .ok (th.def_ r (.scalar v), mem, none)
   | .load r p acc => do
     let p ← (← th.getS p).asPtr
     let v ← loadCell mode rv th mem p

@@ -30,6 +30,7 @@ inductive GroupInstr where
   | ballot
   | ballotBitCount (g : GroupOp)
   | ballotFindLSB
+  | ballotFindMSB
   | broadcastFirst
   | shuffle
   | shuffleXor
@@ -214,6 +215,11 @@ def groupEval {n : Nat} (op : GroupInstr) (active : Fin n → Bool) (args : Fin 
     match (← ballotLanes ws n).head? with
     | some k => .ok (.scalar (.u32 (BitVec.ofNat 32 k)))
     -- "If none of the considered bits is set to 1, the resulting value is undefined."
+    | none => .ok (.scalar .poison)
+  | .ballotFindMSB => do
+    let .comp ws ← arg0 args i | .ub .illTyped
+    match (← ballotLanes ws n).getLast? with
+    | some k => .ok (.scalar (.u32 (BitVec.ofNat 32 k)))
     | none => .ok (.scalar .poison)
   | .broadcastFirst => match ls.head? with
     | some j => arg0 args j
