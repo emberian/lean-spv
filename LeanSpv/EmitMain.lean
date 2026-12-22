@@ -2,6 +2,7 @@ import LeanSpv.Emit.Suite
 import LeanSpv.Sbpf.Emit
 import LeanSpv.Sbpf.Structured
 import LeanSpv.Sbpf.Witness
+import LeanSpv.Sbpf.FlatBinary
 
 /-!
 # `leanspv-emit`
@@ -9,13 +10,16 @@ import LeanSpv.Sbpf.Witness
     leanspv-emit --sbpf-demo <out.spv>
     leanspv-emit --suite <dir>
     leanspv-emit --diff <seed> <count> [<dir>]
+    leanspv-emit --flat <seed> <count> [<dir>]
 
 `--sbpf-demo` writes the divergent program of `LeanSpv.Sbpf.Witness`. `--suite` writes the sample
 kernels and some sBPF programs, for SPIR-V 1.5 and 1.6. `--diff` makes random structured sBPF programs
 and inputs, runs the compiled program under two schedulers of the SIMT-Step semantics (random
 interleaving under `SSO`, collective steps under `CM`), and compares every record with `eval`. With a
 directory it also writes, for each program, the module and the buffer before and after, for three
-workgroups; `tests/vulkan_run.py` runs those on a driver.
+workgroups; `tests/vulkan_run.py` runs those on a driver. `--flat` does the same for flat programs, whose random
+jumps make loops with several entries and code that is never reached, and also compares the structured program with
+the flat one; seed 0 runs the named samples.
 -/
 
 open LeanSpv LeanSpv.Core LeanSpv.Simt LeanSpv.Sbpf LeanSpv.Emit LeanSpv.Binary
@@ -85,14 +89,27 @@ def insn (w : Nat) : Gen SbpfInsn := do
 
 def code (w : Nat) : Gen SbpfStmt := return .code (← (List.range (← below 6)).mapM fun _ => insn w)
 
+def guard : Gen SbpfGuard := do
+  return { cond := (← pick conds), dst := (← reg), src := (← src), taken := (← below 2) = 0 }
+
 def stmt (w : Nat) : Nat → Gen SbpfStmt
   | 0 => code w
   | n + 1 => do
     match ← below 5 with
     | 0 => code w
     | 1 | 2 => return .seq (← stmt w n) (← stmt w n)
-    | 3 => return .ite (← pick conds) (← reg) (← src) (← stmt w n) (← stmt w n)
-    | _ => return .loop (← pick conds) (← reg) (← src) (← stmt w n)
+    | 3 => return .ite (← guard) (← stmt w n) (← stmt w n)
+    | _ => if (← below 2) = 0 then return .loop (← guard) (← stmt w n) else return .doWhile (← stmt w n) (← guard)
+
+/-- A flat program of `n + 1` instructions whose jumps go anywhere. -/
+def flat (w n : Nat) : Gen FlatSbpfProg := do
+  let code ← (Array.range n).mapM fun _ => do
+    match ← below 12 with
+    | 0 => return FlatInsn.ja (← below (n + 1))
+    | 1 | 2 | 3 | 5 | 6 => return .jcc (← pick conds) (← reg) (← src) (← below (n + 1))
+    | 4 => if (← below 8) = 0 then return .exit else return .insn (← insn w)
+    | _ => return .insn (← insn w)
+  return { code := code.push .exit, memWords := w }
 
 def input (w : Nat) (p : SbpfCfgProg) : Gen SbpfInit := do
   let regs ← (Array.range 10).mapM fun _ => number
@@ -110,6 +127,15 @@ def tabulate (s : State 32) : State 32 :=
   let v := Vector.ofFn s.core.threads
   { s with core := { s.core with threads := fun i => v[i] } }
 
+/-- Drop bindings that later ones hide, which no lookup sees. Loops would otherwise make the lists long. -/
+def compact (s : State 32) : State 32 :=
+  let v := Vector.ofFn fun i =>
+    let th := s.core.threads i
+    let (kept, _) := th.regs.foldl (init := (#[], ({} : Std.HashSet Id))) fun (kept, seen) x =>
+      if seen.contains x.1 then (kept, seen) else (kept.push x, seen.insert x.1)
+    { th with regs := kept.toList }
+  { s with core := { s.core with threads := fun i => v[i] } }
+
 def runSso (prog : Prog) : Nat → State 32 → Gen (Except String (State 32))
   | 0, _ => return .error "did not finish"
   | fuel + 1, s => do
@@ -118,7 +144,7 @@ def runSso (prog : Prog) : Nat → State 32 → Gen (Except String (State 32))
     if live.isEmpty then return .ok s
     let t := live[(← below live.length)]?.getD 0
     -- a burst of steps of one lane
-    let mut s := s
+    let mut s := if fuel % 64 = 0 then compact s else s
     for _ in [0:1 + (← below 40)] do
       if (s.core.threads t).running then
         match Simt.step SSO {} prog s (.lane t 0) with
@@ -136,7 +162,7 @@ def runCm (prog : Prog) : Nat → State 32 → Except String (State 32)
       (.collective t ((lanes (s.core.atSite (s.core.threads t).dyn (s.core.threads t).pc)).map (·, 0)))
     -- local instructions are not synchronized
     match live.findSome? try_ <|> live.findSome? (fun t => Simt.step CM {} prog s (.lane t 0)) with
-    | some (s', _) => runCm prog fuel (tabulate s')
+    | some (s', _) => runCm prog fuel (if fuel % 128 = 0 then compact s' else tabulate s')
     | none => .error "no group can step"
 
 def cellsOf (s : State 32) : Cells := match s.core.mem with
@@ -164,17 +190,53 @@ def sbpfSamples : List (String × SbpfCfgProg) :=
   let r (n : SbpfReg) : SbpfSrc := .reg n
   [("sbpf_divergent", divergent),
    ("sbpf_exit", { blocks := [{ label := 1, term := .exit }], memWords := 0 }),
-   ("sbpf_loop", (SbpfStmt.loop .jne 1 (.imm 0) (.code [.alu .w64 .add 0 (r 1), .alu .w64 .sub 1 (.imm 1)])).toProg 0),
+   ("sbpf_loop", (SbpfStmt.loop { cond := .jne, dst := 1, src := .imm 0 } (.code [.alu .w64 .add 0 (r 1), .alu .w64 .sub 1 (.imm 1)])).toProg 0),
    ("sbpf_window", (SbpfStmt.code [.load64 0 10 0, .alu .w32 .mul 0 (.imm 7), .store64 10 8 (r 0), .be .be64 0,
      .store64 10 (-8) (r 0)]).toProg 4),
    ("sbpf_all_alu", (SbpfStmt.code (aluOps.toList.flatMap fun op =>
      [.alu .w64 op 0 (r 1), .alu .w32 op 2 (r 1), .alu .w64 op 3 (.imm 0xfffffff3)])).toProg 0),
    ("sbpf_all_cond", (conds.toList.foldr (fun c s =>
-     SbpfStmt.seq (.ite c 1 (r 2) (.code [.alu .w64 .add 0 (.imm 1)]) (.code [.alu .w64 .lsh 0 (.imm 1)])) s)
+     SbpfStmt.seq (.ite { cond := c, dst := 1, src := r 2 } (.code [.alu .w64 .add 0 (.imm 1)]) (.code [.alu .w64 .lsh 0 (.imm 1)])) s)
      (SbpfStmt.code [])).toProg 0),
-   ("sbpf_nested", (SbpfStmt.loop .jlt 0 (r 1) (.ite .jset 0 (.imm 1)
-     (.loop .jslt 2 (r 3) (.code [.alu .w64 .add 2 (.imm 1)]))
-     (.seq (.ite .jgt 3 (.imm 5) (.code [.alu .w64 .div 4 (r 5)]) (.code [])) (.code [.alu .w64 .add 0 (.imm 1)])))).toProg 1)]
+   ("sbpf_nested", (SbpfStmt.loop { cond := .jlt, dst := 0, src := r 1 } (.ite { cond := .jset, dst := 0, src := .imm 1 }
+     (.loop { cond := .jslt, dst := 2, src := r 3 } (.code [.alu .w64 .add 2 (.imm 1)]))
+     (.seq (.ite { cond := .jgt, dst := 3, src := .imm 5 } (.code [.alu .w64 .div 4 (r 5)]) (.code [])) (.code [.alu .w64 .add 0 (.imm 1)])))).toProg 1)]
+
+/-- Flat programs, and whether they need a dispatch loop. -/
+def flatSamples : List (String × FlatSbpfProg × Bool) :=
+  let r (n : SbpfReg) : SbpfSrc := .reg n
+  let add (d : SbpfReg) (v : BitVec 32) : FlatInsn := .insn (.alu .w64 .add d (.imm v))
+  let prog (code : List FlatInsn) : FlatSbpfProg := { code := code.toArray, memWords := 4 }
+  [("flat_straight", prog [add 0 1, .ja 3, add 0 100, .insn (.store64 10 8 (r 0)), .exit], false),
+   -- if r1 > 11 { r0 += 1 } else { r0 += 2 }; r0 *= 3
+   ("flat_if_else", prog [.jcc .jgt 1 (.imm 11) 3, add 0 2, .ja 4, add 0 1, .insn (.alu .w64 .mul 0 (.imm 3)), .exit], false),
+   -- while r1 != 0 { r0 += r1; r1 -= 1 }
+   ("flat_while", prog [.insn (.alu .w64 .and 1 (.imm 7)), .jcc .jeq 1 (.imm 0) 5, .insn (.alu .w64 .add 0 (r 1)),
+     .insn (.alu .w64 .sub 1 (.imm 1)), .ja 1, .exit], false),
+   -- do { r0 += r1; r1 -= 1 } while r1 > 3, as compilers emit it
+   ("flat_do_while", prog [.insn (.alu .w64 .and 1 (.imm 7)), .insn (.alu .w64 .add 0 (r 1)), .insn (.alu .w64 .sub 1 (.imm 1)),
+     .jcc .jsgt 1 (.imm 3) 1, .exit], false),
+   -- an error path that leaves early
+   ("flat_early_exit", prog [.jcc .jeq 1 (.imm 5) 5, .insn (.load64 0 10 0), .insn (.alu .w64 .div 0 (r 2)),
+     .insn (.store64 10 8 (r 0)), .exit, .insn (.alu .w64 .mov 0 (.imm 99)), .exit], false),
+   -- if (a && b) { … }, inside a loop
+   ("flat_nested", prog [.insn (.alu .w64 .and 1 (.imm 15)), .jcc .jeq 1 (.imm 0) 8, .jcc .jset 1 (.imm 1) 6, .jcc .jgt 1 (.imm 9) 6,
+     add 0 5, add 2 1, .insn (.alu .w64 .sub 1 (.imm 1)), .ja 1, .exit], false),
+   -- a loop between 2 and 4 that is entered at both
+   ("flat_two_entries", prog [.insn (.alu .w64 .and 1 (.imm 15)), .jcc .jgt 2 (.imm 7) 4, add 0 1, .insn (.alu .w64 .xor 3 (r 0)),
+     add 0 3, .insn (.alu .w64 .sub 1 (.imm 1)), .jcc .jsgt 1 (.imm 0) 2, .exit], true),
+   -- jumps across each other
+   ("flat_cross", prog [.jcc .jgt 1 (.imm 3) 4, add 0 1, .jcc .jgt 2 (.imm 3) 5, .ja 7, add 0 2, add 0 4, .jcc .jgt 0 (.imm 90) 1,
+     add 0 8, .exit], true),
+   -- never ends but by running out of units
+   ("flat_spin", prog [add 0 1, .ja 0], true),
+   -- a loop that is left in two ways
+   ("flat_break", prog [.insn (.alu .w64 .and 1 (.imm 15)), .jcc .jeq 1 (.imm 0) 6, .insn (.alu .w64 .sub 1 (.imm 1)),
+     .jcc .jeq 1 (r 2) 6, add 0 1, .ja 1, .exit], true)]
+
+def dispatches (p : FlatSbpfProg) : Bool := match structurize p with
+  | .seq (.code [.lddw 11 _] 0) _ => true
+  | _ => false
 
 def suite (dir : System.FilePath) : IO Unit := do
   IO.FS.createDirAll dir
@@ -191,29 +253,44 @@ def suite (dir : System.FilePath) : IO Unit := do
       let path := dir / s!"{name}.{suffix}.spv"
       writeModule path (compileSbpfToSpv p { version })
       IO.println path
+  for (name, p, _) in flatSamples do
+    for (suffix, version) in [("v15", Version.v1_5), ("v16", .v1_6)] do
+      let path := dir / s!"{name}.{suffix}.spv"
+      writeModule path (compileSbpfToSpv (structurizeSbpf p) { version })
+      IO.println path
 
 structure Tally where
   programs : Nat := 0
   blocks   : Nat := 0
   /-- Final status of each lane, by code. -/
   status   : Array Nat := .replicate 8 0
+  /-- Flat programs that need a dispatch loop. -/
+  dispatched : Nat := 0
   failures : Nat := 0
 
-def diffOne (dir? : Option System.FilePath) (name : String) (p : SbpfCfgProg) (rng : Rng) (t : Tally) :
-    IO (Tally × Rng) := do
+/-- Do a flat run and a structured run agree, as `structurize_refines` says? -/
+def agrees (w : Nat) (a b : SbpfState) : Bool :=
+  a.status = b.status && (a.status = Status.outOfCu || (a.cu = b.cu && (List.finRange 11).all (fun r => a.regs r.castSucc = b.regs r.castSucc) &&
+    (List.range w).all fun i => a.mem i = b.mem i))
+
+def diffOne (dir? : Option System.FilePath) (name : String) (p : SbpfCfgProg) (rng : Rng) (t : Tally)
+    (spec : Option FlatSbpfProg := none) : IO (Tally × Rng) := do
   let (inputs, rng) := (((Array.range 96).mapM fun _ => input p.memWords p) : Gen _).run rng
   let inputs' (g u : Nat) := inputs[g * 32 + u]!
   let finals := inputs.map (eval p)
   let before := pack p 3 inputs'
   let after := pack p 3 fun g u => finals[g * 32 + u]!
-  -- what the lanes of workgroup 1 should leave behind
-  let after₁ := pack p 3 fun g u => if g = 1 then finals[g * 32 + u]! else inputs' g u
+  -- what the lanes of workgroup 1 should leave behind, in a buffer for two
+  let after₁ := pack p 2 fun g u => if g = 1 then finals[g * 32 + u]! else inputs' g u
   let prog := compileSbpfWave32 p
   let mut failures := 0
   let fail (what : String) : IO Unit := IO.eprintln s!"{name}: {what}\n{repr p}"
+  if let some q := spec then
+    for i in inputs, f in finals do
+      unless agrees q.memWords (q.eval i) f do fail "the structured program does something else"; failures := failures + 1
   unless p.WellFormed do fail "not well formed"; failures := failures + 1
   unless Cfg.checkStructuredCfg prog do fail "compiled program is not structured"; failures := failures + 1
-  let start := tabulate (initState p 1 before)
+  let start := tabulate (initState p 1 (pack p 2 inputs'))
   let (sso, rng) := (runSso prog 100000 start).run rng
   for (what, r) in [("SSO", sso), ("CM", runCm prog 100000 start)] do
     match r with
@@ -223,8 +300,8 @@ def diffOne (dir? : Option System.FilePath) (name : String) (p : SbpfCfgProg) (r
     writeModule (dir / s!"{name}.spv") (compileSbpfToSpv p)
     IO.FS.writeBinFile (dir / s!"{name}.in") (cellBytes before)
     IO.FS.writeBinFile (dir / s!"{name}.out") (cellBytes after)
-  return ({ programs := t.programs + 1, blocks := t.blocks + p.blocks.length, failures := t.failures + failures,
-            status := finals.foldl (fun a s => a.modify (min 7 s.status.toNat) (· + 1)) t.status }, rng)
+  let status := finals.foldl (fun a s => a.modify (min 7 s.status.toNat) (· + 1)) t.status
+  return ({ t with programs := t.programs + 1, blocks := t.blocks + p.blocks.length, failures := t.failures + failures, status }, rng)
 
 def diff (seed count : Nat) (dir? : Option System.FilePath) : IO UInt32 := do
   if let some dir := dir? then IO.FS.createDirAll dir
@@ -238,17 +315,35 @@ def diff (seed count : Nat) (dir? : Option System.FilePath) : IO UInt32 := do
   IO.println s!"{t.programs} programs, {t.blocks} blocks, {t.programs * 96} lanes: {t.status[0]!} exited, {t.status[1]!} out of units, {t.status[2]!} divided by zero, {t.status[3]!} left the window, {t.status[7]!} started stopped; {t.failures} failures"
   return if t.failures = 0 then 0 else 1
 
+def flatDiff (seed count : Nat) (dir? : Option System.FilePath) : IO UInt32 := do
+  if let some dir := dir? then IO.FS.createDirAll dir
+  let mut rng : Rng := ⟨.ofNat (seed + 1000)⟩
+  let mut t : Tally := {}
+  for (name, p, d) in if seed = 0 then flatSamples else [] do
+    (t, rng) ← diffOne dir? name (structurizeSbpf p) rng t p
+    unless dispatches p = d do
+      IO.eprintln s!"{name}: dispatched is {dispatches p}, not {d}"
+      t := { t with failures := t.failures + 1 }
+  for i in [0:count] do
+    let (p, rng') := (do flat (1 + (← below 4)) (6 + (← below 20)) : Gen _).run rng
+    if dispatches p then t := { t with dispatched := t.dispatched + 1 }
+    (t, rng) ← diffOne dir? s!"flat_{seed}_{i}" (structurizeSbpf p) rng' t p
+  IO.println s!"{t.programs} flat programs, {t.dispatched} of {count} random ones dispatched, {t.blocks} blocks, {t.programs * 96} lanes: {t.status[0]!} exited, {t.status[1]!} out of units, {t.status[2]!} divided by zero, {t.status[3]!} left the window; {t.failures} failures"
+  return if t.failures = 0 then 0 else 1
+
 def usage : String :=
-  "usage: leanspv-emit --sbpf-demo <out.spv>\n       leanspv-emit --suite <dir>\n       leanspv-emit --diff <seed> <count> [<dir>]"
+  "usage: leanspv-emit --sbpf-demo <out.spv>\n       leanspv-emit --suite <dir>\n       leanspv-emit --diff <seed> <count> [<dir>]\n       leanspv-emit --flat <seed> <count> [<dir>]"
 
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["--sbpf-demo", out] => writeModule out (compileSbpfToSpv divergent); return 0
   | ["--suite", dir] => suite dir; return 0
-  | "--diff" :: seed :: count :: rest =>
+  | mode :: seed :: count :: rest =>
+    let run := if mode = "--flat" then flatDiff else diff
+    if mode != "--flat" && mode != "--diff" then IO.eprintln usage; return 2
     match seed.toNat?, count.toNat?, rest with
-    | some s, some c, [] => diff s c none
-    | some s, some c, [dir] => diff s c (some dir)
+    | some s, some c, [] => run s c none
+    | some s, some c, [dir] => run s c (some dir)
     | _, _, _ => IO.eprintln usage; return 2
   | _ => IO.eprintln usage; return 2
 

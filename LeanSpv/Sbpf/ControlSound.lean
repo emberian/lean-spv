@@ -73,6 +73,23 @@ theorem charge_sound (hc : Consts x) (hf : Fresh x n) (h : Base x g u s σ) {c :
     simp only [h1, decide_true, decide_false, Bool.and_true, Bool.and_false, Bool.not_true, Bool.not_false,
       Bool.false_eq_true, ite_true, ite_false, (by decide : ¬ Status.outOfCu = 0)]
 
+theorem pay_sound (hc : Consts x) (hf : Fresh x n) (h : Base x g u s σ) {b : SbpfBlock} (hb : b.cost < 2 ^ 64)
+    (hm : b.costConst ∈ x.pool) :
+    wp q (payCode x n b) (Rel x g u (n + stride) (tid n 4) (charge b.cost s)) σ := by
+  unfold payCode
+  split
+  · rename_i h0
+    have hs : statusField < 14 := by decide
+    have e : charge b.cost s = s := by
+      obtain ⟨_, _, _, _⟩ := s
+      simp [charge, h0]
+    simp only [freeCode, wp, run1, h.var _ hs, varPtr, h.vals _ hs, field_statusField, Option.some.injEq, exists_eq_left',
+      LC.getS_bind, ite_true, h.const _ hc.c0, old_ne hf (k_lt hf hc.c0) (by decide : 1 < 64), ite_false, ev_eq, e]
+    refine Rel.mk' hf ((h.bind hf (by decide) _).bind hf (by decide) _) ?_ (.inr ⟨4, by decide, rfl⟩)
+    simp only [LC.getS_bind, ite_true]
+    rfl
+  · exact charge_sound hc hf h hb hm
+
 /-- The branch condition: the comparison in a running lane, the way out in a stopped one. -/
 theorem br_sound (hc : Consts x) (hf : Fresh x n) {live : Id} (h : Rel x g u n live s σ) {c : SbpfCond}
     {d : SbpfReg} {src : SbpfSrc} {t f : Id} (hm : ∀ c ∈ src.consts, c ∈ x.pool) :

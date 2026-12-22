@@ -1,0 +1,75 @@
+import LeanSpv.Sbpf.StructurizeSound
+import LeanSpv.Sbpf.BinarySound
+
+/-!
+# From flat sBPF to the bytes of a Vulkan shader (`LeanSpv.Sbpf.FlatBinary`)
+
+`compileFlatSbpfBytes` compiles any flat program. `compileFlatSbpfBytes_vulkan_refines_flat` is
+`compileSbpfBytes_vulkan_refines_sbpf` with the flat machine as its specification.
+-/
+
+namespace LeanSpv.Sbpf
+
+open LeanSpv.Core LeanSpv.Emit LeanSpv.Binary LeanSpv.Simt LeanSpv.Vulkan LeanSpv.Verify
+
+/-- The program compiles within the limits of SPIR-V: ids and the indices of a workgroup's records fit into 32 bits. -/
+structure FlatSbpfProg.Fits (p : FlatSbpfProg) : Prop where
+  ids    : idBound (structurizeSbpf p) ≤ 2 ^ 32
+  window : (structurizeSbpf p).fields * 32 < 2 ^ 32
+
+instance (p : FlatSbpfProg) : Decidable p.Fits :=
+  decidable_of_iff (idBound (structurizeSbpf p) ≤ 2 ^ 32 ∧ (structurizeSbpf p).fields * 32 < 2 ^ 32)
+    ⟨fun h => ⟨h.1, h.2⟩, fun h => ⟨h.1, h.2⟩⟩
+
+/-- The compute shader of a flat program. -/
+def compileFlatSbpfBytes (p : FlatSbpfProg) (opts : Options := {}) : Except EmitError ByteArray :=
+  compileSbpfBytes (structurizeSbpf p) opts
+
+/-- What the host finds in the record of a lane whose flat run ends in `s`: the status, and unless the lane ran out of
+units, `r0` to `r10`, the units left and the memory window. -/
+structure FinalRecord (out : Nat → BitVec 64) (memWords : Nat) (s : SbpfState) : Prop where
+  status : out statusField = s.status
+  regs   : s.status ≠ Status.outOfCu → ∀ r : Fin 11, out r = s.regs r.castSucc
+  cu     : s.status ≠ Status.outOfCu → out cuField = s.cu
+  mem    : s.status ≠ Status.outOfCu → ∀ i, i < memWords → out (memField + i) = s.mem i
+
+/-- **The bytes of a compiled flat sBPF program compute what the sBPF machine computes, on Vulkan**, for every verified
+program: jumps may be forward, backward, across, or into the middle of a loop.
+
+The bytes decode to a valid Vulkan module with structured control flow. In every dispatch, for any number of workgroups,
+any subgroup size, any SIMT-Step policy and any consistent execution, there is no undefined behaviour and no data race,
+and the record of each lane describes the final state of the flat run. -/
+theorem compileFlatSbpfBytes_vulkan_refines_flat {p : FlatSbpfProg} (hv : p.Verified) (hf : p.Fits) {opts : Options}
+    {bs : ByteArray} (h : compileFlatSbpfBytes p opts = .ok bs) :
+    ∃ m v k, decodeBytes bs = .ok (.little, m) ∧ validateVulkan m = .ok v ∧ ValidVulkanView m v ∧
+      (∀ f ∈ v.functions, f.blocks ≠ [] → Cfg.StructurallyValid (Cfg.ofFunction f) ∧ Lift.SsaValid v f) ∧ Lift.lift v = .ok k ∧
+      ∀ (numWg n : Nat) (inputs : Nat → Nat → SbpfInit) (c : Cells), 0 < n → Loads (structurizeSbpf p) numWg inputs c →
+        let D := rowDispatch k numWg n c
+        (∀ pol (w : Fin D.numWg) (g : Fin D.sgPerWg), Safe pol (D.env w g) D.prog (D.start w g)) ∧
+        ∀ {pol : SimtStepPolicy} {R : D.Runs} {ex : Memory.Exec}, VulkanDispatchExec pol D R ex →
+          Memory.VulkanRaceFree ex ∧ ¬ Memory.HasDataRace ex ∧
+          ∀ w, w < numWg → ∀ u, u < 32 →
+            FinalRecord (fun j => (R.out (wordLoc (slot (structurizeSbpf p) w u j))).toBitVec) p.memWords (p.eval (inputs w u)) := by
+  have hrun := structurizeSbpf_runnable hv.user hv.short hf.ids hf.window
+  obtain ⟨m, v, k, h1, h2, h3, h4, h5, -, h6⟩ := compileSbpfBytes_vulkan_refines_sbpf hrun h
+  refine ⟨m, v, k, h1, h2, h3, h4, h5, fun numWg n inputs c hn hi => ⟨(h6 numWg n inputs c hn hi).1, fun hex => ?_⟩⟩
+  obtain ⟨r1, r2, r3, -⟩ := (h6 numWg n inputs c hn hi).2 hex
+  refine ⟨r1, r2, fun w hw u hu => ?_⟩
+  have ha := structurize_refines hv.user hv.short hf.ids hf.window (inputs w u)
+  have hfields : (structurizeSbpf p).fields = memField + p.memWords := rfl
+  have get := fun j hj => r3 w hw u hu j hj
+  refine ⟨?_, fun hs r => ?_, fun hs => ?_, fun hs i hi => ?_⟩
+  · rw [get _ (by rw [hfields]; exact Nat.lt_of_lt_of_le (by decide) (Nat.le_add_right _ _)), field_statusField, ha.status]
+  · have hr : r.val < 12 := by omega
+    have := field_reg (eval (structurizeSbpf p) (inputs w u)) r.castSucc
+    rw [get _ (by rw [hfields]; exact Nat.lt_of_lt_of_le (show r.val < 14 by omega) (Nat.le_add_right _ _))]
+    refine this.trans ((ha.rest hs).regs _ ?_).symm
+    intro e
+    have := congrArg Fin.val e
+    simp [scratch] at this; omega
+  · rw [get _ (by rw [hfields]; exact Nat.lt_of_lt_of_le (by decide) (Nat.le_add_right _ _)), field_cuField, (ha.rest hs).cu]
+  · rw [get _ (by rw [hfields]; omega), field_mem, (ha.rest hs).mem]
+
+#leanspv_verify_axioms compileFlatSbpfBytes_vulkan_refines_flat
+
+end LeanSpv.Sbpf

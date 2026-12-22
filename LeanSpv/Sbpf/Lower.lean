@@ -311,6 +311,13 @@ def chargeCode (x : Ctx) (n : Nat) (cost : Scalar) : List Instr :=
     .select (tid n 9) (tid n 8) (x.k (.u64 Status.outOfCu)) (tid n 1),
     .store (vid statusField) (tid n 9) {}]
 
+/-- A free block only has to know whether the lane still runs. -/
+def freeCode (x : Ctx) (n : Nat) : List Instr :=
+  [.load (tid n 1) (vid statusField) {}, .bin (tid n 4) .iEqual (tid n 1) (x.k (.u64 0#64))]
+
+def payCode (x : Ctx) (n : Nat) (b : SbpfBlock) : List Instr :=
+  if b.cost = 0 then freeCode x n else chargeCode x n b.costConst
+
 /-- Copy field `k` from the record into its variable. -/
 def copyIn (x : Ctx) (n k : Nat) : List Instr :=
   [.bin (tid n (3 * k)) .iAdd idBase (x.k (fieldConst k)),
@@ -366,7 +373,7 @@ def SbpfBlock.idCount (b : SbpfBlock) : Nat := stride * (b.body.length + 3)
 
 /-- The block's code from the charge on. The body starts at `n + 2 * stride`. -/
 def mainCode (x : Ctx) (n : Nat) (b : SbpfBlock) : List Instr :=
-  chargeCode x (n + stride) b.costConst ++ bodyCode x (n + 2 * stride) (tid (n + stride) 4) b.body ++
+  payCode x (n + stride) b ++ bodyCode x (n + 2 * stride) (tid (n + stride) 4) b.body ++
     termCode x (n + stride * (b.body.length + 2))
       (liveAtEnd (n + 2 * stride) (tid (n + stride) 4) b.body) b.term
 

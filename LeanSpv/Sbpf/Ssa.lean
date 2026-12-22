@@ -126,6 +126,14 @@ theorem body_within (x : Ctx) : ∀ (is : List SbpfInsn) (n : Nat) (live : Id),
 theorem charge_results (x : Ctx) (n : Nat) (c : Scalar) :
     results (chargeCode x n c) = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map (tid n) := rfl
 
+def paySlots (b : SbpfBlock) : List Nat := if b.cost = 0 then [1, 4] else [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+
+theorem pay_results (x : Ctx) (n : Nat) (b : SbpfBlock) : results (payCode x n b) = (paySlots b).map (tid n) := by
+  unfold payCode paySlots; split <;> rfl
+
+theorem paySlots_ok (b : SbpfBlock) : (paySlots b).Nodup ∧ ∀ j ∈ paySlots b, j < 64 := by
+  unfold paySlots; split <;> decide +kernel
+
 def condSlots : SbpfCond → List Nat
   | .jset => [7, 8]
   | _ => [8]
@@ -158,8 +166,7 @@ theorem main_within (x : Ctx) (n : Nat) (b : SbpfBlock) (h : n + b.idCount ≤ 2
     Within (n + 64) (n + b.idCount) (results (mainCode x n b)) := by
   simp only [SbpfBlock.idCount, stride] at h ⊢
   rw [mainCode, List.append_assoc, results_append, results_append]
-  have h1 := within_group (n := n + 64) (by omega) (charge_results x (n + 64) b.costConst) (by decide +kernel)
-    (by decide +kernel)
+  have h1 := within_group (n := n + 64) (by omega) (pay_results x (n + 64) b) (paySlots_ok b).1 (paySlots_ok b).2
   have h2 := body_within x b.body (n + 2 * 64) (tid (n + 64) 4) (by omega)
   have h3 := within_group (n := n + 64 * (b.body.length + 2)) (by omega)
     (term_results x (n + 64 * (b.body.length + 2)) (liveAtEnd (n + 2 * 64) (tid (n + 64) 4) b.body) b.term)

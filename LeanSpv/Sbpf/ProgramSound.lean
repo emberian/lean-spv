@@ -133,7 +133,7 @@ theorem main_sound (hw : p.Runnable) (hu : u < 32) (hg : (g + 1) * p.fields * 32
   have hf1 : Fresh (ctx p) (n + stride) := ⟨by omega, by simp only [stride]; omega⟩
   have hcost : b.cost < 2 ^ 64 := hw.costs b hb
   rw [mainCode, List.append_assoc, wp_append]
-  refine wp_mono (fun σ₁ r1 => ?_) (charge_sound (q := owns p g u) hc hf1 h (c := b.cost) hcost
+  refine wp_mono (fun σ₁ r1 => ?_) (pay_sound (q := owns p g u) hc hf1 h (b := b) hcost
     (hm _ (by simp [SbpfBlock.consts, SbpfBlock.costConst])))
   rw [wp_append]
   have r1' : Rel (ctx p) g u (n + 2 * stride) (tid (n + stride) 4) (charge b.cost s) σ₁ := by

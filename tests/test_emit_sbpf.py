@@ -7,6 +7,9 @@
   and `leanspv-inspect`, and no type is declared twice;
 * `leanspv-emit --diff`: random programs, compiled, run under the SIMT-Step semantics and compared with
   `Sbpf.eval`; their modules pass both validators too;
+* `leanspv-emit --flat`: flat programs with arbitrary jumps, among them loops with two entries, backward and crossing
+  jumps and code that is never reached. The structured program is compared with the flat machine, and then treated like
+  the programs above. Every module the compiler returns has been lifted again and compared with its program;
 * the same modules, run on a Vulkan driver, leave the buffer `Sbpf.eval` predicts;
 * damaged inputs to these checks are noticed.
 
@@ -28,7 +31,7 @@ def check(ok, what):
         failures.append(what)
 
 
-def run(*args, timeout=120):
+def run(*args, timeout=600):
     return subprocess.run([str(a) for a in args], capture_output=True, text=True, timeout=timeout)
 
 
@@ -64,6 +67,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seeds", type=int, default=6)
     ap.add_argument("--count", type=int, default=4)
+    ap.add_argument("--flat-count", type=int, default=6, help="random flat programs per seed")
     ap.add_argument("--spirv-val", default=shutil.which("spirv-val"))
     ap.add_argument("--device", action="append", help="run on this device (repeatable); default: the first usable")
     ap.add_argument("--require-all", action="store_true")
@@ -77,13 +81,24 @@ def main():
         p = run(BIN / "leanspv-emit", "--suite", tmp / "suite")
         check(p.returncode == 0, f"--suite: {p.stderr}")
         suite = sorted((tmp / "suite").glob("*.spv"))
-        check(len(suite) >= 41, f"only {len(suite)} modules in the suite")
+        check(len(suite) >= 61, f"only {len(suite)} modules in the suite")
         dirs = [tmp / f"seed{i}" for i in range(1, args.seeds + 1)]
         jobs = [pool.submit(run, BIN / "leanspv-emit", "--diff", i, args.count, d) for i, d in enumerate(dirs, 1)]
+        flat_dirs = [tmp / f"flat{i}" for i in range(args.seeds + 1)]
+        flat_jobs = [pool.submit(run, BIN / "leanspv-emit", "--flat", i, args.flat_count if i else 0, d)
+                     for i, d in enumerate(flat_dirs)]
         for i, j in enumerate(jobs, 1):
             r = j.result()
             check(r.returncode == 0, f"--diff {i}: {r.stderr[:1500]}")
             print(f"seed {i}: {r.stdout.strip()}")
+        dispatched = 0
+        for i, j in enumerate(flat_jobs):
+            r = j.result()
+            check(r.returncode == 0, f"--flat {i}: {r.stderr[:1500]}")
+            print(f"flat {i}: {r.stdout.strip()}")
+            dispatched += int(r.stdout.split(" flat programs, ")[1].split()[0]) if r.returncode == 0 else 0
+        check(dispatched > 0, "no random flat program needed a dispatch loop")
+        dirs += flat_dirs
         files = [demo, *suite, *(f for d in dirs for f in sorted(d.glob("*.spv")))]
         validate(files, args.spirv_val, pool)
 

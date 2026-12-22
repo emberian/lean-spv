@@ -110,7 +110,10 @@ theorem src_loads (n : Nat) (src : SbpfSrc) : LoadsVars (srcCode n src) := by ca
 
 theorem stopIf_loads (x : Ctx) (n : Nat) (live bad : Id) (c : BitVec 64) : LoadsVars (stopIf x n live bad c) := by loads_vars
 
-theorem charge_loads (x : Ctx) (n : Nat) (c : Scalar) : LoadsVars (chargeCode x n c) := by loads_vars
+theorem pay_loads (x : Ctx) (n : Nat) (b : SbpfBlock) : LoadsVars (payCode x n b) := by
+  unfold payCode; split
+  · simp only [freeCode]; loads_vars
+  · loads_vars
 
 theorem plain_loads (x : Ctx) (n : Nat) (live : Id) {i : SbpfInsn} (h1 : ∀ d b o, i ≠ .load64 d b o) (h2 : ∀ b o v, i ≠ .store64 b o v) :
     LoadsVars (insnCode x n live i) := by
@@ -265,8 +268,8 @@ theorem main_free (hw : p.Runnable) (hu : u < 32) (hg : (g + 1) * p.fields * 32 
   simp only [SbpfBlock.idCount, stride] at h2 ⊢
   have hf1 : Fresh (ctx p) (n + stride) := ⟨by omega, by simp only [stride]; omega⟩
   rw [mainCode, List.append_assoc, wpF_append]
-  refine wpF_mono (fun σ₁ r1 => ?_) (wpF_of_wp h.vars (local_of hf1 (charge_results _ _ _) (by decide) (charge_loads _ _ _))
-    (charge_sound (q := owns p g u) hc hf1 h (c := b.cost) (hw.costs b hb) (hm _ (by simp [SbpfBlock.consts, SbpfBlock.costConst]))))
+  refine wpF_mono (fun σ₁ r1 => ?_) (wpF_of_wp h.vars (local_of hf1 (pay_results _ _ _) (paySlots_ok b).2 (pay_loads _ _ _))
+    (pay_sound (q := owns p g u) hc hf1 h (b := b) (hw.costs b hb) (hm _ (by simp [SbpfBlock.consts, SbpfBlock.costConst]))))
   rw [wpF_append]
   have r1' : Rel (ctx p) g u (n + 2 * stride) (tid (n + stride) 4) (charge b.cost s) σ₁ := by
     have : n + stride + stride = n + 2 * stride := by omega
