@@ -218,6 +218,10 @@ inductive EventKind where
   | rmw   (loc : MemLoc) (byteWidth : Nat) (readVal writtenVal : UInt64)
   | memoryBarrier
   | controlBarrier (dynamicInstance : Nat) (execScope : Scope)
+  /-- `AVDEVICE` in `spirv.als`: device-domain availability operation issued outside any shader. -/
+  | deviceAvail
+  /-- `VISDEVICE` in `spirv.als`: device-domain visibility operation issued outside any shader. -/
+  | deviceVis
   deriving DecidableEq, Repr, Inhabited
 
 /-- One dynamic execution event in a Vulkan/SPIR-V candidate execution graph (`E` in `spirv.als`). -/
