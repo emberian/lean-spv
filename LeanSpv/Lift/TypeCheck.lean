@@ -58,6 +58,8 @@ def typeRule (t : ModuleTable) (env : TypeEnv) (ret : Ty) (i : Inst) : Option St
   let atomic (p : Id) (xs : List Id) := (known p (fun
     | .ptr _ q => test (q = res && q.isInt && !q.isVec) s!"atomic access to {q} giving {res}"
     | p => some s!"atomic access through {p}")).or (constants xs)
+  let noType := i.resultType?.any fun x => (t.types[x]?).isNone
+  if noType then some "the result type is not a type" else
   match i.op, ws with
   | .OpIAdd, [_, _, a, b] | .OpISub, [_, _, a, b] | .OpIMul, [_, _, a, b] | .OpUDiv, [_, _, a, b]
   | .OpUMod, [_, _, a, b] | .OpSDiv, [_, _, a, b] | .OpSRem, [_, _, a, b] | .OpSMod, [_, _, a, b]
@@ -134,6 +136,11 @@ def typeRule (t : ModuleTable) (env : TypeEnv) (ret : Ty) (i : Inst) : Option St
   | .OpAtomicLoad, [_, _, p, s, m] | .OpAtomicIIncrement, [_, _, p, s, m]
   | .OpAtomicIDecrement, [_, _, p, s, m] => atomic p [s, m]
   | .OpControlBarrier, xs | .OpMemoryBarrier, xs => constants xs
+  -- the integer instructions of GLSL.std.450 work componentwise at one width
+  | .OpExtInst, _ :: _ :: set :: _ :: args =>
+    if res.isInt && t.extSets[set]? = some "GLSL.std.450" then
+      args.findSome? fun x => known x fun a => test (a.isInt && sameVec true a res) s!"operand of type {a} for {res}"
+    else none
   | _, _ => none
 where
   walk : Ty → List Id → Option Ty

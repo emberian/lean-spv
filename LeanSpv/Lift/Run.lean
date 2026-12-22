@@ -7,7 +7,8 @@ import LeanSpv.Simt.Hierarchy
 `Simt.step` keeps registers in a list and threads in a function, which is right for proofs and too slow
 for a compiled shader. The executor here keeps each lane's registers in a hash table and blocks in an
 array, and shows the semantics (`execInstr`, `execTerm`, `Thread.phis`, `groupEval`) only the registers
-an instruction names. `LeanSpv.Lift.RunSound` proves that what it computes is an `SSO` execution.
+an instruction names. `LeanSpv.Lift.RunSound` proves that a run of a workgroup that is one subgroup is an
+`SSO` execution, and with several subgroups that each one's run up to a workgroup barrier is.
 
 A workgroup runs one subgroup at a time until every subgroup has arrived at a workgroup barrier.
 -/
@@ -253,6 +254,14 @@ where
       return ((s', stop) :: ss', mem)
   fuelPerPhase : Nat := 1000000
 
+/-- The lanes of subgroup `sg` at the start, with `base` holding the constants. -/
+def LiftedKernel.startLanes (k : LiftedKernel) (sh : Shape) (base : Std.HashMap Id Value) (wg sg : Nat) :
+    Array FastLane :=
+  Array.ofFn fun t : Fin sh.sgSize =>
+    { running := k.active sh sg t, dyn := .entry k.prog.entry
+      regs := FastLane.define base (k.builtIns.map fun r =>
+        (r.reg, .scalar (.u32 (BitVec.ofNat 32 (k.builtIn sh wg sg t r.var r.comp))))) }
+
 /-- Run every workgroup in turn. Returns the final memory and the number of steps. -/
 def LiftedKernel.run (k : LiftedKernel) (sh : Shape) (mem : Mem) : Except RunError (Mem × Nat) := do
   let p := FastProg.of k.prog
@@ -262,10 +271,7 @@ def LiftedKernel.run (k : LiftedKernel) (sh : Shape) (mem : Mem) : Except RunErr
   let locals := mem.filter (·.sc = .workgroup)
   let (mem, steps) ← (List.range n).foldlM (fun (mem, steps) wg => do
     let sgs := (List.range (k.numSubgroups sh)).map fun sg =>
-      { mem, lanes := (Array.range sh.sgSize).map fun t =>
-          { running := k.active sh sg t, dyn := .entry k.prog.entry
-            regs := FastLane.define base (k.builtIns.map fun r =>
-              (r.reg, .scalar (.u32 (BitVec.ofNat 32 (k.builtIn sh wg sg t r.var r.comp))))) } : FastState }
+      { mem, lanes := k.startLanes sh base wg sg : FastState }
     let (sgs, out) ← runGroup p 100000000 1000000 sgs (mem ++ locals)
     return (out.filter (·.sc ≠ .workgroup), steps + (sgs.map (·.steps)).sum)) (shared, 0)
   return (mem, steps)
