@@ -1,4 +1,65 @@
 {
+ "all_reduce.spv": {
+  "bytes": 1856,
+  "version": "1.6",
+  "bound": 73,
+  "instructions": 114,
+  "opcodes": {
+   "OpAccessChain": 8,
+   "OpBitwiseXor": 3,
+   "OpCapability": 1,
+   "OpConstant": 8,
+   "OpConstantComposite": 1,
+   "OpControlBarrier": 3,
+   "OpDecorate": 9,
+   "OpEntryPoint": 1,
+   "OpExecutionMode": 1,
+   "OpExtInstImport": 1,
+   "OpFunction": 1,
+   "OpFunctionEnd": 1,
+   "OpIAdd": 7,
+   "OpLabel": 1,
+   "OpLoad": 19,
+   "OpMemberDecorate": 4,
+   "OpMemberName": 2,
+   "OpMemoryModel": 1,
+   "OpName": 9,
+   "OpReturn": 1,
+   "OpSource": 1,
+   "OpStore": 8,
+   "OpTypeArray": 1,
+   "OpTypeFunction": 1,
+   "OpTypeInt": 2,
+   "OpTypePointer": 7,
+   "OpTypeRuntimeArray": 2,
+   "OpTypeStruct": 2,
+   "OpTypeVector": 1,
+   "OpTypeVoid": 1,
+   "OpVariable": 6
+  },
+  "capabilities": [
+   "Shader"
+  ],
+  "entryPoints": [
+   {
+    "model": "GLCompute",
+    "id": 4,
+    "name": "main"
+   }
+  ],
+  "definedIds": 72,
+  "functions": [
+   {
+    "id": 4,
+    "params": 0,
+    "blocks": 1,
+    "edges": 0,
+    "merges": 0
+   }
+  ],
+  "valid": true,
+  "validator": ""
+ },
  "emb_blake3_lthash.spv": {
   "bytes": 152824,
   "version": "1.6",

@@ -22,7 +22,7 @@ instance : ToString TypeError where
   toString e := s!"function {e.function}: {e.op}{if e.result = 0 then "" else s!" (id {e.result})"}: {e.what}"
 
 /-- Types of the ids in scope of a function. -/
-abbrev TypeEnv := Std.HashMap Id Ty
+abbrev TypeEnv := IdMap Ty
 
 /-- Component count of a scalar or vector, and what a component is. -/
 def Ty.vecOf? : Ty → Option (Nat × Leaf)

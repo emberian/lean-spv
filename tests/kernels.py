@@ -220,6 +220,13 @@ def lthash_reduce(parts):
     return job, {"2": (struct.pack("<1024H", *total) + buf[2048:]).hex()}
 
 
+def all_reduce(values):
+    """Eight invocations in two subgroups of four; every one ends up with the sum."""
+    job = {"groups": [1, 1, 1], "subgroupSize": 4,
+           "buffers": {"0": struct.pack("<8I", *values).hex(), "1": bytes(32).hex()}}
+    return job, {"0": struct.pack("<8I", *values).hex(), "1": struct.pack("<I", sum(values) % 2**32).hex() * 8}
+
+
 ACCOUNTS = [((5_000_000_000, noise(83, 3), 0, noise(32, 4)), (7, noise(83, 5), 1, noise(32, 6))),
             ((0, noise(10, 7), 0, noise(32, 8)), (2**40 + 9, noise(0, 9), 0, noise(32, 10)))]
 
@@ -229,5 +236,6 @@ KERNELS = {
     "recover 10:6 with 5 erasures": ("emb_reedsol_turbine", lambda: reedsol(10, 6, 41, erased={0, 3, 7, 11, 15})),
     "recover 6:5 and flag a corrupt shred": ("emb_reedsol_turbine", lambda: reedsol(6, 5, 32, erased={2, 9}, corrupt=8)),
     "LtHash of two account changes": ("emb_blake3_lthash", lambda: lthash(ACCOUNTS)),
+    "sum across subgroups": ("all_reduce", lambda: all_reduce([3, 1 << 31, 4, 1, 5, (1 << 31) + 9, 2, 6])),
     "LtHash partial sums": ("emb_blake3_lthash", lambda: lthash_reduce(3)),
 }

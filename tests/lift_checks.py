@@ -158,6 +158,15 @@ def refused(check, spirv_val=None):
     return len(cases)
 
 
+def proved_binary(check):
+    """The words embedded in the proof are the fixture, and the fixture is what the proof is about."""
+    text = (ROOT / "LeanSpv/Vulkan/AllReduceBinary.lean").read_text()
+    words = text[text.index("def words"):]
+    words = [int(w) for w in words[words.index("#[") + 2:words.index("]")].replace(",", " ").split()]
+    data = (FIXTURES / "all_reduce.spv").read_bytes()
+    check(struct.pack(f"<{len(words)}I", *words) == data, "AllReduceBinary.lean and all_reduce.spv differ")
+
+
 def runs(check):
     """Execute the lifted kernels and compare every final buffer."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -218,6 +227,7 @@ def fuzz(spirv_val, count, seed):
 
 
 def run_all(check, spirv_val=None):
+    proved_binary(check)
     return (f"{full_check(check)} modules fully checked and lifted, {refused(check, spirv_val)} invalid variants, "
             f"{runs(check)} kernel runs")
 

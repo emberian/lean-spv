@@ -1,6 +1,6 @@
 import LeanSpv.Lift.Types
 import LeanSpv.Simt.AluUb
-import Std.Data.HashMap
+import LeanSpv.Lift.IdMap
 
 /-!
 # Decorations, constants and the module table (`LeanSpv.Lift.Decorations`)
@@ -88,19 +88,21 @@ def Deco.add (d : Deco) : List UInt32 → Deco
     | _ => d
 
 structure DecoTable where
-  ids     : Std.HashMap Id Deco := {}
-  members : Std.HashMap (Id × Nat) Deco := {}
+  ids     : IdMap Deco := {}
+  /-- Per structure type, the decorated members. -/
+  members : IdMap (List (Nat × Deco)) := {}
 
 namespace DecoTable
 
 def id (t : DecoTable) (i : Id) : Deco := t.ids.getD i {}
-def member (t : DecoTable) (i : Id) (k : Nat) : Deco := t.members.getD (i, k) {}
+def member (t : DecoTable) (i : Id) (k : Nat) : Deco := ((t.members.getD i []).lookup k).getD {}
 
 def step (t : DecoTable) (i : Inst) : M DecoTable :=
   match i.op, i.raw.operands.toList with
   | .OpDecorate, x :: ws => .ok { t with ids := t.ids.insert x ((t.id x).add ws) }
   | .OpMemberDecorate, x :: k :: ws =>
-    .ok { t with members := t.members.insert (x, k.toNat) ((t.member x k.toNat).add ws) }
+    let ms := (k.toNat, (t.member x k.toNat).add ws) :: t.members.getD x []
+    .ok { t with members := t.members.insert x ms }
   | .OpDecorateString, _ | .OpMemberDecorateString, _ => .ok t
   | o, _ => .error (.unsupported s!"{o}")
 
@@ -123,17 +125,17 @@ structure GlobalVar where
 
 structure ModuleTable where
   decos  : DecoTable := {}
-  types  : Std.HashMap Id Ty := {}
+  types  : IdMap Ty := {}
   /-- Structure types with a `Coherent` member. -/
-  coherentTypes : Std.HashMap Id Unit := {}
+  coherentTypes : IdSet := {}
   /-- Value of each constant, as a register holds it. -/
-  consts : Std.HashMap Id Value := {}
+  consts : IdMap Value := {}
   constList : Array (Id × Value) := #[]
   /-- Type of each typed global. -/
-  typeOf : Std.HashMap Id Ty := {}
+  typeOf : IdMap Ty := {}
   vars   : Array GlobalVar := #[]
   /-- Imported extended instruction sets. -/
-  extSets : Std.HashMap Id String := {}
+  extSets : IdMap String := {}
   /-- Global undefined values. -/
   undefs : Array Id := #[]
   /-- The constant decorated `BuiltIn WorkgroupSize`. -/
@@ -258,11 +260,11 @@ def fnStep (spec : SpecMap) (t : ModuleTable) (i : Inst) : M ModuleTable := do
     let offs := (List.range ms.length).map fun k => (t.decos.member id k).offset
     let fields := if offs.all (·.isSome) then (offs.map (·.getD 0)).zip ts else packed ts
     let coh := (List.range ms.length).any fun k => (t.decos.member id k).coherent
-    let t := if coh then { t with coherentTypes := t.coherentTypes.insert id () } else t
+    let t := if coh then { t with coherentTypes := t.coherentTypes.add id } else t
     .ok { t with types := t.types.insert id (.struct (.ofList fields)) }
   | .OpTypePointer, id :: sc :: p :: _ =>
     let t := if t.coherentTypes.contains p then
-      { t with coherentTypes := t.coherentTypes.insert id () } else t
+      { t with coherentTypes := t.coherentTypes.add id } else t
     .ok { t with types := t.types.insert id (.ptr (.ofWord sc) (← t.ty p)) }
   | .OpTypeFunction, id :: r :: ps =>
     setTy id (.func (← t.ty r) (.ofList ((← ps.mapM t.ty).map ((0, ·)))))
@@ -312,7 +314,7 @@ def fnStep (spec : SpecMap) (t : ModuleTable) (i : Inst) : M ModuleTable := do
 
 def build (v : ModuleView) (spec : SpecMap := []) : M ModuleTable := do
   let decos ← DecoTable.build v
-  let sets := v.extInstImports.filterMap fun i => do return (← i.resultId?, ← i.string?)
+  let sets := v.extInstImports.filterMap fun i => i.resultId?.map (·, i.string?.getD "")
   v.globals.foldlM (fnStep spec) { decos, extSets := .ofList sets }
 
 end ModuleTable

@@ -52,3 +52,9 @@ import LeanSpv.Sbpf.Structured
 import LeanSpv.Sbpf.Emit
 import LeanSpv.Vulkan.LaneRun
 import LeanSpv.Vulkan.AllReduce
+import LeanSpv.Lift.IdMap
+import LeanSpv.Vulkan.Timed
+import LeanSpv.Vulkan.Witness
+import LeanSpv.Vulkan.AllReduceBinary
+import LeanSpv.Vulkan.AllReduceExec
+import LeanSpv.Vulkan.Teeth

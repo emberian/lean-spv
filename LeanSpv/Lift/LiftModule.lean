@@ -69,8 +69,8 @@ structure OpenBlock where
 
 structure LState where
   next   : Id
-  typeOf : Std.HashMap Id Ty := {}
-  ptrs   : Std.HashMap Id PtrInfo := {}
+  typeOf : IdMap Ty := {}
+  ptrs   : IdMap PtrInfo := {}
   cur    : OpenBlock
   blocks : Array (Block Instr) := #[]
   /-- Registers of the constants the lifter itself needs. -/
@@ -93,7 +93,7 @@ def ptrOf (r : Id) : L PtrInfo := do
 
 /-- A register holding `v` from the start. -/
 def constReg (v : Value) : L Id := do
-  match (← get).extra.find? (·.2 == v) with
+  match (← get).extra.toList.find? (·.2 == v) with
   | some (r, _) => return r
   | none =>
     let r ← fresh
@@ -224,7 +224,7 @@ structure Ctx where
   vulkan : Bool
 
 /-- The renaming of a function instance: results, labels and parameters. -/
-abbrev Frame := Std.HashMap Id Id
+abbrev Frame := IdMap Id
 
 def look (fr : Frame) (x : Id) : Id := fr.getD x x
 
@@ -513,7 +513,7 @@ def close (merge : MergeAnn) (term : Term) : L Unit := modify fun s =>
   { s with blocks := s.blocks.push ⟨s.cur.label, merge, s.cur.phis, s.cur.body.toList, term⟩ }
 
 /-- Rename the parents of the `OpPhi`s of a block in `own`. -/
-def retarget (own : Std.HashMap Id Unit) (ends : Std.HashMap Id Id) (b : Block Instr) : Block Instr :=
+def retarget (own : IdSet) (ends : IdMap Id) (b : Block Instr) : Block Instr :=
   if own.contains b.label then
     { b with phis := b.phis.map fun q =>
         { q with incoming := q.incoming.map fun e => (e.1, ends.getD e.2 e.2) } }
@@ -531,7 +531,7 @@ def inlineFn (cx : Ctx) : Nat → Function → List Id → Id → Option Id → 
       fr := fr.insert b.id (← if b.id = f.labels.headD 0 then pure entry else fresh)
       for i in b.body do
         if let some r := i.resultId? then fr := fr.insert r (← fresh)
-    let mut ends : Std.HashMap Id Id := {}
+    let mut ends : IdMap Id := {}
     let mut rets : List (Id × Id) := []
     for b in f.blocks do
       let phis ← (b.body.filter (·.op == .OpPhi)).mapM fun i => do
@@ -573,8 +573,8 @@ def inlineFn (cx : Ctx) : Nat → Function → List Id → Id → Option Id → 
         close (renameMerge fr ((b.merge?.map mergeOfInst).getD .none)) (renameTerm fr (termOfInst t))
       | o, _ => fail (.unsupported s!"{o}")
     -- a parent block that contained a call ends in the block after the call
-    let own : Std.HashMap Id Unit := .ofList (f.blocks.map fun b => (look fr b.id, ()))
-    modify fun s => { s with blocks := s.blocks.map (retarget own ends) }
+    let own : IdSet := .ofList (f.blocks.map fun b => look fr b.id)
+    modify fun s => { s with blocks := (s.blocks.toList.map (retarget own ends)).toArray }
     return rets
 
 /-! ## Modules -/
@@ -597,9 +597,7 @@ def bufferOf (t : ModuleTable) (g : GlobalVar) : Option BufferDesc := match g.sc
 /-- The entry point: function, name. -/
 def computeEntry (v : ModuleView) (name : Option String) : M (Id × String) :=
   let all := (v.entryPoints.filter (·.firstOfKind? .ExecutionModel == some 5)).filterMap fun i =>
-    match i.firstOfKind? .IdRef, i.string? with
-    | some f, some n => some (f, n)
-    | _, _ => none
+    (i.firstOfKind? .IdRef).map (·, i.string?.getD "")
   match all.find? fun e => name.all (· == e.2) with
   | some e => .ok e
   | none => .error (.malformed "no such GLCompute entry point")
@@ -620,7 +618,7 @@ built-in inputs are allocated by the first block. -/
 def prologue (cx : Ctx) : L (List BuiltInReg × List BufferDesc) := do
   let mut regs : List BuiltInReg := []
   let mut bufs : List BufferDesc := []
-  for g in cx.table.vars do
+  for g in cx.table.vars.toList do
     match bufferOf cx.table g with
     | some b =>
       let p : Ptr := ⟨b.sc, b.index, 0, b.cell⟩

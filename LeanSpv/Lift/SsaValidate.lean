@@ -61,7 +61,7 @@ theorem Dominates.of_sdom {g : Fn ι} {a b : Id} (h : SDom g a b) (hr : Reachabl
 /-- Reachable blocks, and for each block `a` those reachable without passing `a`. -/
 structure DomTable where
   reach : List Id
-  avoid : Std.HashMap Id (List Id)
+  avoid : IdMap (List Id)
 
 namespace DomTable
 
@@ -81,7 +81,7 @@ def make (g : Fn ι) : Option DomTable :=
   let fuel := DomInfo.fuel g
   let closed (ok : Id → Bool) (l : List Id) := closedFrom next ok g.entry l
   let reach := reachList next anyNode fuel g.entry
-  let rec go : List Id → Std.HashMap Id (List Id) → Option (Std.HashMap Id (List Id))
+  let rec go : List Id → IdMap (List Id) → Option (IdMap (List Id))
     | [], m => some m
     | a :: as, m =>
       let l := reachList next (except a) fuel g.entry
@@ -98,7 +98,7 @@ theorem make_correct {g : Fn ι} {t : DomTable} (h : make g = some t) : t.Correc
     have hr : ∀ b, (reachList g.succs anyNode (DomInfo.fuel g) g.entry).contains b = true ↔
         Reachable g b := fun b => by
       rw [List.contains_iff_mem]; exact mem_reachList_iff hc
-    have key : ∀ (as : List Id) (m₀ m : Std.HashMap Id (List Id)),
+    have key : ∀ (as : List Id) (m₀ m : IdMap (List Id)),
         make.go g g.succs (DomInfo.fuel g) (fun ok l => closedFrom g.succs ok g.entry l) as m₀ = some m →
         (∀ (a : Id) (l : List Id), m₀[a]? = some l → ∀ b, b ∈ l ↔ PathIn g.succs (except a) g.entry b) →
         ∀ (a : Id) (l : List Id), m[a]? = some l → ∀ b, b ∈ l ↔ PathIn g.succs (except a) g.entry b := by
@@ -111,10 +111,10 @@ theorem make_correct {g : Fn ι} {t : DomTable} (h : make g = some t) : t.Correc
         split at h
         · rename_i hca
           refine ih _ _ h fun a' l hl b => ?_
-          rw [Std.HashMap.getElem?_insert] at hl
+          rw [IdMap.getElem?_eq, IdMap.get?_insert] at hl
           split at hl
           · rename_i he
-            cases hl; rw [← (beq_iff_eq.mp he)]; exact mem_reachList_iff hca
+            cases hl; rw [he]; exact mem_reachList_iff hca
           · exact h0 a' l hl b
         · cases h
     refine ⟨hr, fun a b hab => ?_⟩
@@ -175,16 +175,16 @@ def GlobalsOrdered (v : ModuleView) : Prop :=
 
 /-- Walk instructions in order; `ok i x seen` decides operand `x`, `seen` holds the results so far. -/
 def walkDefs {ε : Type} (args : Inst → List Id) (ok : Id → Bool) (err : Inst → Id → ε) :
-    List Inst → Std.HashSet Id → Except ε Unit
+    List Inst → IdSet → Except ε Unit
   | [], _ => .ok ()
   | i :: is, seen =>
     match (args i).find? fun x => !(seen.contains x || ok x) with
     | some x => .error (err i x)
-    | none => walkDefs args ok err is (match i.resultId? with | some r => seen.insert r | none => seen)
+    | none => walkDefs args ok err is (match i.resultId? with | some r => seen.add r | none => seen)
 
 theorem walkDefs_ok {ε : Type} {args : Inst → List Id} {ok : Id → Bool} {err : Inst → Id → ε} :
-    ∀ {is : List Inst} {seen : Std.HashSet Id}, walkDefs args ok err is seen = .ok () →
-      ∀ pre i post, is = pre ++ i :: post → ∀ x ∈ args i, x ∈ seen ∨ defines pre x ∨ ok x = true
+    ∀ {is : List Inst} {seen : IdSet}, walkDefs args ok err is seen = .ok () →
+      ∀ pre i post, is = pre ++ i :: post → ∀ x ∈ args i, seen.contains x = true ∨ defines pre x ∨ ok x = true
   | [], _, _, pre, i, post, h => by simp at h
   | j :: is, seen, hc, pre, i, post, h => by
     simp only [walkDefs] at hc
@@ -199,7 +199,7 @@ theorem walkDefs_ok {ε : Type} {args : Inst → List Id} {ok : Id → Bool} {er
       have := List.find?_eq_none.mp hf x hx
       simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.or_eq_true] at this
       rcases this with h | h
-      · exact .inl (Std.HashSet.mem_iff_contains.mpr h)
+      · exact .inl h
       · exact .inr (.inr h)
     | cons p pre =>
       simp only [List.cons_append, List.cons.injEq] at h
@@ -210,7 +210,7 @@ theorem walkDefs_ok {ε : Type} {args : Inst → List Id} {ok : Id → Bool} {er
         | none => rw [hr] at h; exact .inl h
         | some r =>
           rw [hr] at h
-          simp only [Std.HashSet.mem_insert, beq_iff_eq] at h
+          simp only [IdSet.contains_add, Bool.or_eq_true, beq_iff_eq] at h
           rcases h with rfl | h
           · exact .inr (.inl ⟨j, by simp, hr⟩)
           · exact .inl h
@@ -220,19 +220,19 @@ theorem walkDefs_ok {ε : Type} {args : Inst → List Id} {ok : Id → Bool} {er
 
 /-- What the checks of one function look up. -/
 structure FnCtx where
-  outer  : Std.HashSet Id
+  outer  : IdSet
   /-- The block of each result. A hint: `fromBlock` checks every answer. -/
-  home   : Std.HashMap Id BasicBlock
+  home   : IdMap BasicBlock
   dom    : DomTable
 
 def FnCtx.make (v : ModuleView) (f : Function) (d : DomTable) : FnCtx where
-  outer := .ofList (outerIds v f)
+  outer := IdSet.ofList (outerIds v f)
   home := f.blocks.foldl (fun m b => b.body.foldl (fun m i =>
     match i.resultId? with | some x => m.insert x b | none => m) m) {}
   dom := d
 
 /-- `x` is defined in a block of `f` other than `b` that dominates `b`. -/
-def FnCtx.fromBlock (c : FnCtx) (labels : Std.HashMap Id BasicBlock) (b : Id) (x : Id) : Bool :=
+def FnCtx.fromBlock (c : FnCtx) (labels : IdMap BasicBlock) (b : Id) (x : Id) : Bool :=
   match c.home[x]? with
   | none => false
   | some h => match labels[h.id]? with
@@ -240,25 +240,24 @@ def FnCtx.fromBlock (c : FnCtx) (labels : Std.HashMap Id BasicBlock) (b : Id) (x
     | some d => d.id != b && c.dom.dominates d.id b && decide (defines d.body x)
 
 /-- Blocks by label, as a hint table whose entries are blocks of the list. -/
-def labelMap (bs : List BasicBlock) : Std.HashMap Id BasicBlock := .ofList (bs.map fun b => (b.id, b))
+def labelMap (bs : List BasicBlock) : IdMap BasicBlock := .ofList (bs.map fun b => (b.id, b))
 
 theorem labelMap_mem {bs : List BasicBlock} {l : Id} {b : BasicBlock} (h : (labelMap bs)[l]? = some b) :
     b ∈ bs := by
-  unfold labelMap at h
-  suffices ∀ (bs' : List BasicBlock) (m : Std.HashMap Id BasicBlock), (∀ b ∈ bs', b ∈ bs) →
+  unfold labelMap IdMap.ofList IdMap.insertMany at h
+  suffices ∀ (l' : List (Id × BasicBlock)) (m : IdMap BasicBlock), (∀ p ∈ l', p.2 ∈ bs) →
       (∀ (l : Id) (b : BasicBlock), m[l]? = some b → b ∈ bs) →
-      ∀ (l : Id) (b : BasicBlock), (m.insertMany (bs'.map fun b => (b.id, b)))[l]? = some b → b ∈ bs by
-    exact this bs {} (fun _ h => h) (by simp) l b (by simpa [Std.HashMap.ofList_eq_insertMany_empty] using h)
-  intro bs'
-  induction bs' with
-  | nil => intro m _ hm l b h; exact hm l b (by simpa using h)
-  | cons c cs ih =>
+      ∀ (l : Id) (b : BasicBlock), (l'.foldl (fun m p => m.insert p.1 p.2) m)[l]? = some b → b ∈ bs from
+    this _ {} (by simp) (by simp) l b h
+  intro l'
+  induction l' with
+  | nil => intro m _ hm l b h; exact hm l b h
+  | cons p l' ih =>
     intro m hb hm l b h
-    rw [List.map_cons, Std.HashMap.insertMany_cons] at h
-    refine ih _ (fun b hb' => hb b (by simp [hb'])) (fun l b h => ?_) l b h
-    rw [Std.HashMap.getElem?_insert] at h
+    refine ih _ (fun q hq => hb q (by simp [hq])) (fun l b h => ?_) l b h
+    rw [IdMap.getElem?_eq, IdMap.get?_insert] at h
     split at h
-    · cases h; exact hb c (by simp)
+    · cases h; exact hb p (by simp)
     · exact hm l b h
 
 def checkFnSsa (v : ModuleView) (f : Function) (d : DomTable) : Except SsaError Unit :=
@@ -310,7 +309,7 @@ theorem checkFnSsa_sound {v : ModuleView} {f : Function} {d : DomTable}
     (hd : d.Correct (ofFunction f)) (h : checkFnSsa v f d = .ok ()) : SsaValid v f := by
   have hout : ∀ x, (FnCtx.make v f d).outer.contains x = true → x ∈ outerIds v f := by
     intro x hx
-    simpa [FnCtx.make] using hx
+    simpa [FnCtx.make, IdSet.contains_ofList] using hx
   have hb := checkAll_ok h
   have hreach : ∀ {b : BasicBlock}, Reachable (ofFunction f) b.id →
       (FnCtx.make v f d).dom.reachable b.id = true := fun hr => (hd.reachable _).mpr hr
@@ -319,7 +318,7 @@ theorem checkFnSsa_sound {v : ModuleView} {f : Function} {d : DomTable}
     have h1 := hb b hbm
     simp only [hreach hr, Bool.not_true, Bool.false_eq_true, ite_false, seq_ok] at h1
     rcases walkDefs_ok h1.1 pre i post hs x hx with h | h | h
-    · simp at h
+    · exact Bool.noConfusion (show false = true from h)
     · exact .inr (.inl h)
     · simp only [Bool.or_eq_true] at h
       rcases h with h | h
@@ -356,7 +355,7 @@ theorem checkFn_sound {v : ModuleView} {f : Function} (h : checkFn v f = .ok ())
 theorem checkGlobals_sound {v : ModuleView} (h : checkGlobals v = .ok ()) : GlobalsOrdered v := by
   intro pre i post hs x hx
   rcases walkDefs_ok h pre i post hs x hx with h | h | h
-  · simp at h
+  · exact Bool.noConfusion (show false = true from h)
   · exact .inr h
   · exact .inl (by simpa using h)
 
