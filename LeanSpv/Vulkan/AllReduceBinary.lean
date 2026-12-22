@@ -170,9 +170,9 @@ def view : ModuleView where
 
 deriving instance DecidableEq for BasicBlock, Function, ModuleView
 
--- `view` is the module the binary holds. The operand parser recurses on a well-founded measure that the
--- kernel does not reduce, so this comparison runs compiled code at build time.
-#guard (decodeWords words).toOption.bind (fun m => (validate m).toOption) = some view
+set_option maxRecDepth 100000 in
+/-- **`view` is the module the binary holds.** -/
+theorem decoded : (decodeWords words).toOption.bind (fun m => (validate m).toOption) = some view := by decide +kernel
 
 /-- The shader has valid SSA form and structured control flow. -/
 theorem view_checked : checkSsaAndCfg view = .ok () := by
@@ -189,6 +189,7 @@ theorem view_valid : ∀ f ∈ view.functions, f.blocks ≠ [] →
 theorem lifted : (lift view).toOption.map (fun k => (k.prog, k.consts, k.localSize)) =
     some (prog, consts, (8, 1, 1)) := by decide +kernel
 
+#leanspv_verify_axioms decoded
 #leanspv_verify_axioms view_valid
 #leanspv_verify_axioms lifted
 

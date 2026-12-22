@@ -25,6 +25,14 @@ def spirvMagic : UInt32 := 0x07230203
 /-- SPIR-V SSA `<id>` (`UInt32`, strictly positive `1 .. bound - 1` in valid modules). -/
 abbrev Id := UInt32
 
+/-- Comparison of ids by their numbers, which the kernel computes in one step. The instance derived from
+`DecidableEq UInt32` unfolds through several structures, and register lookups consist of little else. -/
+instance : BEq UInt32 := ⟨fun a b => Nat.beq a.toNat b.toNat⟩
+
+instance : LawfulBEq UInt32 where
+  eq_of_beq h := UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true h)
+  rfl := Nat.beq_refl _
+
 /-- Raw decoded SPIR-V instruction word slice before/alongside typed opcode projection:
     `wordCount = 1 + operands.size`, `opcode = w0 &&& 0xFFFF`. -/
 structure RawInst where

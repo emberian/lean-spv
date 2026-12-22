@@ -227,6 +227,21 @@ def all_reduce(values):
     return job, {"0": struct.pack("<8I", *values).hex(), "1": struct.pack("<I", sum(values) % 2**32).hex() * 8}
 
 
+def subgroup_reduce(values):
+    """64 invocations in two subgroups of 32 add up 64 words."""
+    data = struct.pack("<64I", *values).hex()
+    job = {"groups": [1, 1, 1], "subgroupSize": 32, "buffers": {"0": data, "1": bytes(4).hex()}}
+    return job, {"0": data, "1": struct.pack("<I", sum(values) % 2**32).hex()}
+
+
+def lthash_waves():
+    """Four partial hashes of 256 16-bit integers, one per subgroup of 32."""
+    data = noise(4 * 512, 77)
+    rows = [struct.unpack("<256H", data[512 * g:512 * (g + 1)]) for g in range(4)]
+    job = {"groups": [1, 1, 1], "subgroupSize": 32, "buffers": {"0": data.hex(), "1": bytes(512).hex()}}
+    return job, {"0": data.hex(), "1": struct.pack("<256H", *(sum(c) % 65536 for c in zip(*rows))).hex()}
+
+
 def mixed_widths(hdr, total, regs, hash_):
     """See `tests/shaders/mixed_widths.spvasm`: 32- and 64-bit members in one binding, and a 64-bit switch."""
     def pack(t, r, h):
@@ -246,6 +261,8 @@ KERNELS = {
     "recover 6:5 and flag a corrupt shred": ("emb_reedsol_turbine", lambda: reedsol(6, 5, 32, erased={2, 9}, corrupt=8)),
     "LtHash of two account changes": ("emb_blake3_lthash", lambda: lthash(ACCOUNTS)),
     "sum across subgroups": ("all_reduce", lambda: all_reduce([3, 1 << 31, 4, 1, 5, (1 << 31) + 9, 2, 6])),
+    "sum of two Wave32 reductions": ("subgroup_reduce", lambda: subgroup_reduce(struct.unpack("<64I", noise(256, 78)))),
+    "LtHash across four waves": ("lthash_reduce", lthash_waves),
     "mixed widths in one buffer": ("mixed_widths", lambda: mixed_widths(
         7, 10, [0x1_0000_0005, 5, 0x2_0000_0005, 0xFFFF_FFFF_0000_0001], [1, 2, 3, 4])),
     "LtHash partial sums": ("emb_blake3_lthash", lambda: lthash_reduce(3)),

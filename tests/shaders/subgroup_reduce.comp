@@ -1,0 +1,22 @@
+#version 460
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+
+// Sum of LANES words by two waves: each wave adds up its share with a subgroup reduction, one lane
+// leaves the partial sum in shared memory, and after the barrier invocation 0 adds the partial sums.
+#ifndef LANES
+#define LANES 64
+#endif
+layout(local_size_x = LANES) in;
+layout(std430, binding = 0) readonly buffer In  { uint x[]; };
+layout(std430, binding = 1) writeonly buffer Out { uint sum[]; };
+shared uint part[2];
+
+void main() {
+    uint s = subgroupAdd(x[gl_LocalInvocationIndex]);
+    if (gl_SubgroupInvocationID == 0u) part[gl_SubgroupID] = s;
+#ifndef NO_BARRIER
+    barrier();
+#endif
+    if (gl_LocalInvocationIndex == 0u) sum[0] = part[0] + part[1];
+}

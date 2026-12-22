@@ -1,7 +1,7 @@
 import LeanSpv.Binary.Decode
 import LeanSpv.Grammar.Generated
 import LeanSpv.Grammar.ResultPositions
-import Std.Data.HashMap
+import LeanSpv.Core.IdMap
 
 /-!
 # Operands, read off the grammar
@@ -95,10 +95,10 @@ def splitKind (k : OperandKind) : OperandKind × List OperandKind :=
 def parseOperandsFrom (width : Nat) (specs : List OperandSpec) (ws : List UInt32)
     (acc : Array Operand) : Except OperandError (Array Operand) :=
   match specs, ws with
-  | [], [] => .ok acc
+  | specs, [] => match specs.find? (·.quant = .one) with
+    | some s => .error (.missing s.kind)
+    | none => .ok acc
   | [], _ :: ws => .error (.extra (ws.length + 1))
-  | s :: specs, [] =>
-    if s.quant = .one then .error (.missing s.kind) else parseOperandsFrom width specs [] acc
   | s :: specs, w :: ws =>
     let (k, more) := splitKind s.kind
     match scanOperand width k w ws with
@@ -107,10 +107,8 @@ def parseOperandsFrom (width : Nat) (specs : List OperandSpec) (ws : List UInt32
       parseOperandsFrom width
         (params ++ more.map (⟨·, .one, s.name⟩) ++ if s.quant = .many then s :: specs else specs)
         (ws.drop n) (acc.push ⟨k, w :: ws.take n⟩)
-termination_by (ws.length, specs.length)
-decreasing_by
-  · simp [Prod.lex_def]
-  · simp [Prod.lex_def]; omega
+termination_by ws.length
+decreasing_by simp; omega
 
 /-- The operands partition the words: nothing is dropped, duplicated or reordered. -/
 theorem parseOperandsFrom_words {width : Nat} {specs : List OperandSpec} {ws : List UInt32}
@@ -165,9 +163,9 @@ end Inst
 /-- What fixes the width of type-dependent literals, for a whole module. -/
 structure WidthEnv where
   /-- Words per literal of each numeric type. -/
-  numeric : Std.HashMap Id Nat := {}
+  numeric : IdMap Nat := {}
   /-- Type of each typed result. -/
-  typeOf  : Std.HashMap Id Id := {}
+  typeOf  : IdMap Id := {}
 
 namespace WidthEnv
 
@@ -251,11 +249,10 @@ theorem parseOperandsFrom_prefix {width : Nat} {specs : List OperandSpec} {ws : 
     {acc out : Array Operand} (h : parseOperandsFrom width specs ws acc = .ok out) :
     acc.toList <+: out.toList := by
   fun_induction parseOperandsFrom width specs ws acc with
-  | case1 => cases h; exact List.prefix_rfl
-  | case2 | case3 => simp at h
-  | case4 _ _ _ _ ih => exact ih h
-  | case5 => simp_all
-  | case6 =>
+  | case2 => cases h; exact List.prefix_rfl
+  | case1 | case3 => simp at h
+  | case4 => simp_all
+  | case5 =>
     rename_i ih
     exact List.IsPrefix.trans (by simp) (ih h)
 

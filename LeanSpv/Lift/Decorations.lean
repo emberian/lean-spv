@@ -1,6 +1,6 @@
 import LeanSpv.Lift.Types
 import LeanSpv.Simt.AluUb
-import LeanSpv.Lift.IdMap
+import LeanSpv.Core.IdMap
 
 /-!
 # Decorations, constants and the module table (`LeanSpv.Lift.Decorations`)

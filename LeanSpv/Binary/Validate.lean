@@ -1,6 +1,5 @@
 import LeanSpv.Binary.Operands
 import LeanSpv.Grammar.Capabilities
-import Std.Data.HashSet
 
 /-!
 # Logical layout, ids and blocks
@@ -408,13 +407,13 @@ def require (p : Prop) [Decidable p] (e : ValidateError) : Except ValidateError 
   unfold require; split <;> simp_all
 
 /-- Collect definitions, refusing a repeated id. -/
-def collectIds (ids : List Id) (seen : Std.HashSet Id) : Except ValidateError (Std.HashSet Id) :=
+def collectIds (ids : List Id) (seen : IdSet) : Except ValidateError (IdSet) :=
   match ids with
   | [] => .ok seen
-  | i :: ids => if i ∈ seen then .error (.duplicateId i) else collectIds ids (seen.insert i)
+  | i :: ids => if seen.contains i then .error (.duplicateId i) else collectIds ids (seen.add i)
 
-theorem collectIds_ok {ids : List Id} {seen out : Std.HashSet Id} (h : collectIds ids seen = .ok out) :
-    ids.Nodup ∧ (∀ i ∈ ids, i ∉ seen) ∧ ∀ i, i ∈ out ↔ i ∈ seen ∨ i ∈ ids := by
+theorem collectIds_ok {ids : List Id} {seen out : IdSet} (h : collectIds ids seen = .ok out) :
+    ids.Nodup ∧ (∀ i ∈ ids, ¬ seen.contains i = true) ∧ ∀ i, out.contains i = true ↔ seen.contains i = true ∨ i ∈ ids := by
   induction ids generalizing seen with
   | nil => simp only [collectIds, Except.ok.injEq] at h; subst h; simp
   | cons j ids ih =>
@@ -423,7 +422,7 @@ theorem collectIds_ok {ids : List Id} {seen out : Std.HashSet Id} (h : collectId
     · simp at h
     rename_i hj
     obtain ⟨hn, hs, hm⟩ := ih h
-    simp only [Std.HashSet.mem_insert, beq_iff_eq, not_or] at hs hm
+    simp only [IdSet.mem_add, not_or] at hs hm
     refine ⟨List.nodup_cons.mpr ⟨fun hmem => (hs j hmem).1 rfl, hn⟩, ?_, ?_⟩
     · intro i hi
       rcases List.mem_cons.mp hi with rfl | hi
@@ -436,11 +435,11 @@ theorem collectIds_ok {ids : List Id} {seen out : Std.HashSet Id} (h : collectId
       · rintro (h | rfl | h) <;> simp_all
 
 /-- Ids of one instruction are in range, and those it uses are defined somewhere in the module. -/
-def checkInstIds (bound : Id) (defined : Std.HashSet Id) (i : Inst) : Except ValidateError Unit :=
+def checkInstIds (bound : Id) (defined : IdSet) (i : Inst) : Except ValidateError Unit :=
   match checkAll (fun x => require (0 < x ∧ x < bound) (.idOutOfBounds i.op x bound))
       (i.resultId?.toList ++ i.usedIds) with
   | .error e => .error e
-  | .ok () => checkAll (fun x => require (x ∈ defined) (.undefinedId i.op x)) i.usedIds
+  | .ok () => checkAll (fun x => require (defined.contains x = true) (.undefinedId i.op x)) i.usedIds
 
 /-- What `checkIds` establishes. -/
 structure IdsOk (bound : Id) (is : List Inst) : Prop where
@@ -461,7 +460,7 @@ theorem checkIds_ok {bound : Id} {is : List Inst} (h : checkIds bound is = .ok (
   rename_i defined hdef
   obtain ⟨hn, -, hm⟩ := collectIds_ok hdef
   have hall : ∀ i ∈ is,
-      (∀ x ∈ i.resultId?.toList ++ i.usedIds, 0 < x ∧ x < bound) ∧ ∀ x ∈ i.usedIds, x ∈ defined := by
+      (∀ x ∈ i.resultId?.toList ++ i.usedIds, 0 < x ∧ x < bound) ∧ ∀ x ∈ i.usedIds, defined.contains x = true := by
     intro i hi
     have := checkAll_ok h i hi
     unfold checkInstIds at this
@@ -486,17 +485,17 @@ def WidthOrder (is : List Inst) : Prop :=
   ∀ before i after, is = before ++ i :: after → ∀ x, i.widthId? = some x →
     x ∈ before.filterMap (·.resultId?)
 
-def checkWidthOrder (is : List Inst) (seen : Std.HashSet Id) : Except ValidateError Unit :=
+def checkWidthOrder (is : List Inst) (seen : IdSet) : Except ValidateError Unit :=
   match is with
   | [] => .ok ()
   | i :: is =>
-    match i.widthId?.filter (· ∉ seen) with
+    match i.widthId?.filter (!seen.contains ·) with
     | some x => .error (.lateWidth i.op x)
-    | none => checkWidthOrder is (i.resultId?.elim seen seen.insert)
+    | none => checkWidthOrder is (i.resultId?.elim seen seen.add)
 
-theorem checkWidthOrder_ok {is : List Inst} {seen : Std.HashSet Id}
+theorem checkWidthOrder_ok {is : List Inst} {seen : IdSet}
     (h : checkWidthOrder is seen = .ok ()) : ∀ before i after, is = before ++ i :: after →
-      ∀ x, i.widthId? = some x → x ∈ seen ∨ x ∈ before.filterMap (·.resultId?) := by
+      ∀ x, i.widthId? = some x → seen.contains x = true ∨ x ∈ before.filterMap (·.resultId?) := by
   induction is generalizing seen with
   | nil => intro before i after h; simp at h
   | cons j is ih =>
@@ -520,7 +519,7 @@ theorem checkWidthOrder_ok {is : List Inst} {seen : Std.HashSet Id}
         | none => rw [hk] at hs; exact .inl hs
         | some y =>
           rw [hk] at hs
-          simp only [Option.elim, Std.HashSet.mem_insert, beq_iff_eq] at hs
+          simp only [Option.elim, IdSet.mem_add] at hs
           rcases hs with rfl | hs
           · right; simp [hk]
           · exact .inl hs
@@ -644,9 +643,9 @@ structure BlockOk (entry : Id) (labels : List Id) (b : BasicBlock) : Prop where
   /-- `OpPhi`s come first, debug lines aside. -/
   phiFirst  : ∀ i ∈ b.body.dropWhile (fun j => j.op == .OpPhi || isLine j.op), i.op ≠ .OpPhi
 
-def checkBlock (f entry : Id) (labels : Std.HashSet Id) (b : BasicBlock) :
+def checkBlock (f entry : Id) (labels : IdSet) (b : BasicBlock) :
     Except ValidateError Unit := do
-  checkAll (fun t => require (t ∈ labels) (.badTarget f b.id t)) (b.successors ++ b.mergeTargets)
+  checkAll (fun t => require (labels.contains t = true) (.badTarget f b.id t)) (b.successors ++ b.mergeTargets)
   require (entry ∉ b.successors) (.branchToEntry f b.id)
   checkAll (fun i => require (isMerge i.op = false) (.mergeNotLast f b.id)) b.body.dropLast
   checkAll (fun m => require (mergeFits m.op b.terminator.op = true)
@@ -675,13 +674,13 @@ theorem checkBlock_ok {f entry : Id} {labels : List Id} {b : BasicBlock}
   obtain ⟨h1, h2, h3, h4, h5⟩ := h
   refine ⟨?_, require_ok.mp h2, ?_, ?_, ?_⟩
   · intro t ht
-    simpa using require_ok.mp (checkAll_ok h1 t ht)
+    simpa [IdSet.contains_ofList] using require_ok.mp (checkAll_ok h1 t ht)
   · exact fun i hi => require_ok.mp (checkAll_ok h3 i hi)
   · exact fun m hm => require_ok.mp (checkAll_ok h4 m (by simp [hm]))
   · exact fun i hi => require_ok.mp (checkAll_ok h5 i hi)
 
 def checkFunction (f : Function) : Except ValidateError Unit :=
-  let labels := Std.HashSet.ofList f.labels
+  let labels := IdSet.ofList f.labels
   checkAll (checkBlock f.id (f.labels.headD 0) labels) f.blocks
 
 /-- Storage class of a variable instruction. -/

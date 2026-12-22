@@ -1,14 +1,18 @@
 import LeanSpv.Vulkan.Trace
 
 /-!
-# Subgroups with free memory are independent lanes (`LeanSpv.Vulkan.LaneRun`)
+# Subgroups with free memory are lanes that meet (`LeanSpv.Vulkan.LaneRun`)
 
 In `MemMode.free` a load returns the oracle's value whatever the other lanes did, and shared memory
-matters only through its extent. For a program whose only subgroup instructions are control barriers, a
-subgroup execution is therefore one run of each lane: `free_lanes`. A lane's run is the function `laneN`
-of its oracle, so everything a straight-line kernel can do is one symbolic evaluation, and
-`free_safe` derives `Safe` from it, provided that the lanes pass the same program points: barriers in
-control flow that is not uniform are undefined.
+matters only through its extent. Lanes then influence each other only where they meet: at subgroup
+collectives and control barriers. `laneN` runs one lane, taking the results of collectives from its oracle
+as well, so everything a lane can do is one symbolic evaluation.
+
+`Meets` collects what has to be known of the lanes, each on its own: they finish, they come to the same
+meeting points, and the collectives are defined on the operands they bring. `subgroup_runs` concludes that
+no execution of the subgroup is undefined, that every one is a run of each lane, and that the results of
+collectives are those of `groupEval`. `Meets.of_rows` reduces the hypotheses to a finite check when the
+lanes' paths do not depend on what they load.
 -/
 
 namespace LeanSpv.Vulkan
@@ -273,36 +277,43 @@ theorem erase_emits {n : Nat} {env : Env} (t : Fin n) (po : Nat) {evs : List Pro
       · rfl
     simp [emits, erase, laneEvent, hk]
 
+/-- How the result `r` of a collective is read off an oracle value. -/
+abbrev Results := Id → Oracle → Value
+
 /-- One step of a running lane with oracle value `rv`, in memory of the extent of `M`. -/
-def laneF (prog : Prog) (M : Mem) (rv : Oracle) (th : Thread) : Option (Thread × List LaneEvent) :=
+def laneF (prog : Prog) (M : Mem) (dec : Results) (rv : Oracle) (th : Thread) :
+    Option (Thread × List LaneEvent) :=
   match th.running, siteAt prog th.dyn.label th.pc with
   | false, _ => none
   | true, some (.instr _ (.controlBarrier x m s)) =>
     some ({ th with pc := th.pc + 1, po := th.po + 1 }, [⟨.controlBarrier 0 x, m, s, false⟩])
-  | true, some (.instr _ (.group ..)) => none
+  | true, some (.instr _ (.group r _ args)) => match th.getAll args with
+    | .ub _ => none
+    | .ok _ => some (th.def_ r (dec r rv), [])
   | true, _ => match laneExec prog .free rv th M with
     | .ub _ => none
     | .ok (th', _, evs) => some ({ th' with po := th'.po + evs.length }, evs.map laneEvent)
 
 /-- `k` steps; step `j` has the oracle value `o j`. -/
-def laneN (prog : Prog) (M : Mem) (o : Nat → Oracle) : Nat → Thread → Option (Thread × List LaneEvent)
+def laneN (prog : Prog) (M : Mem) (dec : Results) (o : Nat → Oracle) :
+    Nat → Thread → Option (Thread × List LaneEvent)
   | 0, th => some (th, [])
-  | k + 1, th => match laneN prog M o k th with
+  | k + 1, th => match laneN prog M dec o k th with
     | none => none
-    | some (th', es) => match laneF prog M (o k) th' with
+    | some (th', es) => match laneF prog M dec (o k) th' with
       | none => none
       | some (th'', es') => some (th'', es ++ es')
 
-variable {prog : Prog} {M : Mem}
+variable {prog : Prog} {M : Mem} {dec : Results}
 
 theorem laneN_congr {o o' : Nat → Oracle} : ∀ {k : Nat} {th : Thread}, (∀ j, j < k → o j = o' j) →
-    laneN prog M o k th = laneN prog M o' k th
+    laneN prog M dec o k th = laneN prog M dec o' k th
   | 0, _, _ => rfl
   | k + 1, th, h => by
     simp only [laneN, laneN_congr (k := k) fun j hj => h j (by omega), h k (by omega)]
 
 theorem laneN_some_of_le {o : Nat → Oracle} {th : Thread} {k K : Nat} (hk : k ≤ K)
-    (h : (laneN prog M o K th).isSome) : (laneN prog M o k th).isSome := by
+    (h : (laneN prog M dec o K th).isSome) : (laneN prog M dec o k th).isSome := by
   induction K with
   | zero => obtain rfl : k = 0 := by omega
             exact h
@@ -310,71 +321,42 @@ theorem laneN_some_of_le {o : Nat → Oracle} {th : Thread} {k K : Nat} (hk : k 
     rcases Nat.lt_or_ge k (K + 1) with hx | hx
     · refine ih (by omega) ?_
       simp only [laneN] at h
-      cases hN : laneN prog M o K th <;> simp_all
+      cases hN : laneN prog M dec o K th <;> simp_all
     · obtain rfl : k = K + 1 := by omega
       exact h
 
-theorem laneF_running {rv : Oracle} {th : Thread} (h : (laneF prog M rv th).isSome) :
+theorem laneF_running {rv : Oracle} {th : Thread} (h : (laneF prog M dec rv th).isSome) :
     th.running = true := by
   unfold laneF at h
   cases hr : th.running
   · rw [hr] at h; simp at h
   · rfl
 
+/-- After a step of a run, the lane was running. -/
+theorem laneN_running {o : Nat → Oracle} {th : Thread} {j k : Nat} {r r' : Thread × List LaneEvent}
+    (hj : laneN prog M dec o j th = some r) (hk : laneN prog M dec o k th = some r') (h : j < k) :
+    r.1.running = true := by
+  have := laneN_some_of_le (k := j + 1) h (hk ▸ rfl : (laneN prog M dec o k th).isSome)
+  simp only [laneN, hj] at this
+  exact laneF_running (rv := o j) (M := M) (dec := dec) (prog := prog) (by
+    cases hF : laneF prog M dec (o j) r.1 <;> simp_all)
+
 /-- A lane that finishes after `K` steps is running before, and takes no other number of steps. -/
-theorem laneN_final {o : Nat → Oracle} {th th' : Thread} {es : List LaneEvent} {k K : Nat}
-    (hK : ∀ o, ∃ r, laneN prog M o K th = some r ∧ r.1.running = false)
-    (h : laneN prog M o k th = some (th', es)) :
-    (k < K ∧ th'.running = true) ∨ (k = K ∧ th'.running = false) := by
-  obtain ⟨r, hr, hf⟩ := hK o
-  rcases Nat.lt_trichotomy k K with hx | hx | hx
-  · refine .inl ⟨hx, ?_⟩
-    have := laneN_some_of_le (k := k + 1) (by omega) (hr ▸ rfl : (laneN prog M o K th).isSome)
-    simp only [laneN, h] at this
-    exact laneF_running (rv := o k) (M := M) (prog := prog) (by
-      cases hF : laneF prog M (o k) th' <;> simp_all)
-  · subst hx
-    rw [hr] at h; cases h; exact .inr ⟨rfl, hf⟩
-  · have := laneN_some_of_le (k := K + 1) hx (h ▸ rfl : (laneN prog M o k th).isSome)
-    simp only [laneN, hr] at this
-    have := laneF_running (rv := o K) (M := M) (prog := prog) (th := r.1) (by
-      cases hF : laneF prog M (o K) r.1 <;> simp_all)
-    rw [hf] at this; cases this
+theorem laneN_final {o : Nat → Oracle} {th : Thread} {k K : Nat} {r r' : Thread × List LaneEvent}
+    (hr : laneN prog M dec o K th = some r) (hf : r.1.running = false)
+    (h : laneN prog M dec o k th = some r') :
+    (k < K ∧ r'.1.running = true) ∨ (k = K ∧ r' = r) := by
+  rcases Nat.lt_trichotomy k K with hx | rfl | hx
+  · exact .inl ⟨hx, laneN_running h hr hx⟩
+  · exact .inr ⟨rfl, Option.some.inj (h.symm.trans hr)⟩
+  · rw [laneN_running hr h hx] at hf; cases hf
 
 /-! ## Projection -/
-
-/-- The only subgroup instructions are control barriers. -/
-def onlyBarriers (prog : Prog) : Bool := prog.blocks.all fun b => b.body.all fun
-  | .group .. => false
-  | _ => true
-
-theorem no_group (h : onlyBarriers prog = true) {l : Id} {pc : Nat} {b : Block Instr} {r : Id}
-    {op : GroupInstr} {args : List Id} : siteAt prog l pc ≠ some (.instr b (.group r op args)) := by
-  intro hs
-  have hm := siteAt_mem hs
-  have := List.all_eq_true.mp (List.all_eq_true.mp h b hm.1) _ hm.2
-  cases this
 
 variable {n : Nat} {env : Env}
 
 theorem step_ub {s s' : State n} {ev : List Emit} {pol : SimtStepPolicy} {c : Choice n}
-    (h : step pol env prog s c = some (s', ev)) : s.core.ub = none := by
-  cases c <;> simp only [step] at h <;> split at h <;> try cases h
-  all_goals
-    rename_i hen
-    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hen
-    first
-      | exact hen.1.1
-      | exact hen.1.1.1
-      | exact hen.1.1.1.1
-      | exact hen.1.1.1.1.1
-
-/-- What is known of a subgroup reached from `s`: memory has kept its extent, and lane `t` has made
-`k` steps with oracle `o`. -/
-structure Lanes (env : Env) (prog : Prog) (M : Mem) (s : State n) (tr : List Emit) (s' : State n) : Prop where
-  shape : SameShape s'.core.mem M
-  lane : ∀ t, ∃ o k, laneN prog M o k (s.core.threads t) =
-    some (s'.core.threads t, (ofThread tr (env.tid t)).map erase)
+    (h : step pol env prog s c = some (s', ev)) : s.core.ub = none := step_defined h
 
 /-- The event of lane `u` in a barrier step. -/
 theorem ofThread_barrier (act : Fin n → Bool) (po : Fin n → Nat) (k : EventKind) (m : Scope)
@@ -394,123 +376,72 @@ theorem ofThread_barrier (act : Fin n → Bool) (po : Fin n → Nat) (k : EventK
   rw [hf, lanes_filter_eq]
   split <;> rfl
 
-/-- A lane step that is not undefined is one step of `laneF`, and concerns no other lane. -/
-theorem laneStep_free (hg : onlyBarriers prog = true) (hm : env.memMode = .free) {c : Core n}
-    (hM : SameShape c.mem M) {t : Fin n} (hr : (c.threads t).running = true) {rv : Oracle}
-    (hub : (laneStep env prog t rv c).1.ub = none) :
-    SameShape (laneStep env prog t rv c).1.mem M ∧
-    laneF prog M rv (c.threads t) = some ((laneStep env prog t rv c).1.threads t,
-      (ofThread (laneStep env prog t rv c).2 (env.tid t)).map erase) ∧
+/-- A program point where lanes meet: a collective or a control barrier. -/
+def Meeting (prog : Prog) (x : Dyn × Nat) : Prop := classAt prog x.1.label x.2 = .subgroup
+
+instance (prog : Prog) (x : Dyn × Nat) : Decidable (Meeting prog x) := by unfold Meeting; infer_instance
+
+/-- Where a lane is. -/
+def here (th : Thread) : Dyn × Nat := (th.dyn, th.pc)
+
+/-- A lane step elsewhere is one step of `laneF`, and concerns no other lane. It is undefined only if
+`laneF` is. -/
+theorem laneStep_free (hm : env.memMode = .free) {c : Core n} (hM : SameShape c.mem M) {t : Fin n}
+    (hr : (c.threads t).running = true) (hs : ¬ Meeting prog (here (c.threads t))) {rv : Oracle}
+    {r : Thread × List LaneEvent} (hF : laneF prog M dec rv (c.threads t) = some r) :
+    (laneStep env prog t rv c).1.ub = c.ub ∧ SameShape (laneStep env prog t rv c).1.mem M ∧
+    r = ((laneStep env prog t rv c).1.threads t, (ofThread (laneStep env prog t rv c).2 (env.tid t)).map erase) ∧
     ∀ u, u ≠ t → (laneStep env prog t rv c).1.threads u = c.threads u ∧
       ofThread (laneStep env prog t rv c).2 (env.tid u) = [] := by
   have hx := laneExec_free (prog := prog) hM rv (c.threads t)
-  -- the lane is not at a subgroup instruction, where `laneExec` is undefined
-  have key : ∀ {r}, laneExec prog .free rv (c.threads t) c.mem = .ok r →
-      laneF prog M rv (c.threads t) = match laneExec prog .free rv (c.threads t) M with
-        | .ub _ => none
-        | .ok (th', _, evs) => some ({ th' with po := th'.po + evs.length }, evs.map laneEvent) := by
-    intro r hok
-    unfold laneF
-    rw [hr]
-    split
-    · contradiction
-    · rename_i hsite; unfold laneExec at hok; rw [hsite] at hok; cases hok
-    · rename_i hsite; exact absurd hsite (no_group hg)
-    · rfl
-  unfold laneStep at hub ⊢
-  rw [hm] at hub ⊢
-  split at hub
-  · cases hub
-  · rename_i th mem evs hok
+  have hF' : (match laneExec prog .free rv (c.threads t) M with
+      | .ub _ => none
+      | .ok (th', _, evs) => some ({ th' with po := th'.po + evs.length }, evs.map laneEvent)) = some r := by
+    unfold laneF at hF
+    rw [hr] at hF
+    split at hF
+    · cases hF
+    · rename_i hsite; exact absurd (by simp only [Meeting, here, classAt, hsite, Instr.cls]) hs
+    · rename_i hsite; exact absurd (by simp only [Meeting, here, classAt, hsite, Instr.cls]) hs
+    · exact hF
+  split at hF'
+  · cases hF'
+  rename_i b1 b2 b3 hM'
+  cases hF'
+  rw [hM'] at hx
+  unfold laneStep
+  rw [hm]
+  cases hok : laneExec prog .free rv (c.threads t) c.mem with
+  | ub => rw [hok] at hx; cases hx
+  | ok a =>
+    obtain ⟨a1, a2, a3⟩ := a
     rw [hok] at hx
-    simp only
-    cases hM' : laneExec prog .free rv (c.threads t) M with
-    | ub r => rw [hM'] at hx; cases hx
-    | ok a =>
-      obtain ⟨a1, a2, a3⟩ := a
-      rw [hM'] at hx
-      obtain ⟨h1, h2, h3, -⟩ := hx
-      simp only at h1 h2 h3
-      subst h1 h2
-      refine ⟨h3.trans hM, ?_, fun u hu => ⟨by simp [setLane, hu], ?_⟩⟩
-      · rw [key hok, hM', ofThread_emits, ite_eq_left rfl, erase_emits t _ (laneExec_kind hok)]
-        simp [setLane]
-      · rw [ofThread_emits, ite_eq_right hu]
-
-/-- A step that is not undefined advances the lanes that take part by one step of `laneF`. -/
-theorem Lanes.step (hg : onlyBarriers prog = true) (hm : env.memMode = .free) {s s' s'' : State n}
-    {tr ev : List Emit} {c : Choice n} (h : Lanes env prog M s tr s')
-    (hs : Simt.step SSO env prog s' c = some (s'', ev)) (hub : s''.core.ub = none) :
-    Lanes env prog M s (tr ++ ev) s'' := by
-  -- it is enough to describe the step of each lane
-  suffices SameShape s''.core.mem M ∧ ∀ t,
-      (s''.core.threads t = s'.core.threads t ∧ ofThread ev (env.tid t) = []) ∨
-      ∃ rv, laneF prog M rv (s'.core.threads t) =
-        some (s''.core.threads t, (ofThread ev (env.tid t)).map erase) by
-    refine ⟨this.1, fun t => ?_⟩
-    obtain ⟨o, k, hk⟩ := h.lane t
-    rcases this.2 t with ⟨h1, h2⟩ | ⟨rv, h1⟩
-    · exact ⟨o, k, by rw [hk, h1, ofThread_append, h2, List.append_nil]⟩
-    · refine ⟨fun j => if j = k then rv else o j, k + 1, ?_⟩
-      rw [laneN, laneN_congr (o' := o) (fun j hj => by simp [Nat.ne_of_lt hj]), hk]
-      simp only [ite_true, h1]
-      rw [ofThread_append, List.map_append]
-  rcases sso_step hs with ⟨t, rv, -, hr, hc, rfl⟩ | ⟨t, b, i, -, hcls, hsite, hc, rfl⟩
-  · rw [hc] at hub ⊢
-    obtain ⟨h1, h2, h3⟩ := laneStep_free hg hm h.shape hr hub
-    refine ⟨h1, fun u => ?_⟩
-    by_cases hu : u = t
-    · subst hu; exact .inr ⟨rv, h2⟩
-    · exact .inl (h3 u hu)
-  · cases i <;> try cases hcls
-    · exact absurd hsite (no_group hg)
-    · rename_i x m sem
-      rw [hc] at hub ⊢
-      simp only [groupStep] at hub ⊢
-      split at hub
-      · cases hub
-      rename_i hall
-      rw [ite_eq_right hall]
-      refine ⟨h.shape, fun u => ?_⟩
-      generalize hact : s'.core.atSite (s'.core.threads t).dyn (s'.core.threads t).pc = act
-      have hev := ofThread_barrier (env := env) act (fun u => (s'.core.threads u).po)
-        (.controlBarrier s'.core.barriers x) m sem u
-      by_cases ha : act u = true
-      · refine .inr ⟨0, ?_⟩
-        have ha' := ha
-        rw [← hact] at ha'
-        simp only [Core.atSite, Bool.and_eq_true, beq_iff_eq] at ha'
-        rw [hev, ite_eq_left ha]
-        simp only [ha, ite_true]
-        unfold laneF
-        rw [ha'.1.1, ha'.1.2, ha'.2, hsite]
-        rfl
-      · exact .inl ⟨by simp [ha], by rw [hev, ite_eq_right ha]⟩
-
-/-- **A subgroup execution with free memory is a run of each lane.** -/
-theorem free_lanes (hg : onlyBarriers prog = true) (hm : env.memMode = .free) {s s' : State n}
-    {tr : List Emit} (h : Simt.Exec SSO env prog s tr s') (hM : SameShape s.core.mem M)
-    (hub : s'.core.ub = none) : Lanes env prog M s tr s' := by
-  induction h with
-  | nil => exact ⟨hM, fun t => ⟨fun _ => 0, 0, rfl⟩⟩
-  | snoc c _ hs ih => exact (ih (step_ub hs)).step hg hm hs hub
-
-/-! ## Uniform control flow -/
+    obtain ⟨h1, h2, h3, -⟩ := hx
+    simp only at h1 h2 h3
+    subst h1 h2
+    refine ⟨rfl, h3.trans hM, ?_, fun u hu => ⟨by simp [setLane, hu], ?_⟩⟩
+    · simp only
+      rw [ofThread_emits, ite_eq_left rfl, erase_emits t _ (laneExec_kind hok)]
+      simp [setLane]
+    · simp only
+      rw [ofThread_emits, ite_eq_right hu]
 
 theorem laneF_follows {rv : Oracle} {th : Thread} {r : Thread × List LaneEvent}
-    (h : laneF prog M rv th = some r) : th.follows r.1 := by
+    (h : laneF prog M dec rv th = some r) : th.follows r.1 := by
   unfold laneF at h
   split at h
   · cases h
   · cases h; exact follows_next rfl rfl rfl rfl rfl
-  · cases h
+  · split at h
+    · cases h
+    · cases h; exact follows_next rfl rfl rfl rfl rfl
   · split at h
     · cases h
     · rename_i hx; cases h; exact follows_po (laneExec_follows hx) _
 
 /-- A lane that cannot reach a dynamic block does not reach it later in its run. -/
 theorem laneN_gone {d : Dyn} {o : Nat → Oracle} {th : Thread} {k : Nat} : ∀ {j : Nat}, k ≤ j →
-    ∀ {r r' : Thread × List LaneEvent}, laneN prog M o k th = some r → laneN prog M o j th = some r' →
+    ∀ {r r' : Thread × List LaneEvent}, laneN prog M dec o k th = some r → laneN prog M dec o j th = some r' →
     r.1.gone d → r'.1.gone d
   | 0, hk, r, r', h, h', hg => by
     obtain rfl : k = 0 := by omega
@@ -529,234 +460,543 @@ theorem laneN_gone {d : Dyn} {o : Nat → Oracle} {th : Thread} {k : Nat} : ∀ 
           cases h'
           exact gone_of_follows (th' := th₂) (laneF_follows (r := (th₂, es')) h2) (laneN_gone (j := j) hx h h1 hg)
 
-/-- The program points of the first `K` steps, with the lane state after them. -/
-def laneRows (prog : Prog) (M : Mem) (o : Nat → Oracle) : Nat → Thread → Option (Thread × List (Dyn × Nat))
-  | 0, th => some (th, [])
-  | k + 1, th => match laneRows prog M o k th with
-    | none => none
-    | some (th', l) => match laneF prog M (o k) th' with
-      | none => none
-      | some (th'', _) => some (th'', l ++ [(th'.dyn, th'.pc)])
+/-! ## Lanes that meet -/
 
-theorem laneRows_spec {o : Nat → Oracle} {th : Thread} : ∀ {K : Nat} {r : Thread × List (Dyn × Nat)},
-    laneRows prog M o K th = some r → r.2.length = K ∧ (laneN prog M o K th).map (·.1) = some r.1 ∧
-      ∀ k, k < K → ∀ r', laneN prog M o k th = some r' → r.2[k]? = some (r'.1.dyn, r'.1.pc)
-  | 0, r, h => by cases h; exact ⟨rfl, rfl, fun k hk => absurd hk (Nat.not_lt_zero _)⟩
+/-- First operands of a collective, or none. -/
+def operands (args : List Id) (th : Thread) : List Value := (th.getAll args).getD []
+
+/-- With oracle `o`, the run of a lane from `th` is at `x` after `j` steps, in state `th'`. -/
+def Passes (prog : Prog) (M : Mem) (dec : Results) (o : Nat → Oracle) (th : Thread) (x : Dyn × Nat) (j : Nat)
+    (th' : Thread) : Prop :=
+  (∃ es, laneN prog M dec o j th = some (th', es)) ∧ th'.running = true ∧ here th' = x
+
+theorem Passes.congr {o o' : Nat → Oracle} {th th' : Thread} {x : Dyn × Nat} {j : Nat}
+    (h : Passes prog M dec o th x j th') (ho : ∀ i, i < j → o i = o' i) : Passes prog M dec o' th x j th' :=
+  ⟨by rw [← laneN_congr ho]; exact h.1, h.2⟩
+
+/-- **What the lanes of a subgroup have to do on their own.** `part x` are the lanes that come to the
+meeting point `x`, whatever their loads return. -/
+structure Meets (env : Env) (prog : Prog) (M : Mem) (dec : Fin n → Results) (th₀ : Fin n → Thread)
+    (part : Dyn × Nat → Fin n → Bool) : Prop where
+  /-- Each lane finishes without undefined behaviour. -/
+  finish  : ∀ t o, ∃ K r, laneN prog M (dec t) o K (th₀ t) = some r ∧ r.1.running = false
+  joins   : ∀ t o x j th, Meeting prog x → Passes prog M (dec t) o (th₀ t) x j th → part x t = true
+  reaches : ∀ t o x, Meeting prog x → part x t = true → ∃ j th, Passes prog M (dec t) o (th₀ t) x j th
+  /-- A lane passes a meeting point once. -/
+  once    : ∀ t o x j j' th th', Meeting prog x → Passes prog M (dec t) o (th₀ t) x j th →
+    Passes prog M (dec t) o (th₀ t) x j' th' → j = j'
+  /-- Barriers that need all invocations get them. -/
+  full    : ∀ x b e m s, siteAt prog x.1.label x.2 = some (.instr b (.controlBarrier e m s)) →
+    env.needsAll e = true → ∀ t u, part x t = true → part x u = true
+  /-- The collectives are defined, and their results are among those that `dec` gives. -/
+  eval    : ∀ x b r op args, siteAt prog x.1.label x.2 = some (.instr b (.group r op args)) →
+    ∀ (o : Fin n → Nat → Oracle) (j : Fin n → Nat) (ths : Fin n → Thread),
+    (∀ t, part x t = true → Passes prog M (dec t) (o t) (th₀ t) x (j t) (ths t)) →
+    ∀ t, part x t = true → ∃ rv, groupEval op (part x) (fun u => operands args (ths u)) t = .ok (dec t r rv)
+
+section
+variable {dec : Fin n → Results} {th₀ : Fin n → Thread} {part : Dyn × Nat → Fin n → Bool}
+
+/-- Lane `t`'s run with oracle `o t` has passed `x` within its first `k t` steps. -/
+def Past (prog : Prog) (M : Mem) (dec : Fin n → Results) (th₀ : Fin n → Thread) (o : Fin n → Nat → Oracle)
+    (k : Fin n → Nat) (x : Dyn × Nat) (t : Fin n) : Prop :=
+  ∃ j th, j < k t ∧ Passes prog M (dec t) (o t) (th₀ t) x j th
+
+/-- The oracle's results of the collective at `x` are those of `groupEval`. -/
+def Agreed (prog : Prog) (M : Mem) (dec : Fin n → Results) (th₀ : Fin n → Thread)
+    (part : Dyn × Nat → Fin n → Bool) (o : Fin n → Nat → Oracle) (x : Dyn × Nat) : Prop :=
+  ∀ b r op args, siteAt prog x.1.label x.2 = some (.instr b (.group r op args)) →
+    ∃ (j : Fin n → Nat) (ths : Fin n → Thread),
+      (∀ t, part x t = true → Passes prog M (dec t) (o t) (th₀ t) x (j t) (ths t)) ∧
+      ∀ t, part x t = true → groupEval op (part x) (fun u => operands args (ths u)) t = .ok (dec t r (o t (j t)))
+
+/-- What is known of a subgroup reached from lanes `th₀`: lane `t` has made `k t` steps of its run. -/
+structure Runs (env : Env) (prog : Prog) (M : Mem) (dec : Fin n → Results) (th₀ : Fin n → Thread)
+    (part : Dyn × Nat → Fin n → Bool) (tr : List Emit) (c : Core n) (o : Fin n → Nat → Oracle) (k : Fin n → Nat) :
+    Prop where
+  defined  : c.ub = none
+  shape    : SameShape c.mem M
+  lane     : ∀ t, laneN prog M (dec t) (o t) (k t) (th₀ t) =
+    some (c.threads t, (ofThread tr (env.tid t)).map erase)
+  together : ∀ x, Meeting prog x → ∀ t u, part x t = true → part x u = true →
+    Past prog M dec th₀ o k x t → Past prog M dec th₀ o k x u
+  agreed   : ∀ x t, part x t = true → Past prog M dec th₀ o k x t → Agreed prog M dec th₀ part o x
+
+/-- Give the lanes in `A` their next oracle values. -/
+def extend (o : Fin n → Nat → Oracle) (k : Fin n → Nat) (A : Fin n → Bool) (rv : Fin n → Oracle) :
+    Fin n → Nat → Oracle := fun t j => if A t = true ∧ j = k t then rv t else o t j
+
+theorem extend_old {o : Fin n → Nat → Oracle} {k : Fin n → Nat} {A : Fin n → Bool} {rv : Fin n → Oracle}
+    {t : Fin n} {j : Nat} (h : j < k t) : extend o k A rv t j = o t j := by
+  simp [extend, Nat.ne_of_lt h]
+
+theorem past_extend {o : Fin n → Nat → Oracle} {k : Fin n → Nat} {A : Fin n → Bool} {rv : Fin n → Oracle}
+    {x : Dyn × Nat} {t : Fin n} {c : Thread} {es : List LaneEvent}
+    (hl : laneN prog M (dec t) (o t) (k t) (th₀ t) = some (c, es)) (hr : A t = true → c.running = true) :
+    Past prog M dec th₀ (extend o k A rv) (fun t => if A t then k t + 1 else k t) x t ↔
+      Past prog M dec th₀ o k x t ∨ (A t = true ∧ here c = x) := by
+  constructor
+  · rintro ⟨j, th, hj, hp⟩
+    rcases Nat.lt_or_ge j (k t) with hx | hx
+    · exact .inl ⟨j, th, hx, hp.congr fun i hi => extend_old (by omega)⟩
+    · right
+      cases ha : A t
+      · simp only [ha, Bool.false_eq_true, ite_false] at hj; omega
+      · simp only [ha, ite_true] at hj
+        obtain rfl : j = k t := by omega
+        have h1 := hp.congr (o' := o t) fun i hi => extend_old hi
+        obtain ⟨⟨es', h2⟩, -, h3⟩ := h1
+        rw [hl] at h2; cases h2
+        exact ⟨rfl, h3⟩
+  · rintro (⟨j, th, hj, hp⟩ | ⟨ha, hx⟩)
+    · exact ⟨j, th, by simp only; split <;> omega, hp.congr fun i hi => (extend_old (by omega)).symm⟩
+    · refine ⟨k t, c, by simp [ha], ⟨es, ?_⟩, hr ha, hx⟩
+      rw [← hl]; exact laneN_congr fun i hi => extend_old hi
+
+theorem Agreed.extend {o : Fin n → Nat → Oracle} {k : Fin n → Nat} {A : Fin n → Bool} {rv : Fin n → Oracle}
+    (hm : Meets env prog M dec th₀ part) {x : Dyn × Nat} (hx : Meeting prog x)
+    (hp : ∀ t, part x t = true → Past prog M dec th₀ o k x t) (h : Agreed prog M dec th₀ part o x) :
+    Agreed prog M dec th₀ part (extend o k A rv) x := by
+  intro b r op args hs
+  obtain ⟨j, ths, h1, h2⟩ := h b r op args hs
+  have hlt : ∀ t, part x t = true → j t < k t := fun t ht => by
+    obtain ⟨j', th', hj', hp'⟩ := hp t ht
+    rw [hm.once t (o t) x (j t) j' _ _ hx (h1 t ht) hp']; exact hj'
+  exact ⟨j, ths, fun t ht => (h1 t ht).congr fun i hi => (extend_old (by have := hlt t ht; omega)).symm,
+    fun t ht => by rw [extend_old (hlt t ht)]; exact h2 t ht⟩
+
+/-- One step keeps `Runs`. -/
+theorem Runs.step (hm : Meets env prog M dec th₀ part) (hf : env.memMode = .free) {s s' : State n}
+    {tr ev : List Emit} {c : Choice n} {o : Fin n → Nat → Oracle} {k : Fin n → Nat}
+    (h : Runs env prog M dec th₀ part tr s.core o k) (hs : Simt.step SSO env prog s c = some (s', ev)) :
+    ∃ o' k', Runs env prog M dec th₀ part (tr ++ ev) s'.core o' k' := by
+  -- a running lane can take its next step with any oracle value
+  have next : ∀ t rv, (s.core.threads t).running = true →
+      ∃ r, laneF prog M (dec t) rv (s.core.threads t) = some r := by
+    intro t rv hr
+    have hN := h.lane t
+    let o' : Nat → Oracle := fun j => if j = k t then rv else o t j
+    obtain ⟨K, r, hr', hfin⟩ := hm.finish t o'
+    have h0 : laneN prog M (dec t) o' (k t) (th₀ t) = _ :=
+      (laneN_congr fun j hj => by simp [o', Nat.ne_of_lt hj]).trans hN
+    rcases laneN_final hr' hfin h0 with h1 | ⟨-, h1⟩
+    · have h2 := laneN_some_of_le (k := k t + 1) h1.1 (hr' ▸ rfl : (laneN prog M (dec t) o' K (th₀ t)).isSome)
+      simp only [laneN, h0] at h2
+      simp only [o', ite_true] at h2
+      cases hF : laneF prog M (dec t) rv (s.core.threads t) with
+      | none => rw [hF] at h2; cases h2
+      | some r => exact ⟨r, rfl⟩
+    · rw [← h1] at hfin; rw [hr] at hfin; cases hfin
+  -- the runs after the lanes in `A` have taken a step
+  have lane' : ∀ (A : Fin n → Bool) (rv : Fin n → Oracle),
+      (∀ t, A t = true → laneF prog M (dec t) (rv t) (s.core.threads t) =
+        some (s'.core.threads t, (ofThread ev (env.tid t)).map erase)) →
+      (∀ t, A t = false → s'.core.threads t = s.core.threads t ∧ ofThread ev (env.tid t) = []) →
+      ∀ t, laneN prog M (dec t) (extend o k A rv t) (if A t then k t + 1 else k t) (th₀ t) =
+        some (s'.core.threads t, (ofThread (tr ++ ev) (env.tid t)).map erase) := by
+    intro A rv h1 h2 t
+    have h0 : laneN prog M (dec t) (extend o k A rv t) (k t) (th₀ t) = _ :=
+      (laneN_congr fun j hj => extend_old hj).trans (h.lane t)
+    rw [ofThread_append, List.map_append]
+    cases ha : A t
+    · simp only [Bool.false_eq_true, ite_false, h0, h2 t ha, List.map_nil, List.append_nil]
+    · have : extend o k A rv t (k t) = rv t := by simp [extend, ha]
+      simp only [ite_true, laneN, h0, this, h1 t ha]
+  rcases sso_step hs with ⟨t, rv, rfl, hr, hc, rfl⟩ | ⟨t, b, i, rfl, hcls, hsite, hc, rfl⟩
+  · -- a lane on its own
+    have hnm : ¬ Meeting prog (here (s.core.threads t)) := by
+      intro hcl
+      simp only [Meeting, here] at hcl
+      simp only [Simt.step] at hs
+      simp [hcl, SimtStepPolicy.mode, Mode.laneOk] at hs
+    obtain ⟨r, hF⟩ := next t rv hr
+    obtain ⟨h0, h1, h2, h3⟩ := laneStep_free (env := env) hf h.shape hr hnm hF
+    rw [← hc] at h0 h1 h2 h3
+    have hA : ∀ u : Fin n, (u == t) = true → (s.core.threads u).running = true := fun u hu => by
+      rw [beq_iff_eq.mp hu]; exact hr
+    have hpast : ∀ x, Meeting prog x → ∀ u,
+        (Past prog M dec th₀ (extend o k (· == t) fun _ => rv) (fun u => if (u == t) = true then k u + 1 else k u) x u ↔
+          Past prog M dec th₀ o k x u) := by
+      intro x hx u
+      rw [past_extend (h.lane u) (hA u)]
+      refine ⟨fun hp => hp.resolve_right fun ⟨hu, he⟩ => hnm ?_, .inl⟩
+      rw [← beq_iff_eq.mp hu, he]; exact hx
+    refine ⟨extend o k (· == t) fun _ => rv, _, h0.trans h.defined, h1, lane' (· == t) (fun _ => rv) ?_ ?_, ?_, ?_⟩
+    · intro u hu; obtain rfl := beq_iff_eq.mp hu; rw [hF, h2]
+    · intro u hu; exact h3 u (by simpa using hu)
+    · intro x hx u v hu hv hp
+      exact (hpast x hx v).2 (h.together x hx u v hu hv ((hpast x hx u).1 hp))
+    · intro x u hu hp b r op args hsx
+      have hx : Meeting prog x := by simp only [Meeting, classAt, hsx, Instr.cls]
+      have hp' := (hpast x hx u).1 hp
+      exact (h.agreed x u hu hp').extend hm hx (fun v hv => h.together x hx u v hu hv hp') b r op args hsx
+  · -- a meeting
+    obtain ⟨hr, hal⟩ : (s.core.threads t).running = true ∧
+        s.core.aligned (s.core.threads t).dyn (s.core.threads t).pc = true := by
+      simp only [Simt.step] at hs
+      split at hs
+      · rename_i hen; simp only [Bool.and_eq_true] at hen; exact ⟨hen.1.2, hen.2⟩
+      · cases hs
+    generalize hx' : here (s.core.threads t) = x
+    have hd : (s.core.threads t).dyn = x.1 := by rw [← hx']; rfl
+    have hpc : (s.core.threads t).pc = x.2 := by rw [← hx']; rfl
+    rw [hd, hpc] at hal hsite hc lane' ⊢
+    have hx : Meeting prog x := by simp only [Meeting, classAt, hsite, hcls]
+    have hN := fun u => h.lane u
+    have at_ : ∀ {u}, s.core.atSite x.1 x.2 u = true ↔
+        (s.core.threads u).running = true ∧ here (s.core.threads u) = x := by
+      intro u
+      simp only [Core.atSite, Bool.and_eq_true, beq_iff_eq, here, Prod.ext_iff, and_assoc]
+    have pass : ∀ {u}, s.core.atSite x.1 x.2 u = true →
+        Passes prog M (dec u) (o u) (th₀ u) x (k u) (s.core.threads u) :=
+      fun hu => ⟨⟨_, hN _⟩, at_.1 hu⟩
+    have part_t : part x t = true := hm.joins t (o t) x _ _ hx (pass (at_.2 ⟨hr, hx'⟩))
+    have not_past : ∀ u, part x u = true → ¬ Past prog M dec th₀ o k x u := by
+      intro u hu hp
+      obtain ⟨j, th, hj, hp'⟩ := h.together x hx u t hu part_t hp
+      have := hm.once t (o t) x _ _ _ _ hx hp' (pass (at_.2 ⟨hr, hx'⟩))
+      omega
+    -- the lanes that take part are those that ever come here
+    have hact : s.core.atSite x.1 x.2 = part x := by
+      funext u
+      rw [Bool.eq_iff_iff]
+      refine ⟨fun hu => hm.joins u (o u) x _ _ hx (pass hu), fun hu => ?_⟩
+      obtain ⟨j, th, hp⟩ := hm.reaches u (o u) x hx hu
+      have hj : k u ≤ j := Nat.le_of_not_lt fun hj => not_past u hu ⟨j, th, hj, hp⟩
+      obtain ⟨⟨es, hj'⟩, hrun, hat⟩ := hp
+      rcases Nat.eq_or_lt_of_le hj with rfl | hlt
+      · rw [hN u] at hj'; cases hj'; exact at_.2 ⟨hrun, hat⟩
+      have hru := laneN_running (hN u) hj' hlt
+      simp only [Core.aligned, List.all_eq_true, List.mem_finRange, forall_const] at hal
+      have hau := hal u
+      simp only at hru
+      simp only [hru, Bool.not_true, Bool.false_or] at hau
+      split at hau
+      · rename_i hd'
+        exact at_.2 ⟨hru, Prod.ext hd' (by simpa [here] using hau)⟩
+      · rename_i hd'
+        rcases laneN_gone hj (hN u) hj' (.inr ⟨hd', by simpa using hau⟩) with h3 | h3
+        · simp only at h3; rw [hrun] at h3; cases h3
+        · exact absurd (congrArg Prod.fst hat) h3.1
+    rw [hact] at hc lane' ⊢
+    have run_part : ∀ u, part x u = true → (s.core.threads u).running = true ∧ here (s.core.threads u) = x :=
+      fun u hu => at_.1 (by rw [hact]; exact hu)
+    have pass' : ∀ u, part x u = true → Passes prog M (dec u) (o u) (th₀ u) x (k u) (s.core.threads u) :=
+      fun u hu => pass (by rw [hact]; exact hu)
+    -- what is left to show once the step of each lane is known
+    have finish : ∀ rv : Fin n → Oracle, s'.core.ub = none → SameShape s'.core.mem M →
+        (∀ u, part x u = true → laneF prog M (dec u) (rv u) (s.core.threads u) =
+          some (s'.core.threads u, (ofThread (groupStep env i (part x) s.core).2 (env.tid u)).map erase)) →
+        (∀ u, part x u = false → s'.core.threads u = s.core.threads u ∧
+          ofThread (groupStep env i (part x) s.core).2 (env.tid u) = []) →
+        (∀ b r op args, siteAt prog x.1.label x.2 = some (.instr b (.group r op args)) → ∀ u, part x u = true →
+          groupEval op (part x) (fun v => operands args (s.core.threads v)) u = .ok (dec u r (rv u))) →
+        ∃ o' k', Runs env prog M dec th₀ part (tr ++ (groupStep env i (part x) s.core).2) s'.core o' k' := by
+      intro rv h1 h2 h3 h4 h5
+      have hpast : ∀ y u, (Past prog M dec th₀ (extend o k (part x) rv) (fun u => if part x u = true then k u + 1 else k u) y u ↔
+          Past prog M dec th₀ o k y u ∨ (part x u = true ∧ x = y)) := by
+        intro y u
+        rw [past_extend (hN u) fun hu => (run_part u hu).1]
+        exact or_congr_right ⟨fun ⟨a, b⟩ => ⟨a, (run_part u a).2.symm.trans b⟩, fun ⟨a, b⟩ => ⟨a, (run_part u a).2.trans b⟩⟩
+      refine ⟨extend o k (part x) rv, _, h1, h2, lane' (part x) rv h3 h4, ?_, ?_⟩
+      · intro y hy u v hu hv hp
+        rw [hpast] at hp ⊢
+        rcases hp with hp | ⟨-, rfl⟩
+        · exact .inl (h.together y hy u v hu hv hp)
+        · exact .inr ⟨hv, rfl⟩
+      · intro y u hu hp b r op args hsy
+        have hy : Meeting prog y := by simp only [Meeting, classAt, hsy, Instr.cls]
+        rw [hpast] at hp
+        rcases hp with hp | ⟨-, rfl⟩
+        · exact (h.agreed y u hu hp).extend hm hy (fun v hv => h.together y hy u v hu hv hp) b r op args hsy
+        · refine ⟨k, s.core.threads, fun v hv => (pass' v hv).congr fun i hi => (extend_old hi).symm, fun v hv => ?_⟩
+          rw [h5 b r op args hsy v hv]
+          simp [extend, hv]
+    cases i <;> try cases hcls
+    · -- a collective
+      rename_i r op args
+      have hev := hm.eval x b r op args hsite o k s.core.threads pass'
+      have hargs : ∀ u, part x u = true → ∃ vs, (s.core.threads u).getAll args = .ok vs := by
+        intro u hu
+        obtain ⟨hru, hu'⟩ := run_part u hu
+        obtain ⟨r', hF⟩ := next u 0 hru
+        have hsu : siteAt prog (s.core.threads u).dyn.label (s.core.threads u).pc = some (.instr b (.group r op args)) := by
+          rw [show (s.core.threads u).dyn = x.1 from congrArg Prod.fst hu',
+            show (s.core.threads u).pc = x.2 from congrArg Prod.snd hu']
+          exact hsite
+        unfold laneF at hF
+        rw [hru, hsu] at hF
+        simp only at hF
+        split at hF
+        · cases hF
+        · rename_i vs hvs; exact ⟨vs, hvs⟩
+      let rv : Fin n → Oracle := fun u => if hu : part x u = true then Classical.choose (hev u hu) else 0
+      have hrv : ∀ u, part x u = true →
+          groupEval op (part x) (fun v => operands args (s.core.threads v)) u = .ok (dec u r (rv u)) := by
+        intro u hu
+        simp only [rv, hu, dite_true]
+        exact Classical.choose_spec (hev u hu)
+      have none_ub : ∀ {α : Type} (f : Fin n → Res α), (∀ u, part x u = true → ∃ a, f u = .ok a) →
+          firstUb f (lanes (part x)) = none := by
+        intro α f hf
+        unfold firstUb
+        rw [List.findSome?_eq_none_iff]
+        intro u hu
+        obtain ⟨a, ha⟩ := hf u (mem_lanes.mp hu)
+        rw [ha]; rfl
+      have e1 := none_ub _ hargs
+      have e2 := none_ub (groupEval op (part x) fun v => operands args (s.core.threads v)) fun u hu => ⟨_, hrv u hu⟩
+      let after : Fin n → Thread := fun u =>
+        if part x u = true then
+          (s.core.threads u).def_ r
+            ((groupEval op (part x) (fun v => operands args (s.core.threads v)) u).getD (.scalar .poison))
+        else s.core.threads u
+      have hstep : groupStep env (.group r op args) (part x) s.core = ({ s.core with threads := after }, []) := by
+        simp only [groupStep, e1]
+        simp only [show (fun u => ((s.core.threads u).getAll args).getD []) =
+          fun v => operands args (s.core.threads v) from rfl, e2]
+        rfl
+      rw [hstep] at hc
+      refine finish rv (by rw [hc]; exact h.defined) (by rw [hc]; exact h.shape) (fun u hu => ?_) (fun u hu => ?_)
+        (fun b' r' op' args' hs' u hu => ?_)
+      · obtain ⟨hru, hu'⟩ := run_part u hu
+        obtain ⟨vs, hvs⟩ := hargs u hu
+        have hsu : siteAt prog (s.core.threads u).dyn.label (s.core.threads u).pc = some (.instr b (.group r op args)) := by
+          rw [show (s.core.threads u).dyn = x.1 from congrArg Prod.fst hu',
+            show (s.core.threads u).pc = x.2 from congrArg Prod.snd hu']
+          exact hsite
+        unfold laneF
+        rw [hru, hsu, hc, hstep]
+        simp only [after, hvs, hu, ite_true, hrv u hu, Res.getD, ofThread, List.filter_nil, List.map_nil]
+      · rw [hc, hstep]; simp [after, hu, ofThread]
+      · rw [hsite] at hs'; cases hs'; exact hrv u hu
+    · -- a control barrier
+      rename_i e m sem
+      have hok : ¬ ((env.needsAll e && s.core.missing (part x)) = true) := by
+        intro hbad
+        rw [Bool.and_eq_true] at hbad
+        have hall := hm.full x b e m sem hsite hbad.1 t
+        have h2 := hbad.2
+        simp only [Core.missing, List.any_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h2
+        obtain ⟨u, -, -, hu⟩ := h2
+        rw [hall u part_t] at hu; cases hu
+      let after : Fin n → Thread := fun u =>
+        if part x u = true then { s.core.threads u with pc := (s.core.threads u).pc + 1, po := (s.core.threads u).po + 1 }
+        else s.core.threads u
+      have hstep : groupStep env (.controlBarrier e m sem) (part x) s.core =
+          ({ s.core with threads := after, barriers := s.core.barriers + 1 },
+            (lanes (part x)).map fun (u : Fin n) =>
+              Emit.mk (env.tid u) (s.core.threads u).po (.controlBarrier s.core.barriers e) m sem false) := by
+        simp only [groupStep]; exact ite_eq_right hok
+      rw [hstep] at hc
+      refine finish (fun _ => 0) (by rw [hc]; exact h.defined) (by rw [hc]; exact h.shape) (fun u hu => ?_)
+        (fun u hu => ?_) (fun b' r' op' args' hs' => by rw [hsite] at hs'; cases hs')
+      · obtain ⟨hru, hu'⟩ := run_part u hu
+        have hsu : siteAt prog (s.core.threads u).dyn.label (s.core.threads u).pc =
+            some (.instr b (.controlBarrier e m sem)) := by
+          rw [show (s.core.threads u).dyn = x.1 from congrArg Prod.fst hu',
+            show (s.core.threads u).pc = x.2 from congrArg Prod.snd hu']
+          exact hsite
+        have hev := ofThread_barrier (env := env) (part x) (fun u => (s.core.threads u).po)
+          (.controlBarrier s.core.barriers e) m sem u
+        unfold laneF
+        rw [hru, hsu, hc, hstep]
+        simp only [after, hu, ite_true] at hev ⊢
+        rw [hev]; simp only [hru]; rfl
+      · have hev := ofThread_barrier (env := env) (part x) (fun u => (s.core.threads u).po)
+          (.controlBarrier s.core.barriers e) m sem u
+        rw [hc, hstep]
+        simp only [after, hu, Bool.false_eq_true, ite_false] at hev ⊢
+        exact ⟨trivial, hev⟩
+
+/-- **A subgroup execution with free memory is a run of each lane, and the lanes agree on the results of
+collectives.** It is never undefined. -/
+theorem subgroup_runs (hf : env.memMode = .free) {s s' : State n} (hm : Meets env prog M dec s.core.threads part)
+    (hM : SameShape s.core.mem M) (hub : s.core.ub = none) {tr : List Emit}
+    (h : Simt.Exec SSO env prog s tr s') :
+    ∃ o k, Runs env prog M dec s.core.threads part tr s'.core o k := by
+  induction h with
+  | nil => exact ⟨fun _ _ => 0, fun _ => 0, hub, hM, fun _ => rfl,
+      fun _ _ _ _ _ _ ⟨_, _, h, _⟩ => absurd h (Nat.not_lt_zero _),
+      fun _ _ _ ⟨_, _, h, _⟩ => absurd h (Nat.not_lt_zero _)⟩
+  | snoc c _ hs ih => obtain ⟨o, k, h⟩ := ih; exact h.step hm hf hs
+
+/-- **Lanes that meet are safe under every subgroup model.** -/
+theorem Meets.safe (hf : env.memMode = .free) {s : State n} (hm : Meets env prog M dec s.core.threads part)
+    (hM : SameShape s.core.mem M) (hub : s.core.ub = none) (pol : SimtStepPolicy) : Safe pol env prog s :=
+  safe_of_safe_sso (fun _ _ h => let ⟨_, _, hr⟩ := subgroup_runs hf hm hM hub h; hr.defined) pol
+
+/-- In an execution to the end every lane has made its whole run, and all collectives agree. -/
+theorem Runs.complete (hm : Meets env prog M dec th₀ part) {tr : List Emit} {c : Core n}
+    {o : Fin n → Nat → Oracle} {k : Fin n → Nat} (h : Runs env prog M dec th₀ part tr c o k) (hd : c.done) :
+    (∀ t K r, laneN prog M (dec t) (o t) K (th₀ t) = some r → r.1.running = false →
+      r = (c.threads t, (ofThread tr (env.tid t)).map erase)) ∧
+    ∀ x t, part x t = true → Meeting prog x → Agreed prog M dec th₀ part o x := by
+  refine ⟨fun t K r hr hf => ?_, fun x t ht hx => ?_⟩
+  · rcases laneN_final hr hf (h.lane t) with h1 | h1
+    · have := h1.2; simp only [hd t] at this; cases this
+    · exact h1.2.symm
+  · obtain ⟨j, th, hp⟩ := hm.reaches t (o t) x hx ht
+    refine h.agreed x t ht ⟨j, th, ?_, hp⟩
+    obtain ⟨⟨es, hj⟩, hrun, -⟩ := hp
+    rcases laneN_final (h.lane t) (hd t) hj with h1 | h1
+    · exact h1.1
+    · have := h1.2; cases this; rw [hd t] at hrun; cases hrun
+
+/-! ## Paths that do not depend on the loads -/
+
+end
+
+/-- `laneN` together with the meeting points of the lane, last first, each with the number of the step there. -/
+def laneTrail (prog : Prog) (M : Mem) (dec : Results) (o : Nat → Oracle) :
+    Nat → Thread → Option (Thread × List LaneEvent × List ((Dyn × Nat) × Nat))
+  | 0, th => some (th, [], [])
+  | k + 1, th => match laneTrail prog M dec o k th with
+    | none => none
+    | some (th', es, l) => match laneF prog M dec (o k) th' with
+      | none => none
+      | some (th'', es') => some (th'', es ++ es', if Meeting prog (here th') then (here th', k) :: l else l)
+
+/-- Is the lane still running after `K` steps, what events has it made, and where has it met other lanes. -/
+def laneRows (prog : Prog) (M : Mem) (dec : Results) (o : Nat → Oracle) (K : Nat) (th : Thread) :
+    Option (Bool × List LaneEvent × List ((Dyn × Nat) × Nat)) :=
+  (laneTrail prog M dec o K th).map fun r => (r.1.running, r.2.1, r.2.2.reverse)
+
+theorem laneTrail_spec {o : Nat → Oracle} {th : Thread} : ∀ {K : Nat}
+    {r : Thread × List LaneEvent × List ((Dyn × Nat) × Nat)}, laneTrail prog M dec o K th = some r →
+    laneN prog M dec o K th = some (r.1, r.2.1) ∧
+      ∀ x k, (x, k) ∈ r.2.2 ↔ k < K ∧ Meeting prog x ∧ ∃ r', laneN prog M dec o k th = some r' ∧ here r'.1 = x
+  | 0, r, h => by cases h; exact ⟨rfl, fun x k => by simp⟩
   | K + 1, r, h => by
-    simp only [laneRows] at h
+    simp only [laneTrail] at h
     split at h
     · cases h
-    · rename_i th' l h1
-      obtain ⟨g1, g2, g3⟩ := laneRows_spec h1
-      have g1 : l.length = K := g1
+    · rename_i th' es l h1
+      obtain ⟨g2, g3⟩ := laneTrail_spec h1
       split at h
       · cases h
-      · rename_i th'' es h2
+      · rename_i th'' es' h2
         cases h
-        simp only [Option.map_eq_some_iff] at g2
-        obtain ⟨⟨a, b⟩, g2, rfl⟩ := g2
-        refine ⟨by simp [g1], by simp [laneN, g2, h2], fun k hk r' hr' => ?_⟩
-        rcases Nat.lt_or_ge k K with hx | hx
-        · rw [List.getElem?_append_left (by omega)]; exact g3 k hx r' hr'
-        · obtain rfl : k = K := by omega
-          rw [g2] at hr'; cases hr'
-          rw [List.getElem?_append_right (by omega), g1]; simp
-
-/-- The barriers that need all launched lanes. -/
-def IsBarrier (env : Env) (prog : Prog) (x : Dyn × Nat) : Prop := ∃ b e m sem,
-  siteAt prog x.1.label x.2 = some (.instr b (.controlBarrier e m sem)) ∧ env.needsAll e = true
-
-/-- Each lane `t` has made `k t` steps, and no lane has passed a barrier before another. -/
-structure Tracks (env : Env) (prog : Prog) (M : Mem) (row : Nat → Dyn × Nat) (s s' : State n) (k : Fin n → Nat) :
-    Prop where
-  lane : ∀ t, ∃ o es, laneN prog M o (k t) (s.core.threads t) = some (s'.core.threads t, es)
-  together : ∀ c, IsBarrier env prog (row c) → ∀ t u, c < k t → c < k u
-
-/-- **Lanes that finish without undefined behaviour on their own, along the same program points, do so
-together.** If for every oracle each lane finishes after `K` steps, passing the points `row`, then no
-execution of the subgroup, under any policy, is undefined. The points must agree, because a barrier that
-some invocation does not execute is undefined. -/
-theorem free_safe (hg : onlyBarriers prog = true) (hm : env.memMode = .free) {s : State n}
-    (hM : SameShape s.core.mem M) (hub : s.core.ub = none)
-    {K : Nat} {row : Nat → Dyn × Nat}
-    (hK : ∀ t o, ∃ r, laneN prog M o K (s.core.threads t) = some r ∧ r.1.running = false)
-    (hrow : ∀ t o k r, k < K → laneN prog M o k (s.core.threads t) = some r → (r.1.dyn, r.1.pc) = row k)
-    (pol : SimtStepPolicy) : Safe pol env prog s := by
-  refine safe_of_safe_sso (fun tr s' he => ?_) pol
-  suffices s'.core.ub = none ∧ SameShape s'.core.mem M ∧ ∃ k, Tracks env prog M row s s' k from this.1
-  induction he with
-  | nil => exact ⟨hub, hM, fun _ => 0, fun t => ⟨fun _ => 0, [], rfl⟩, fun _ _ _ _ h => h⟩
-  | @snoc tr ev s' s'' c hx hs ih =>
-    obtain ⟨hub', hM', k, hk⟩ := ih
-    -- a running lane has steps left and is at its row
-    have here : ∀ t, (s'.core.threads t).running = true → k t < K ∧
-        ((s'.core.threads t).dyn, (s'.core.threads t).pc) = row (k t) := by
-      intro t hr
-      obtain ⟨o, es, h⟩ := hk.lane t
-      rcases laneN_final (hK t) h with h1 | h1
-      · exact ⟨h1.1, hrow t o _ _ h1.1 h⟩
-      · rw [hr] at h1; cases h1.2
-    -- advancing the lanes in `A`, one oracle value each
-    have advance : ∀ (A : Fin n → Bool), (∀ t, A t = true → ∃ rv es, laneF prog M rv (s'.core.threads t) =
-        some (s''.core.threads t, es)) → (∀ t, A t = false → s''.core.threads t = s'.core.threads t) →
-        (∀ c, IsBarrier env prog (row c) → ∀ t u, c < (if A t then k t + 1 else k t) →
-          c < (if A u then k u + 1 else k u)) →
-        ∃ k', Tracks env prog M row s s'' k' := by
-      intro A h1 h2 h3
-      refine ⟨fun t => if A t then k t + 1 else k t, fun t => ?_, h3⟩
-      obtain ⟨o, es, h⟩ := hk.lane t
-      cases ha : A t
-      · exact ⟨o, es, by simp only [Bool.false_eq_true, ite_false, h, h2 t ha]⟩
-      · obtain ⟨rv, es', hF⟩ := h1 t ha
-        refine ⟨fun j => if j = k t then rv else o j, es ++ es', ?_⟩
-        simp only [ite_true]
-        rw [laneN, laneN_congr (o' := o) (fun j hj => by simp [Nat.ne_of_lt hj]), h]
-        simp only [ite_true, hF]
-    rcases sso_step hs with ⟨t, rv, rfl, hr, hc, -⟩ | ⟨t, b, i, rfl, hcls, hsite, hc, -⟩
-    · obtain ⟨hlt, hat⟩ := here t hr
-      have hnb : ¬ classAt prog (s'.core.threads t).dyn.label (s'.core.threads t).pc = .subgroup := by
-        intro hcl
-        simp only [Simt.step] at hs
-        simp [hcl, SimtStepPolicy.mode, Mode.laneOk] at hs
-      have hub'' : (laneStep env prog t rv s'.core).1.ub = none := by
-        -- run on with this step's oracle value
-        obtain ⟨o, es, hN⟩ := hk.lane t
-        let o' : Nat → Oracle := fun j => if j = k t then rv else o j
-        obtain ⟨r, hr', -⟩ := hK t o'
-        have h1 := laneN_some_of_le (k := k t + 1) hlt
-          (show (laneN prog M o' K (s.core.threads t)).isSome by rw [hr']; rfl)
-        rw [laneN, laneN_congr (o' := o) (fun j hj => by simp [o', Nat.ne_of_lt hj]), hN] at h1
-        simp only [o', ite_true] at h1
-        have hx' := laneExec_free (prog := prog) hM' rv (s'.core.threads t)
-        unfold laneStep
-        rw [hm]
+        refine ⟨by simp only [laneN, g2, h2], fun x k => ?_⟩
+        have new : (∃ r', laneN prog M dec o K th = some r' ∧ here r'.1 = x) ↔ here th' = x :=
+          ⟨fun ⟨r', h3, h4⟩ => by rw [g2] at h3; cases h3; exact h4, fun h => ⟨_, g2, h⟩⟩
+        have old := g3 x k
+        simp only at old
         split
-        · rename_i r' hu
-          exfalso
-          rw [hu] at hx'
-          cases hM'' : laneExec prog .free rv (s'.core.threads t) M with
-          | ok a => rw [hM''] at hx'; cases hx'
-          | ub r'' =>
-            unfold laneF at h1
-            rw [hr] at h1
-            split at h1
-            · simp at h1
-            · rename_i hF
-              split at hF
-              · cases hF
-              · rename_i hx; exact hnb (by simp only [classAt, hx, Instr.cls])
-              · cases hF
-              · rw [hM''] at hF; cases hF
-        · exact hub'
-      obtain ⟨h1, h2, h3⟩ := laneStep_free hg hm hM' hr hub''
-      rw [← hc] at hub'' h1 h2 h3
-      refine ⟨hub'', h1, advance (fun u => u == t) (fun u hu => ?_) (fun u hu => ?_) ?_⟩
-      · obtain rfl := beq_iff_eq.mp hu; exact ⟨rv, _, h2⟩
-      · exact (h3 u (by simpa using hu)).1
-      · intro c hb u v hcu
-        have hne : c ≠ k t := by
-          rintro rfl
-          obtain ⟨b, e, m, sem, hb, -⟩ := hb
-          rw [← hat] at hb
-          exact hnb (by simp only at hb; simp only [classAt, hb, Instr.cls])
-        have hcu' : c < k u := by
-          by_cases h : u = t
-          · subst h; simp only [beq_self_eq_true, ite_true] at hcu; omega
-          · simpa [h] using hcu
-        have := hk.together c hb u v hcu'
-        split <;> omega
-    · cases i <;> try cases hcls
-      · exact absurd hsite (no_group hg)
-      · rename_i e m sem
-        obtain ⟨hr, hal⟩ : (s'.core.threads t).running = true ∧
-            s'.core.aligned (s'.core.threads t).dyn (s'.core.threads t).pc = true := by
-          simp only [Simt.step] at hs
-          split at hs
-          · rename_i hen; simp only [Bool.and_eq_true] at hen; exact ⟨hen.1.2, hen.2⟩
-          · cases hs
-        obtain ⟨hlt, hat⟩ := here t hr
-        -- a lane at the barrier is at its row
-        have at_row : ∀ u, s'.core.atSite (s'.core.threads t).dyn (s'.core.threads t).pc u = true →
-            row (k u) = row (k t) := by
-          intro u hu
-          simp only [Core.atSite, Bool.and_eq_true, beq_iff_eq] at hu
-          rw [← (here u hu.1.1).2, ← hat, hu.1.2, hu.2]
-        have bar : env.needsAll e = true → IsBarrier env prog (row (k t)) := fun hn => by
-          rw [← hat]; exact ⟨b, e, m, sem, hsite, hn⟩
-        have all : env.needsAll e = true → ∀ u,
-            s'.core.atSite (s'.core.threads t).dyn (s'.core.threads t).pc u = true := by
-          intro hn u
-          have hku : k u ≤ k t := Nat.le_of_not_lt fun h => Nat.lt_irrefl _ (hk.together _ (bar hn) u t h)
-          obtain ⟨o, es, hN⟩ := hk.lane u
-          have hru : (s'.core.threads u).running = true := by
-            rcases laneN_final (hK u) hN with h1 | h1
-            · exact h1.2
-            · omega
-          simp only [Core.aligned, List.all_eq_true, List.mem_finRange, forall_const] at hal
-          have hau := hal u
-          simp only [hru, Bool.not_true, Bool.false_or] at hau
-          split at hau
-          · rename_i hd
-            simp only [beq_iff_eq] at hau
-            simp only [Core.atSite, hru, hd, hau, beq_self_eq_true, Bool.and_self]
-          · rename_i hd
-            exfalso
-            obtain ⟨r, hr', -⟩ := hK u o
-            obtain ⟨r, hN'⟩ := Option.isSome_iff_exists.mp (laneN_some_of_le (k := k t) (Nat.le_of_lt hlt)
-              (show (laneN prog M o K (s.core.threads u)).isSome by rw [hr']; rfl))
-            have hgone := laneN_gone hku hN hN' (.inr ⟨hd, by simpa using hau⟩)
-            have h2 := hrow u o _ _ hlt hN'
-            rw [← hat] at h2
-            rcases hgone with h3 | h3
-            · rcases laneN_final (hK u) hN' with h4 | h4
-              · rw [h3] at h4; cases h4.2
-              · omega
-            · exact h3.1 (congrArg Prod.fst h2)
-        have hok : ¬ ((env.needsAll e && s'.core.missing
-            (s'.core.atSite (s'.core.threads t).dyn (s'.core.threads t).pc)) = true) := by
-          intro h
-          rw [Bool.and_eq_true] at h
-          have h2 := h.2
-          simp only [Core.missing, all h.1, Bool.not_true, Bool.and_false, List.any_eq_true, Bool.false_eq_true,
-            and_false, exists_false] at h2
-        simp only [groupStep] at hc
-        rw [ite_eq_right hok] at hc
-        rw [hc]
-        refine ⟨hub', hM', ?_⟩
-        refine advance (s'.core.atSite (s'.core.threads t).dyn (s'.core.threads t).pc)
-          (fun u hu => ⟨0, [⟨.controlBarrier 0 e, m, sem, false⟩], ?_⟩) (fun u hu => ?_) ?_
-        · have ha := hu
-          simp only [Core.atSite, Bool.and_eq_true, beq_iff_eq] at ha
-          rw [hc]
-          simp only [hu, ite_true]
-          unfold laneF
-          rw [ha.1.1, ha.1.2, ha.2, hsite]
-        · rw [hc]; simp only [hu, Bool.false_eq_true, ite_false]
-        · intro c hb u v hcu
-          by_cases hn : env.needsAll e = true
-          · simp only [all hn, ite_true] at hcu ⊢
-            rcases Nat.lt_or_ge c (k u) with h | h
-            · exact Nat.lt_succ_of_lt (hk.together c hb u v h)
-            · refine Nat.lt_of_not_le fun h' => ?_
-              have h3 : IsBarrier env prog (row (k v)) := by rw [at_row v (all hn v)]; exact bar hn
-              exact Nat.lt_irrefl _ (hk.together _ h3 u v (by omega))
-          · have hcu' : c < k u := by
-              split at hcu
-              · rename_i ha
-                have hne : c ≠ k u := by
-                  rintro rfl
-                  rw [at_row u ha, ← hat] at hb
-                  obtain ⟨b', e', m', sem', h1, h2⟩ := hb
-                  simp only at h1
-                  rw [hsite] at h1
-                  cases h1
-                  exact hn h2
-                omega
-              · exact hcu
-            have := hk.together c hb u v hcu'
-            split <;> omega
+        · rename_i hm
+          rw [List.mem_cons, old, Prod.mk.injEq]
+          constructor
+          · rintro (⟨rfl, rfl⟩ | ⟨h3, h4⟩)
+            · exact ⟨by omega, hm, new.2 rfl⟩
+            · exact ⟨by omega, h4⟩
+          · rintro ⟨h3, h4, h5⟩
+            rcases Nat.lt_or_ge k K with hx | hx
+            · exact .inr ⟨hx, h4, h5⟩
+            · obtain rfl : k = K := by omega
+              exact .inl ⟨(new.1 h5).symm, rfl⟩
+        · rename_i hm
+          rw [old]
+          constructor
+          · rintro ⟨h3, h4⟩; exact ⟨by omega, h4⟩
+          · rintro ⟨h3, h4, h5⟩
+            rcases Nat.lt_or_ge k K with hx | hx
+            · exact ⟨hx, h4, h5⟩
+            · obtain rfl : k = K := by omega
+              rw [new.1 h5] at hm; exact absurd h4 hm
 
-#leanspv_verify_axioms free_lanes
-#leanspv_verify_axioms free_safe
+/-- What a finished run says about `laneN`: `l` has the meeting points of the lane and when it is there. -/
+theorem laneRows_spec {o : Nat → Oracle} {th : Thread} {K : Nat} {es : List LaneEvent} {l : List ((Dyn × Nat) × Nat)}
+    (h : laneRows prog M dec o K th = some (false, es, l)) :
+    (∃ th', laneN prog M dec o K th = some (th', es) ∧ th'.running = false) ∧
+      ∀ x j, Meeting prog x → ((x, j) ∈ l ↔ ∃ th', Passes prog M dec o th x j th') := by
+  simp only [laneRows, Option.map_eq_some_iff, Prod.mk.injEq] at h
+  obtain ⟨r, h1, h2, rfl, rfl⟩ := h
+  obtain ⟨g2, g3⟩ := laneTrail_spec h1
+  refine ⟨⟨r.1, g2, h2⟩, fun x j hx => ?_⟩
+  rw [List.mem_reverse, g3]
+  constructor
+  · rintro ⟨h3, -, r', h4, h5⟩
+    exact ⟨r'.1, ⟨r'.2, h4⟩, laneN_running h4 g2 h3, h5⟩
+  · rintro ⟨th', ⟨es', h3⟩, h4, h5⟩
+    rcases laneN_final g2 h2 h3 with h6 | h6
+    · exact ⟨h6.1, hx, _, h3, h5⟩
+    · have := h6.2; cases this; rw [h2] at h4; cases h4
+
+/-- Does a lane with the meeting points `l` come to `x`? -/
+def visits (l : List ((Dyn × Nat) × Nat)) (x : Dyn × Nat) : Bool := l.any fun y => decide (y.1 = x)
+
+theorem visits_iff {l : List ((Dyn × Nat) × Nat)} {x : Dyn × Nat} : visits l x = true ↔ ∃ j, (x, j) ∈ l := by
+  simp only [visits, List.any_eq_true, decide_eq_true_eq]
+  exact ⟨fun ⟨y, h1, h2⟩ => ⟨y.2, h2 ▸ h1⟩, fun ⟨j, h⟩ => ⟨_, h, rfl⟩⟩
+
+/-- A finite check on the meeting points of the lanes: each lane comes there once, and barriers that need all lanes
+are on every lane's path. -/
+def rowsOk (env : Env) (prog : Prog) (rows : Fin n → List ((Dyn × Nat) × Nat)) : Bool :=
+  (List.finRange n).all fun t => decide ((rows t).map (·.1)).Nodup &&
+    (rows t).all fun x => match siteAt prog x.1.1.label x.1.2 with
+      | some (.instr _ (.controlBarrier e _ _)) => !env.needsAll e || (List.finRange n).all fun u => visits (rows u) x.1
+      | _ => true
+
+/-- **The hypotheses of `subgroup_runs` for lanes with fixed paths**: lane `t` finishes after `K t` steps and
+meets others at `rows t`, whatever it loads. -/
+theorem Meets.of_rows {dec : Fin n → Results} {th₀ : Fin n → Thread} {K : Fin n → Nat}
+    {rows : Fin n → List ((Dyn × Nat) × Nat)}
+    (hr : ∀ t o, ∃ es, laneRows prog M (dec t) o (K t) (th₀ t) = some (false, es, rows t))
+    (hok : rowsOk env prog rows = true)
+    (heval : ∀ x b r op args, siteAt prog x.1.label x.2 = some (.instr b (.group r op args)) →
+      ∀ (o : Fin n → Nat → Oracle) (j : Fin n → Nat) (ths : Fin n → Thread),
+      (∀ t, visits (rows t) x = true → (x, j t) ∈ rows t ∧ Passes prog M (dec t) (o t) (th₀ t) x (j t) (ths t)) →
+      ∀ t, visits (rows t) x = true → ∃ rv, groupEval op (fun u => visits (rows u) x) (fun u => operands args (ths u)) t =
+        .ok (dec t r rv)) :
+    Meets env prog M dec th₀ (fun x t => visits (rows t) x) := by
+  have run : ∀ t o, (∃ r, laneN prog M (dec t) o (K t) (th₀ t) = some r ∧ r.1.running = false) ∧
+      ∀ x j, Meeting prog x → ((x, j) ∈ rows t ↔ ∃ th', Passes prog M (dec t) o (th₀ t) x j th') := by
+    intro t o
+    obtain ⟨es, h⟩ := hr t o
+    obtain ⟨⟨th', h2, h3⟩, h4⟩ := laneRows_spec h
+    exact ⟨⟨_, h2, h3⟩, h4⟩
+  simp only [rowsOk, List.all_eq_true, List.mem_finRange, forall_const, Bool.and_eq_true, decide_eq_true_eq] at hok
+  refine ⟨fun t o => ⟨K t, (run t o).1⟩, fun t o x j th hx hp => ?_, fun t o x hx hp => ?_,
+    fun t o x j j' th th' hx hp hp' => ?_, fun x b e m s hs hn t u ht => ?_, fun x b r op args hs o j ths h t ht => ?_⟩
+  · exact visits_iff.2 ⟨j, ((run t o).2 x j hx).2 ⟨th, hp⟩⟩
+  · obtain ⟨j, hj⟩ := visits_iff.1 hp
+    exact ⟨j, ((run t o).2 x j hx).1 hj⟩
+  · have key : ∀ {l : List ((Dyn × Nat) × Nat)}, (l.map (·.1)).Nodup → (x, j) ∈ l → (x, j') ∈ l → j = j' := by
+      intro l
+      induction l with
+      | nil => intro _ h; cases h
+      | cons a l ih =>
+        intro hnd h1 h2
+        rw [List.map_cons, List.nodup_cons] at hnd
+        have mem : ∀ {j}, (x, j) ∈ l → x ∈ l.map (·.1) := fun h => List.mem_map_of_mem (f := (·.1)) h
+        rcases List.mem_cons.mp h1 with e1 | m1 <;> rcases List.mem_cons.mp h2 with e2 | m2
+        · exact congrArg Prod.snd (e1.trans e2.symm)
+        · exact absurd (mem m2) (by rw [← e1] at hnd; exact hnd.1)
+        · exact absurd (mem m1) (by rw [← e2] at hnd; exact hnd.1)
+        · exact ih hnd.2 m1 m2
+    exact key (hok t).1 (((run t o).2 x j hx).2 ⟨th, hp⟩) (((run t o).2 x j' hx).2 ⟨th', hp'⟩)
+  · obtain ⟨j, hj⟩ := visits_iff.1 ht
+    have h1 := (hok t).2 _ hj
+    simp only [hs, hn, Bool.not_true, Bool.false_or, List.all_eq_true, List.mem_finRange, forall_const] at h1
+    exact h1 u
+  · have hx : Meeting prog x := by simp only [Meeting, classAt, hs, Instr.cls]
+    exact heval x b r op args hs o j ths (fun t ht => ⟨((run t (o t)).2 x _ hx).2 ⟨_, h t ht⟩, h t ht⟩) t ht
+
+/-- The only subgroup instructions are control barriers. -/
+def noCollectives (prog : Prog) : Bool := prog.blocks.all fun b => b.body.all fun
+  | .group .. => false
+  | _ => true
+
+/-- `Meets.of_rows` for programs without collectives. -/
+theorem Meets.of_rows_barriers {dec : Fin n → Results} {th₀ : Fin n → Thread} {K : Fin n → Nat}
+    {rows : Fin n → List ((Dyn × Nat) × Nat)} (hp : noCollectives prog = true)
+    (hr : ∀ t o, ∃ es, laneRows prog M (dec t) o (K t) (th₀ t) = some (false, es, rows t))
+    (hok : rowsOk env prog rows = true) : Meets env prog M dec th₀ (fun x t => visits (rows t) x) :=
+  .of_rows hr hok fun x b r op args hs => by
+    have h := List.all_eq_true.mp (List.all_eq_true.mp hp b (siteAt_mem hs).1) _ (siteAt_mem hs).2
+    cases h
+
+#leanspv_verify_axioms subgroup_runs
+#leanspv_verify_axioms Meets.of_rows
 
 end LeanSpv.Vulkan

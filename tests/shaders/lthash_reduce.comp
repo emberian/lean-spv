@@ -1,0 +1,30 @@
+#version 460
+// The last stage of an LtHash dispatch: four waves of 32 lanes hold one partial hash each, W words per lane.
+// Waves 1 to 3 leave theirs in shared memory; after the barrier wave 0 adds all four, two independent 16-bit
+// integers to a word. A 2048-byte LtHash is W = 16, or four dispatches with W = 4.
+#ifndef W
+#define W 4u
+#endif
+layout(local_size_x = 128) in;
+layout(std430, binding = 0) readonly buffer In  { uint partial[]; };
+layout(std430, binding = 1) writeonly buffer Out { uint hash[]; };
+shared uint lds_acc[3][32u * W];
+
+uint swar_add16(uint a, uint x) {
+    uint lo = (a + x) & 0xFFFFu;
+    uint hi = (a & 0xFFFF0000u) + (x & 0xFFFF0000u);
+    return hi | lo;
+}
+
+void main() {
+    uint wave = gl_LocalInvocationIndex >> 5, base = (gl_LocalInvocationIndex & 31u) * W;
+    if (wave > 0u)
+        for (uint w = 0u; w < W; w++) lds_acc[wave - 1u][base + w] = partial[wave * 32u * W + base + w];
+    barrier();
+    if (wave == 0u)
+        for (uint w = 0u; w < W; w++) {
+            uint sum = partial[base + w];
+            for (uint k = 0u; k < 3u; k++) sum = swar_add16(sum, lds_acc[k][base + w]);
+            hash[base + w] = sum;
+        }
+}

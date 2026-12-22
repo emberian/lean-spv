@@ -7,7 +7,7 @@ Alone, with `spirv-val` as a second opinion on every refused variant:
 `--fuzz` instead compares verdicts on random operand changes: whatever `spirv-val` accepts must pass, and
 what it refuses for SSA, control-flow or typing reasons must not.
 """
-import argparse, concurrent.futures, json, os, pathlib, struct, subprocess, sys, tempfile
+import argparse, concurrent.futures, json, os, pathlib, re, struct, subprocess, sys, tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import kernels
@@ -158,13 +158,24 @@ def refused(check, spirv_val=None):
     return len(cases)
 
 
-def proved_binary(check):
-    """The words embedded in the proof are the fixture, and the fixture is what the proof is about."""
-    text = (ROOT / "LeanSpv/Vulkan/AllReduceBinary.lean").read_text()
-    words = text[text.index("def words"):]
-    words = [int(w) for w in words[words.index("#[") + 2:words.index("]")].replace(",", " ").split()]
-    data = (FIXTURES / "all_reduce.spv").read_bytes()
-    check(struct.pack(f"<{len(words)}I", *words) == data, "AllReduceBinary.lean and all_reduce.spv differ")
+# Lean file, namespace of its `words`, fixture
+PROVED = [("Vulkan/AllReduceBinary", "AllReduce", "all_reduce"),
+          ("Verify/SubgroupReduceBinary", "SubgroupReduce", "subgroup_reduce"),
+          ("Verify/LtHashReduceBinary", "LtHashReduce", "lthash_reduce"),
+          ("Verify/WrongBinaries", "MissingBarrier", "missing_barrier"),
+          ("Verify/WrongBinaries", "DivergentBarrier", "divergent_barrier"),
+          ("Verify/WrongBinaries", "InactiveShuffle", "inactive_shuffle")]
+
+
+def proved_binaries(check):
+    """The words embedded in the proofs are the fixtures."""
+    for module, namespace, name in PROVED:
+        text = (ROOT / f"LeanSpv/{module}.lean").read_text()
+        text = text[re.search(rf"^namespace .*\b{namespace}$", text, re.M).end():]
+        words = text[text.index("def words"):]
+        words = [int(w) for w in words[words.index("#[") + 2:words.index("]")].replace(",", " ").split()]
+        data = (FIXTURES / f"{name}.spv").read_bytes()
+        check(struct.pack(f"<{len(words)}I", *words) == data, f"{module}.lean and {name}.spv differ")
 
 
 def runs(check):
@@ -227,7 +238,7 @@ def fuzz(spirv_val, count, seed):
 
 
 def run_all(check, spirv_val=None):
-    proved_binary(check)
+    proved_binaries(check)
     return (f"{full_check(check)} modules fully checked and lifted, {refused(check, spirv_val)} invalid variants, "
             f"{runs(check)} kernel runs")
 

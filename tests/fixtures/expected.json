@@ -60,6 +60,65 @@
   "valid": true,
   "validator": ""
  },
+ "divergent_barrier.spv": {
+  "bytes": 716,
+  "version": "1.6",
+  "bound": 28,
+  "instructions": 48,
+  "opcodes": {
+   "OpAccessChain": 1,
+   "OpBranch": 1,
+   "OpBranchConditional": 1,
+   "OpCapability": 2,
+   "OpConstant": 5,
+   "OpControlBarrier": 1,
+   "OpDecorate": 8,
+   "OpEntryPoint": 1,
+   "OpExecutionMode": 1,
+   "OpExtInstImport": 1,
+   "OpFunction": 1,
+   "OpFunctionEnd": 1,
+   "OpIEqual": 1,
+   "OpLabel": 3,
+   "OpLoad": 2,
+   "OpMemberDecorate": 1,
+   "OpMemoryModel": 1,
+   "OpReturn": 1,
+   "OpSelectionMerge": 1,
+   "OpStore": 1,
+   "OpTypeBool": 1,
+   "OpTypeFunction": 1,
+   "OpTypeInt": 2,
+   "OpTypePointer": 3,
+   "OpTypeRuntimeArray": 1,
+   "OpTypeStruct": 1,
+   "OpTypeVoid": 1,
+   "OpVariable": 3
+  },
+  "capabilities": [
+   "Shader",
+   "GroupNonUniform"
+  ],
+  "entryPoints": [
+   {
+    "model": "GLCompute",
+    "id": 4,
+    "name": "main"
+   }
+  ],
+  "definedIds": 27,
+  "functions": [
+   {
+    "id": 4,
+    "params": 0,
+    "blocks": 3,
+    "edges": 3,
+    "merges": 1
+   }
+  ],
+  "valid": true,
+  "validator": ""
+ },
  "emb_blake3_lthash.spv": {
   "bytes": 152824,
   "version": "1.6",
@@ -751,6 +810,199 @@
   "valid": false,
   "validator": "error: line 1509: OpPhi must appear within a non-entry block before all non-OpPhi instructions (except for OpLine, which can be mixed with OpPhi). %1780 = OpPhi %bool %1769 %1746 %1779 %1770"
  },
+ "inactive_shuffle.spv": {
+  "bytes": 720,
+  "version": "1.6",
+  "bound": 35,
+  "instructions": 48,
+  "opcodes": {
+   "OpAccessChain": 1,
+   "OpBitwiseAnd": 1,
+   "OpBranch": 1,
+   "OpBranchConditional": 1,
+   "OpCapability": 3,
+   "OpConstant": 4,
+   "OpDecorate": 7,
+   "OpEntryPoint": 1,
+   "OpExecutionMode": 1,
+   "OpExtInstImport": 1,
+   "OpFunction": 1,
+   "OpFunctionEnd": 1,
+   "OpGroupNonUniformShuffle": 1,
+   "OpIAdd": 1,
+   "OpIEqual": 1,
+   "OpLabel": 3,
+   "OpLoad": 2,
+   "OpMemberDecorate": 1,
+   "OpMemoryModel": 1,
+   "OpReturn": 1,
+   "OpSelectionMerge": 1,
+   "OpStore": 1,
+   "OpTypeBool": 1,
+   "OpTypeFunction": 1,
+   "OpTypeInt": 2,
+   "OpTypePointer": 3,
+   "OpTypeRuntimeArray": 1,
+   "OpTypeStruct": 1,
+   "OpTypeVoid": 1,
+   "OpVariable": 2
+  },
+  "capabilities": [
+   "Shader",
+   "GroupNonUniform",
+   "GroupNonUniformShuffle"
+  ],
+  "entryPoints": [
+   {
+    "model": "GLCompute",
+    "id": 4,
+    "name": "main"
+   }
+  ],
+  "definedIds": 28,
+  "functions": [
+   {
+    "id": 4,
+    "params": 0,
+    "blocks": 3,
+    "edges": 3,
+    "merges": 1
+   }
+  ],
+  "valid": true,
+  "validator": ""
+ },
+ "lthash_reduce.spv": {
+  "bytes": 2032,
+  "version": "1.6",
+  "bound": 165,
+  "instructions": 130,
+  "opcodes": {
+   "OpAccessChain": 5,
+   "OpBitwiseAnd": 4,
+   "OpBitwiseOr": 1,
+   "OpBranch": 9,
+   "OpBranchConditional": 5,
+   "OpCapability": 1,
+   "OpConstant": 13,
+   "OpControlBarrier": 1,
+   "OpDecorate": 11,
+   "OpEntryPoint": 1,
+   "OpExecutionMode": 1,
+   "OpExtInstImport": 1,
+   "OpFunction": 1,
+   "OpFunctionEnd": 1,
+   "OpIAdd": 9,
+   "OpIEqual": 1,
+   "OpIMul": 2,
+   "OpISub": 1,
+   "OpLabel": 15,
+   "OpLoad": 4,
+   "OpLoopMerge": 3,
+   "OpMemberDecorate": 4,
+   "OpMemoryModel": 1,
+   "OpPhi": 4,
+   "OpReturn": 1,
+   "OpSelectionMerge": 2,
+   "OpShiftRightLogical": 1,
+   "OpStore": 2,
+   "OpTypeArray": 2,
+   "OpTypeBool": 1,
+   "OpTypeFunction": 1,
+   "OpTypeInt": 2,
+   "OpTypePointer": 6,
+   "OpTypeRuntimeArray": 2,
+   "OpTypeStruct": 2,
+   "OpTypeVoid": 1,
+   "OpUGreaterThan": 1,
+   "OpULessThan": 3,
+   "OpVariable": 4
+  },
+  "capabilities": [
+   "Shader"
+  ],
+  "entryPoints": [
+   {
+    "model": "GLCompute",
+    "id": 4,
+    "name": "main"
+   }
+  ],
+  "definedIds": 87,
+  "functions": [
+   {
+    "id": 4,
+    "params": 0,
+    "blocks": 15,
+    "edges": 19,
+    "merges": 5
+   }
+  ],
+  "valid": true,
+  "validator": ""
+ },
+ "missing_barrier.spv": {
+  "bytes": 1284,
+  "version": "1.6",
+  "bound": 54,
+  "instructions": 84,
+  "opcodes": {
+   "OpAccessChain": 5,
+   "OpBranch": 2,
+   "OpBranchConditional": 2,
+   "OpCapability": 3,
+   "OpConstant": 5,
+   "OpDecorate": 15,
+   "OpEntryPoint": 1,
+   "OpExecutionMode": 1,
+   "OpExtInstImport": 1,
+   "OpFunction": 1,
+   "OpFunctionEnd": 1,
+   "OpGroupNonUniformIAdd": 1,
+   "OpIAdd": 1,
+   "OpIEqual": 2,
+   "OpLabel": 5,
+   "OpLoad": 6,
+   "OpMemberDecorate": 4,
+   "OpMemoryModel": 1,
+   "OpReturn": 1,
+   "OpSelectionMerge": 2,
+   "OpStore": 2,
+   "OpTypeArray": 1,
+   "OpTypeBool": 1,
+   "OpTypeFunction": 1,
+   "OpTypeInt": 2,
+   "OpTypePointer": 6,
+   "OpTypeRuntimeArray": 2,
+   "OpTypeStruct": 2,
+   "OpTypeVoid": 1,
+   "OpVariable": 6
+  },
+  "capabilities": [
+   "Shader",
+   "GroupNonUniform",
+   "GroupNonUniformArithmetic"
+  ],
+  "entryPoints": [
+   {
+    "model": "GLCompute",
+    "id": 4,
+    "name": "main"
+   }
+  ],
+  "definedIds": 49,
+  "functions": [
+   {
+    "id": 4,
+    "params": 0,
+    "blocks": 5,
+    "edges": 6,
+    "merges": 2
+   }
+  ],
+  "valid": true,
+  "validator": ""
+ },
  "mixed_widths.spv": {
   "bytes": 1096,
   "version": "1.5",
@@ -810,6 +1062,69 @@
     "blocks": 5,
     "edges": 6,
     "merges": 1
+   }
+  ],
+  "valid": true,
+  "validator": ""
+ },
+ "subgroup_reduce.spv": {
+  "bytes": 1316,
+  "version": "1.6",
+  "bound": 55,
+  "instructions": 86,
+  "opcodes": {
+   "OpAccessChain": 5,
+   "OpBranch": 2,
+   "OpBranchConditional": 2,
+   "OpCapability": 3,
+   "OpConstant": 6,
+   "OpControlBarrier": 1,
+   "OpDecorate": 15,
+   "OpEntryPoint": 1,
+   "OpExecutionMode": 1,
+   "OpExtInstImport": 1,
+   "OpFunction": 1,
+   "OpFunctionEnd": 1,
+   "OpGroupNonUniformIAdd": 1,
+   "OpIAdd": 1,
+   "OpIEqual": 2,
+   "OpLabel": 5,
+   "OpLoad": 6,
+   "OpMemberDecorate": 4,
+   "OpMemoryModel": 1,
+   "OpReturn": 1,
+   "OpSelectionMerge": 2,
+   "OpStore": 2,
+   "OpTypeArray": 1,
+   "OpTypeBool": 1,
+   "OpTypeFunction": 1,
+   "OpTypeInt": 2,
+   "OpTypePointer": 6,
+   "OpTypeRuntimeArray": 2,
+   "OpTypeStruct": 2,
+   "OpTypeVoid": 1,
+   "OpVariable": 6
+  },
+  "capabilities": [
+   "Shader",
+   "GroupNonUniform",
+   "GroupNonUniformArithmetic"
+  ],
+  "entryPoints": [
+   {
+    "model": "GLCompute",
+    "id": 4,
+    "name": "main"
+   }
+  ],
+  "definedIds": 50,
+  "functions": [
+   {
+    "id": 4,
+    "params": 0,
+    "blocks": 5,
+    "edges": 6,
+    "merges": 2
    }
   ],
   "valid": true,

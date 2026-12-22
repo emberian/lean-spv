@@ -1,0 +1,9 @@
+#version 460
+#extension GL_KHR_shader_subgroup_basic : require
+// Wrong: only the first lane of each subgroup executes the barrier.
+layout(local_size_x = 4) in;
+layout(std430, binding = 0) buffer Out { uint y[]; };
+void main() {
+    if (gl_SubgroupInvocationID == 0u) barrier();
+    y[gl_LocalInvocationIndex] = 1u;
+}

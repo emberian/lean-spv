@@ -1,0 +1,10 @@
+#version 460
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+// Wrong: the even lanes read a value of the odd lanes, which do not take part in the shuffle.
+layout(local_size_x = 2) in;
+layout(std430, binding = 0) buffer Data { uint y[]; };
+void main() {
+    uint i = gl_SubgroupInvocationID;
+    if ((i & 1u) == 0u) y[i] = subgroupShuffle(y[i], i + 1u);
+}

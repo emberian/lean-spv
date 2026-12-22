@@ -2,16 +2,14 @@ import LeanSpv.Core.Types
 import LeanSpv.Core.AxiomGate
 
 /-!
-# Maps keyed by ids (`LeanSpv.Lift.IdMap`)
+# Maps keyed by ids (`LeanSpv.Core.IdMap`)
 
 A binary trie over the bits of an id. `Std.HashMap` finds its buckets through `USize`, whose width is not
-known to the kernel, so nothing computed with it can be evaluated in a proof. With these maps the checks
-and the lifter run in the kernel.
+known to the kernel, so nothing computed with it can be evaluated in a proof. With these maps the decoder,
+the validator, the checks and the lifter run in the kernel.
 -/
 
-namespace LeanSpv.Lift
-
-open LeanSpv.Core
+namespace LeanSpv.Core
 
 inductive Trie (α : Type) where
   | leaf
@@ -146,9 +144,14 @@ theorem contains_ofList (l : List Id) (j : Id) : (ofList l).contains j = l.conta
   rw [ofList, this]
   simp [IdMap.contains]
 
+@[simp] theorem mem_add (s : IdSet) (k j : Id) : (add s k).contains j = true ↔ j = k ∨ s.contains j = true := by
+  rw [contains_add, Bool.or_eq_true, beq_iff_eq]
+
+@[simp] theorem not_mem_empty (j : Id) : ({} : IdSet).contains j = false := rfl
+
 end IdSet
 
 #leanspv_verify_axioms IdMap.get?_insert
 #leanspv_verify_axioms IdSet.contains_ofList
 
-end LeanSpv.Lift
+end LeanSpv.Core

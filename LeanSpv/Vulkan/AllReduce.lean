@@ -151,33 +151,20 @@ theorem rd_eq (o : Nat → Oracle) :
 def lane₀ (i : Nat) : Thread :=
   { dyn := .entry 73, regs := (74, .scalar (.u32 (BitVec.ofNat 32 i))) :: consts }
 
-/-- **The symbolic run of one invocation**: 56 steps, whatever its loads return. -/
+/-- The program has no collectives, so it does not matter how their results are read. -/
+def dec : Results := fun _ _ => .scalar .poison
+
+/-- The three barriers, and the steps at which an invocation is there. -/
+def points : List ((Dyn × Nat) × Nat) :=
+  [17, 30, 44].map fun k => ((.step (.entry 73) 75, k - 4), k)
+
+/-- **The symbolic run of one invocation**: 56 steps that meet the others at the barriers, whatever its loads return. -/
 theorem lane_run : ∀ (i : Fin 8) (o : Nat → Oracle),
-    (laneN prog mem₀ o 56 (lane₀ i.val)).map (fun r => (r.1.running, r.2)) =
-      some (false, evs i.val (vals o)) := by
+    laneRows prog mem₀ dec o 56 (lane₀ i.val) =
+      some (false, evs i.val (vals o), points) := by
   intro i o
   unfold evs
   rw [← rd_eq, ← stored_eq]
-  match i with
-  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 => kernel_rfl
-
-theorem lane_ends (i : Fin 8) (o : Nat → Oracle) :
-    ∃ r, laneN prog mem₀ o 56 (lane₀ i.val) = some r ∧ r.1.running = false ∧ r.2 = evs i.val (vals o) := by
-  have h := lane_run i o
-  cases hr : laneN prog mem₀ o 56 (lane₀ i.val) with
-  | none => rw [hr] at h; cases h
-  | some r =>
-    rw [hr] at h
-    simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
-    exact ⟨r, rfl, h.1, h.2⟩
-
-/-- The program points an invocation passes. -/
-def points : List (Dyn × Nat) := ((laneRows prog mem₀ (fun _ => 0) 56 (lane₀ 0)).map (·.2)).getD []
-
-/-- All invocations pass the same ones, whatever their loads return. -/
-theorem lane_points : ∀ (i : Fin 8) (o : Nat → Oracle),
-    (laneRows prog mem₀ o 56 (lane₀ i.val)).map (·.2) = some points := by
-  intro i o
   match i with
   | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 => kernel_rfl
 
@@ -189,22 +176,17 @@ variable {x : Fin 8 → UInt32}
 theorem start_lane (g : Fin 2) (t : Fin 4) :
     ((dispatch x).start 0 g.val).core.threads t = lane₀ (idx g t).val := rfl
 
-theorem only_barriers : onlyBarriers prog = true := by decide
+/-- All lanes come to all three barriers. -/
+theorem lanes_meet (x : Fin 8 → UInt32) (g : Fin 2) : Meets (n := 4) ((dispatch x).env 0 g.val) prog mem₀ (fun _ => dec)
+    ((dispatch x).start 0 g.val).core.threads (fun p _ => visits points p) :=
+  .of_rows_barriers (K := fun _ => 56) (rows := fun _ => points) (by decide)
+    (fun t o => ⟨_, lane_run (idx g t) o⟩) (by match g with | 0 | 1 => kernel_rfl)
 
 /-- **No undefined behaviour**, under any subgroup model, whatever other subgroups and the memory model make
 the loads return. -/
 theorem allReduce_safe (pol : SimtStepPolicy) (x : Fin 8 → UInt32) (g : Fin 2) :
     Safe pol ((dispatch x).env 0 g.val) prog ((dispatch x).start 0 g.val) :=
-  free_safe (row := fun k => points[k]?.getD (.entry 0, 0)) only_barriers rfl (mem_shape x) rfl
-    (fun t o => by
-      obtain ⟨r, h1, h2, -⟩ := lane_ends (idx g t) o
-      exact ⟨r, h1, h2⟩)
-    (fun t o k r hk hr => by
-      have h := lane_points (idx g t) o
-      rw [Option.map_eq_some_iff] at h
-      obtain ⟨a, ha, hp⟩ := h
-      have := (laneRows_spec ha).2.2 k hk r hr
-      rw [← hp, this]; rfl) pol
+  (lanes_meet x g).safe rfl (mem_shape x) rfl pol
 
 /-! ## All events of an execution -/
 
@@ -233,25 +215,22 @@ theorem traces {pol : SimtStepPolicy} {R : (dispatch x).Runs} {ex : Memory.Exec}
     intro g t
     have hx := (h'.run (0 : Fin 1) g).exec
     have hd := h'.done (0 : Fin 1) g
-    obtain ⟨o, k, hk⟩ := (free_lanes only_barriers rfl hx (mem_shape x) hd.2).lane t
+    obtain ⟨o, k, hk⟩ := subgroup_runs (n := 4) rfl (lanes_meet x g) (mem_shape x) rfl hx
+    obtain ⟨⟨th', h2, h3⟩, -⟩ := laneRows_spec (lane_run (idx g t) (o t))
+    have hr := (hk.complete (lanes_meet x g) hd.1).1 t 56 _ h2 h3
+    have ht : ((dispatch x).env (0 : Fin 1).val g.val).tid t.val = tid (idx g t) := tid_idx g t
+    have h3 : (ofThread (R.trace (0 : Fin 1) g) (tid (idx g t))).map erase = evs (idx g t) (vals (o t)) := by
+      rw [← ht, ← h1]
+      exact (congrArg Prod.snd hr).symm
+    refine ⟨vals (o t), h3, ?_⟩
     have hs : ((dispatch x).start (0 : Fin 1).val g.val).core.threads t = lane₀ (idx g t).val := rfl
-    rw [hs] at hk
-    have hf := laneN_final (fun o => let ⟨r, h1, h2, _⟩ := lane_ends (idx g t) o; ⟨r, h1, h2⟩) hk
-    rcases hf with ⟨-, hr⟩ | ⟨rfl, -⟩
-    · rw [hd.1 t] at hr; cases hr
-    · obtain ⟨r, h2, -, h3⟩ := lane_ends (idx g t) o
-      rw [h2] at hk
-      cases hk
-      have ht : ((dispatch x).env (0 : Fin 1).val g.val).tid t.val = tid (idx g t) := tid_idx g t
-      rw [h1, ht] at h3
-      refine ⟨vals o, h3, ?_⟩
-      have hp := (trace_po hx t).2.1
-      rw [h1, ht, hs] at hp
-      have hl := congrArg List.length hp
-      have hl' := congrArg List.length h3
-      simp only [List.length_map, List.length_range'] at hl hl'
-      rw [hp, ← hl, hl']
-      rfl
+    have hp := (trace_po hx t).2.1
+    rw [h1, ht, hs] at hp
+    have hl := congrArg List.length hp
+    have hl' := congrArg List.length h3
+    simp only [List.length_map, List.length_range'] at hl hl'
+    rw [hp, ← hl, hl']
+    rfl
   have hv : ∀ i : Fin 8, ∃ v, ∀ (g : Fin 2) (t : Fin 4), idx g t = i →
       (ofThread (R.trace (0 : Fin 1) g) (tid i)).map erase = evs i v ∧
       (ofThread (R.trace (0 : Fin 1) g) (tid i)).map (·.poIndex) = List.range' 0 11 := by
