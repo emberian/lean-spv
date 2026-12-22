@@ -1,0 +1,18 @@
+# Fixtures
+
+Compute shaders from two production Vulkan projects by the same author, compiled with
+`glslangValidator -V --target-env vulkan1.3 -S comp` (no optimizer):
+
+| module | source | flags |
+|---|---|---|
+| `tr_naive`, `tr_masked` | trjitt `gpu/shaders/sbpf_simt_{naive,masked}.comp` | |
+| `tr_replay` | trjitt `gpu/elf_megakernel/replay.comp` | `-DMASKED=0` |
+| `emb_reedsol_turbine` | emberdancer `src/ballet/gpu/reedsol_turbine.comp` | |
+| `emb_reedsol_turbine_g` | same | `-g` |
+| `emb_reedsol_turbine_gVS` | same | `-gVS` |
+
+`emb_reedsol_turbine_gVS.spv` is invalid, and is here for that reason: with `-gVS` this glslang puts
+`OpPhi` after a debug instruction, which both `spirv-val` and `leanspv-inspect` refuse.
+
+`expected.json` is the SPIRV-Tools view of these files:
+`cd tests/fixtures && python3 ../spirv_oracle.py *.spv > expected.json`.

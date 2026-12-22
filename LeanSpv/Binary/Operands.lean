@@ -1,0 +1,250 @@
+import LeanSpv.Binary.Decode
+import LeanSpv.Grammar.Generated
+import Std.Data.HashMap
+
+/-!
+# Operands, read off the grammar
+
+Splits the operand words of a `RawInst` according to its grammar entry. This is what separates ids
+from literals, so every id check in `LeanSpv.Binary.Validate` rests on it.
+-/
+
+namespace LeanSpv.Binary
+
+open LeanSpv.Core LeanSpv.Grammar
+
+/-- One operand and the words it occupies. Composite kinds appear as their components. -/
+structure Operand where
+  kind  : OperandKind
+  words : List UInt32
+  deriving DecidableEq, Repr, Inhabited
+
+inductive OperandError where
+  /-- The words ran out before a mandatory operand. -/
+  | missing (kind : OperandKind)
+  /-- Words are left over after the last operand. -/
+  | extra (count : Nat)
+  | undeclared (kind : OperandKind) (word : UInt32)
+  | unterminatedString
+  /-- A literal needs more words than remain. -/
+  | truncatedLiteral (needed available : Nat)
+  /-- The width of a literal depends on a type that is not a declared numeric type. -/
+  | unknownLiteralWidth
+  deriving DecidableEq, Repr, Inhabited
+
+instance : ToString OperandError where
+  toString
+    | .missing k => s!"missing operand of kind {k}"
+    | .extra n => s!"{n} words left over after the last operand"
+    | .undeclared k w => s!"{w} is not a declared {k}"
+    | .unterminatedString => "string literal has no terminating zero byte"
+    | .truncatedLiteral n a => s!"literal needs {n} words, but {a} remain"
+    | .unknownLiteralWidth => "literal width depends on an id without a declared numeric type"
+
+/-- Does one of the four bytes of `w` equal zero? The first such word ends a string literal. -/
+def hasZeroByte (w : UInt32) : Bool :=
+  w &&& 0xff == 0 || w &&& 0xff00 == 0 || w &&& 0xff0000 == 0 || w &&& 0xff000000 == 0
+
+/-- Text of a string literal: the bytes before the first zero byte, as UTF-8. -/
+def literalString? (ws : List UInt32) : Option String :=
+  let bytes := (wordsToBytesLE ws.toArray).data.toList.takeWhile (· != 0)
+  String.fromUTF8? ⟨bytes.toArray⟩
+
+/-- For an operand of kind `k` starting at `w :: ws`: how many words of `ws` belong to it, and which
+operands its value brings along. `width` is the size of a number whose type is given elsewhere. -/
+def scanOperand (width : Nat) (k : OperandKind) (w : UInt32) (ws : List UInt32) :
+    Except OperandError (Nat × List OperandSpec) :=
+  match k with
+  | .LiteralString =>
+    if hasZeroByte w then .ok (0, [])
+    else match ws.findIdx? hasZeroByte with
+      | some n => .ok (n + 1, [])
+      | none => .error .unterminatedString
+  | .LiteralContextDependentNumber =>
+    if ws.length + 1 < width then .error (.truncatedLiteral width (ws.length + 1))
+    else .ok (width - 1, [])
+  | .LiteralSpecConstantOpInteger =>
+    match if w < 0x10000 then Opcode.ofWord? w.toUInt16 else none with
+    | some o => .ok (0, o.operands.filter fun s => s.kind != .IdResultType && s.kind != .IdResult)
+    | none => .error (.undeclared k w)
+  | k =>
+    match k.category with
+    | .ValueEnum | .BitEnum =>
+      match k.enumParams? w with
+      | some ps => .ok (0, ps)
+      | none => .error (.undeclared k w)
+    | _ => .ok (0, [])
+
+/-- First component of a kind and the rest. The case labels of `OpSwitch` are the only
+`PairLiteralIntegerIdRef` operands, and take the width of the selector. -/
+def splitKind (k : OperandKind) : OperandKind × List OperandKind :=
+  match k with
+  | .PairLiteralIntegerIdRef => (.LiteralContextDependentNumber, [.IdRef])
+  | k => match k.bases with
+    | [] => (k, [])
+    | b :: bs => (b, bs)
+
+/-- Match `ws` against `specs`, appending operands to `acc`. -/
+def parseOperandsFrom (width : Nat) (specs : List OperandSpec) (ws : List UInt32)
+    (acc : Array Operand) : Except OperandError (Array Operand) :=
+  match specs, ws with
+  | [], [] => .ok acc
+  | [], _ :: ws => .error (.extra (ws.length + 1))
+  | s :: specs, [] =>
+    if s.quant = .one then .error (.missing s.kind) else parseOperandsFrom width specs [] acc
+  | s :: specs, w :: ws =>
+    let (k, more) := splitKind s.kind
+    match scanOperand width k w ws with
+    | .error e => .error e
+    | .ok (n, params) =>
+      parseOperandsFrom width
+        (params ++ more.map (⟨·, .one, s.name⟩) ++ if s.quant = .many then s :: specs else specs)
+        (ws.drop n) (acc.push ⟨k, w :: ws.take n⟩)
+termination_by (ws.length, specs.length)
+decreasing_by
+  · simp [Prod.lex_def]
+  · simp [Prod.lex_def]; omega
+
+/-- The operands partition the words: nothing is dropped, duplicated or reordered. -/
+theorem parseOperandsFrom_words {width : Nat} {specs : List OperandSpec} {ws : List UInt32}
+    {acc out : Array Operand} (h : parseOperandsFrom width specs ws acc = .ok out) :
+    out.toList.flatMap (·.words) = acc.toList.flatMap (·.words) ++ ws := by
+  fun_induction parseOperandsFrom width specs ws acc <;> simp_all
+
+/-! ## Typed instructions -/
+
+/-- An instruction with its opcode and operands resolved against the grammar. -/
+structure Inst where
+  raw      : RawInst
+  op       : Opcode
+  operands : Array Operand
+  deriving DecidableEq, Repr, Inhabited
+
+namespace Inst
+
+/-- `op` and `operands` are a reading of `raw`. -/
+structure Faithful (i : Inst) : Prop where
+  opcode   : i.op.toWord = i.raw.opcode
+  operands : i.operands.toList.flatMap (·.words) = i.raw.operands.toList
+
+def firstOfKind? (i : Inst) (k : OperandKind) : Option UInt32 :=
+  i.operands.findSome? fun o => if o.kind = k then o.words.head? else none
+
+def resultId? (i : Inst) : Option Id := i.firstOfKind? .IdResult
+def resultType? (i : Inst) : Option Id := i.firstOfKind? .IdResultType
+
+/-- Ids the instruction refers to, in order, without the one it defines. -/
+def usedIds (i : Inst) : List Id :=
+  i.operands.toList.flatMap fun o =>
+    if o.kind.category = .Id ∧ o.kind ≠ .IdResult then o.words else []
+
+/-- Ids it refers to other than its result type. -/
+def argIds (i : Inst) : List Id :=
+  i.operands.toList.flatMap fun o =>
+    if o.kind.category = .Id ∧ o.kind ≠ .IdResult ∧ o.kind ≠ .IdResultType then o.words else []
+
+def string? (i : Inst) : Option String :=
+  i.operands.findSome? fun o => if o.kind = .LiteralString then literalString? o.words else none
+
+end Inst
+
+/-- What must be known about earlier instructions to find the width of a literal. -/
+structure WidthEnv where
+  /-- Words per literal of each numeric type. -/
+  numeric : Std.HashMap Id Nat := {}
+  /-- Type of each typed result. -/
+  typeOf  : Std.HashMap Id Id := {}
+
+/-- Words per type-dependent literal of an instruction; 1 for the instructions that have none. -/
+def WidthEnv.width? (env : WidthEnv) (o : Opcode) (ws : Array UInt32) : Option Nat :=
+  match o with
+  | .OpConstant | .OpSpecConstant => ws[0]?.bind (env.numeric[·]?)
+  | .OpSwitch => (ws[0]?.bind (env.typeOf[·]?)).bind (env.numeric[·]?)
+  | _ => some 1
+
+def WidthEnv.add (env : WidthEnv) (i : Inst) : WidthEnv :=
+  match i.op with
+  | .OpTypeInt | .OpTypeFloat =>
+    match i.raw.operands[0]?, i.raw.operands[1]? with
+    | some id, some bits => { env with numeric := env.numeric.insert id (max 1 ((bits.toNat + 31) / 32)) }
+    | _, _ => env
+  | _ =>
+    match i.resultType?, i.resultId? with
+    | some t, some id => { env with typeOf := env.typeOf.insert id t }
+    | _, _ => env
+
+inductive InstError where
+  | unknownOpcode (word : UInt16)
+  | operand (op : Opcode) (error : OperandError)
+  deriving DecidableEq, Repr, Inhabited
+
+instance : ToString InstError where
+  toString
+    | .unknownOpcode w => s!"opcode {w} is not in the grammar"
+    | .operand o e => s!"{o}: {e}"
+
+def typeInst (env : WidthEnv) (i : RawInst) : Except InstError Inst :=
+  match Opcode.ofWord? i.opcode with
+  | none => .error (.unknownOpcode i.opcode)
+  | some o =>
+    match env.width? o i.operands with
+    | none => .error (.operand o .unknownLiteralWidth)
+    | some width =>
+      match parseOperandsFrom width o.operands i.operands.toList #[] with
+      | .error e => .error (.operand o e)
+      | .ok ops => .ok ⟨i, o, ops⟩
+
+/-- Type a stream; an error carries the index of the instruction. -/
+def typeInstsFrom (env : WidthEnv) (is : List RawInst) (acc : Array Inst) :
+    Except (Nat × InstError) (Array Inst) :=
+  match is with
+  | [] => .ok acc
+  | i :: is =>
+    match typeInst env i with
+    | .error e => .error (acc.size, e)
+    | .ok j => typeInstsFrom (env.add j) is (acc.push j)
+
+def typeInsts (is : Array RawInst) : Except (Nat × InstError) (Array Inst) :=
+  typeInstsFrom {} is.toList #[]
+
+theorem typeInst_sound {env : WidthEnv} {i : RawInst} {j : Inst} (h : typeInst env i = .ok j) :
+    j.raw = i ∧ j.Faithful := by
+  unfold typeInst at h
+  split at h
+  · simp at h
+  split at h
+  · simp at h
+  split at h
+  · simp at h
+  rename_i o ho _ _ _ _ ops hops
+  cases h
+  exact ⟨rfl, Opcode.toWord_of_ofWord? ho, by simpa using parseOperandsFrom_words hops⟩
+
+theorem typeInstsFrom_sound {env : WidthEnv} {is : List RawInst} {acc out : Array Inst}
+    (h : typeInstsFrom env is acc = .ok out) (hacc : ∀ j ∈ acc, j.Faithful) :
+    out.toList.map (·.raw) = acc.toList.map (·.raw) ++ is ∧ ∀ j ∈ out, j.Faithful := by
+  induction is generalizing env acc with
+  | nil => simp only [typeInstsFrom, Except.ok.injEq] at h; subst h; simpa using hacc
+  | cons i is ih =>
+    simp only [typeInstsFrom] at h
+    split at h
+    · simp at h
+    rename_i j hj
+    have hs := typeInst_sound hj
+    have := ih h (by
+      intro k hk
+      rcases Array.mem_push.mp hk with hk | rfl
+      · exact hacc k hk
+      · exact hs.2)
+    refine ⟨?_, this.2⟩
+    rw [this.1]; simp [hs.1]
+
+/-- Typing changes no instruction, and every opcode and operand is a reading of the raw words. -/
+theorem typeInsts_sound {is : Array RawInst} {out : Array Inst} (h : typeInsts is = .ok out) :
+    out.toList.map (·.raw) = is.toList ∧ ∀ j ∈ out, j.Faithful := by
+  simpa using typeInstsFrom_sound h (by simp)
+
+#leanspv_verify_axioms parseOperandsFrom_words
+#leanspv_verify_axioms typeInsts_sound
+
+end LeanSpv.Binary

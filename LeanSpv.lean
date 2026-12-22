@@ -1,2 +1,10 @@
 import LeanSpv.Core.AxiomGate
 import LeanSpv.Core.Types
+import LeanSpv.Grammar.Generated
+import LeanSpv.Grammar.CoreAgreement
+import LeanSpv.Binary.Words
+import LeanSpv.Binary.Encode
+import LeanSpv.Binary.Decode
+import LeanSpv.Binary.RoundTrip
+import LeanSpv.Binary.Operands
+import LeanSpv.Binary.Validate
