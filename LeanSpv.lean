@@ -25,3 +25,10 @@ import LeanSpv.Simt.LoopLitmus
 import LeanSpv.Simt.Outline
 import LeanSpv.Examples.RoundHandoff
 import LeanSpv.Examples.Wave32BinPrefix
+import LeanSpv.Lift.Types
+import LeanSpv.Lift.Decorations
+import LeanSpv.Lift.SsaValidate
+import LeanSpv.Lift.TypeCheck
+import LeanSpv.Lift.LiftModule
+import LeanSpv.Lift.Run
+import LeanSpv.Lift.Report

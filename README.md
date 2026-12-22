@@ -7,6 +7,8 @@
 3. **`LeanSpv.Simt`** — Multi-wave / Wave32 operational semantics with Dynamic Basic Blocks, non-uniform subgroup collectives (`OpGroupNonUniform*` shuffles, ballots, reductions, scans), and explicit SPIR-V undefined-behavior detection, porting Chen, Rehman, Martínez & Sorensen (*"SIMT-Step Execution: A Flexible Operational Semantics for GPU Subgroup Behavior"*, PLDI 2026, `vendor/simt-step-pldi26/`).
 4. **`LeanSpv.Memory`** — Mechanization of the official Khronos Vulkan + SPIR-V scoped weak memory consistency model (`vendor/khronos/spirv.als`, CC-BY 4.0, and `vendor/dat3m/vulkan*.cat`, MIT), including storage-class semantics, hierarchical scopes (`Invocation`, `Subgroup`, `Workgroup`, `QueueFamily`, `Device`), availability/visibility domain chains, control-barrier dynamic instances, data-race freedom (DRF) confluence theorems, and executable litmus verification.
 
+5. **`LeanSpv.Lift`** — Types, decorations and std430 layouts of binary modules, SSA dominance, structured control flow and typing (`checkSsaAndCfg_sound`), and a lifter from `GLCompute` entry points to `Simt` programs with an executor. The tests run lifted production shaders (a Reed-Solomon coder and a BLAKE3 lattice hash) and compare every output byte with independent implementations.
+
 Zero `sorry`, zero custom `axiom`s, zero `bv_decide`, and zero `native_decide` across all proof modules (`python3 scripts/check_no_sins.py`).
 
 ## Building and testing
@@ -18,7 +20,7 @@ python3 tests/run_tests.py                     # fixtures, grammar tables, malfo
 python3 tests/fuzz_against_spirv_val.py --exe .lake/build/bin/leanspv-inspect tests/fixtures/tr_naive.spv
 ```
 
-The last one needs `spirv-val`. `leanspv-inspect` does not check types, dominance or definition before use.
+The last one needs `spirv-val`. SSA dominance, structured control flow and types are checked with `--check-full`.
 
 ## Upstream Specification Attributions (`vendor/`)
 

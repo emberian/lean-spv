@@ -116,6 +116,8 @@ structure Ctx where
   headers : List Id
   conts : List Id
   caseTargets : List Id
+  /-- `constructHeader = HeaderBlock + LoopHeader.continue + (SwitchBlock.branchSet - merge)`. -/
+  constructHeaders : List Id
   loopT : List (Id × List Id)
   selT : List (Id × List Id)
   contT : List (Id × List Id)
@@ -124,12 +126,16 @@ structure Ctx where
 def mkCtx : Ctx :=
   let r := R g d
   let tab hs (k : Id → Id → Bool) := hs.map fun h => (h, r.filter (k h))
-  { R := r, loops := loops g d, switches := switches g d, headers := headers g d,
-    conts := (conts g d).eraseDups, caseTargets := (caseTargets g d).eraseDups,
+  let hs := headers g d
+  let cs := (conts g d).eraseDups
+  let ts := (caseTargets g d).eraseDups
+  { R := r, loops := loops g d, switches := switches g d, headers := hs,
+    conts := cs, caseTargets := ts,
+    constructHeaders := r.filter fun a => hs.contains a || cs.contains a || ts.contains a,
     loopT := tab (loops g d) (loopConstruct g d),
-    selT := tab ((headers g d).filter (isSel g)) (selectionConstruct g d),
-    contT := tab (conts g d).eraseDups (continueConstruct g d),
-    caseT := tab (caseTargets g d).eraseDups (caseConstruct g d) }
+    selT := tab (hs.filter (isSel g)) (selectionConstruct g d),
+    contT := tab cs (continueConstruct g d),
+    caseT := tab ts (caseConstruct g d) }
 
 variable (c : Ctx)
 
@@ -138,22 +144,18 @@ def Ctx.selC (h b : Id) : Bool := DomInfo.lookup c.selT h b
 def Ctx.contC (h b : Id) : Bool := DomInfo.lookup c.contT h b
 def Ctx.caseC (h b : Id) : Bool := DomInfo.lookup c.caseT h b
 
-/-- `constructHeader = HeaderBlock + LoopHeader.continue + (SwitchBlock.branchSet - merge)`. -/
-def constructHeaders : List Id :=
-  c.R.filter fun a => c.headers.contains a || c.conts.contains a || c.caseTargets.contains a
-
 /-- The constructs headed by `a`, each as its list of blocks (a block can head several). -/
 def constructsAt (a : Id) : List (List Id) :=
   ((c.loopT ++ c.selT ++ c.contT ++ c.caseT).filter (·.1 == a)).map (·.2)
 
 def contains (o i : Id) : Bool := (constructsAt c o).any fun co => !co.isEmpty &&
-  if (constructHeaders c).contains i then
+  if c.constructHeaders.contains i then
     (constructsAt c i).any fun ci => !ci.isEmpty && ci.all co.contains
   else co.contains i
 
 /-- Headers of the innermost constructs containing `b`. -/
 def innermostHeaders (b : Id) : List Id :=
-  let hs := (constructHeaders c).filter fun h => contains c h b
+  let hs := c.constructHeaders.filter fun h => contains c h b
   hs.filter fun h => hs.all fun h' => h' == h || !contains c h h'
 
 /-- Every construct that is headed by an innermost header of `b` and contains `b` contains `x`. -/
@@ -245,7 +247,7 @@ def NobranchBetweenCaseConstructs : Prop :=
 /-- "All branches into a construct from reachable blocks outside the construct must be to the
 header block." -/
 def BranchesBetweenConstructs : Prop :=
-  ∀ h ∈ constructHeaders c, ∀ k ∈ constructsAt c h, ∀ a ∈ c.R, a ∉ k → ∀ b ∈ g.succs a,
+  ∀ h ∈ c.constructHeaders, ∀ k ∈ constructsAt c h, ∀ a ∈ c.R, a ∉ k → ∀ b ∈ g.succs a,
     b ∈ k → b = h
 
 def OpSwitchBlockDominatesAllItsCases : Prop :=

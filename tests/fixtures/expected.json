@@ -1,4 +1,186 @@
 {
+ "emb_blake3_lthash.spv": {
+  "bytes": 152824,
+  "version": "1.6",
+  "bound": 6440,
+  "instructions": 9634,
+  "opcodes": {
+   "OpAccessChain": 1665,
+   "OpBitCount": 6,
+   "OpBitcast": 11,
+   "OpBitwiseAnd": 32,
+   "OpBitwiseOr": 13,
+   "OpBitwiseXor": 228,
+   "OpBranch": 462,
+   "OpBranchConditional": 174,
+   "OpCapability": 4,
+   "OpConstant": 65,
+   "OpConstantComposite": 2,
+   "OpConstantFalse": 1,
+   "OpControlBarrier": 1,
+   "OpDecorate": 27,
+   "OpEntryPoint": 1,
+   "OpExecutionMode": 1,
+   "OpExtInst": 8,
+   "OpExtInstImport": 1,
+   "OpFunction": 13,
+   "OpFunctionCall": 256,
+   "OpFunctionEnd": 13,
+   "OpFunctionParameter": 61,
+   "OpGroupNonUniformBallot": 4,
+   "OpGroupNonUniformShuffle": 24,
+   "OpIAdd": 458,
+   "OpIEqual": 33,
+   "OpIMul": 11,
+   "OpINotEqual": 14,
+   "OpISub": 29,
+   "OpLabel": 662,
+   "OpLoad": 1793,
+   "OpLogicalAnd": 12,
+   "OpLogicalNot": 2,
+   "OpLogicalOr": 1,
+   "OpLoopMerge": 115,
+   "OpMemberDecorate": 10,
+   "OpMemberName": 7,
+   "OpMemoryBarrier": 3,
+   "OpMemoryModel": 1,
+   "OpName": 888,
+   "OpPhi": 8,
+   "OpReturn": 10,
+   "OpReturnValue": 16,
+   "OpSLessThan": 33,
+   "OpSelect": 7,
+   "OpSelectionMerge": 59,
+   "OpShiftLeftLogical": 25,
+   "OpShiftRightLogical": 21,
+   "OpSource": 1,
+   "OpSourceExtension": 5,
+   "OpStore": 1422,
+   "OpTypeArray": 8,
+   "OpTypeBool": 1,
+   "OpTypeFunction": 10,
+   "OpTypeInt": 2,
+   "OpTypePointer": 18,
+   "OpTypeRuntimeArray": 3,
+   "OpTypeStruct": 4,
+   "OpTypeVector": 2,
+   "OpTypeVoid": 1,
+   "OpUGreaterThan": 10,
+   "OpUGreaterThanEqual": 6,
+   "OpULessThan": 25,
+   "OpULessThanEqual": 5,
+   "OpVariable": 820
+  },
+  "capabilities": [
+   "Shader",
+   "GroupNonUniform",
+   "GroupNonUniformBallot",
+   "GroupNonUniformShuffle"
+  ],
+  "entryPoints": [
+   {
+    "model": "GLCompute",
+    "id": 4,
+    "name": "main"
+   }
+  ],
+  "definedIds": 6414,
+  "functions": [
+   {
+    "id": 4,
+    "params": 0,
+    "blocks": 333,
+    "edges": 420,
+    "merges": 90
+   },
+   {
+    "id": 11,
+    "params": 2,
+    "blocks": 1,
+    "edges": 0,
+    "merges": 0
+   },
+   {
+    "id": 15,
+    "params": 2,
+    "blocks": 1,
+    "edges": 0,
+    "merges": 0
+   },
+   {
+    "id": 19,
+    "params": 2,
+    "blocks": 1,
+    "edges": 0,
+    "merges": 0
+   },
+   {
+    "id": 27,
+    "params": 2,
+    "blocks": 253,
+    "edges": 315,
+    "merges": 63
+   },
+   {
+    "id": 39,
+    "params": 6,
+    "blocks": 6,
+    "edges": 6,
+    "merges": 1
+   },
+   {
+    "id": 45,
+    "params": 3,
+    "blocks": 6,
+    "edges": 6,
+    "merges": 1
+   },
+   {
+    "id": 54,
+    "params": 6,
+    "blocks": 6,
+    "edges": 6,
+    "merges": 1
+   },
+   {
+    "id": 65,
+    "params": 8,
+    "blocks": 13,
+    "edges": 12,
+    "merges": 6
+   },
+   {
+    "id": 75,
+    "params": 8,
+    "blocks": 13,
+    "edges": 13,
+    "merges": 6
+   },
+   {
+    "id": 87,
+    "params": 9,
+    "blocks": 6,
+    "edges": 6,
+    "merges": 1
+   },
+   {
+    "id": 100,
+    "params": 10,
+    "blocks": 9,
+    "edges": 10,
+    "merges": 2
+   },
+   {
+    "id": 108,
+    "params": 3,
+    "blocks": 14,
+    "edges": 16,
+    "merges": 3
+   }
+  ],
+  "valid": true,
+  "validator": ""
+ },
  "emb_reedsol_turbine.spv": {
   "bytes": 30216,
   "version": "1.6",

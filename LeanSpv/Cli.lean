@@ -1,16 +1,20 @@
 import LeanSpv.Binary.RoundTrip
 import LeanSpv.Binary.Validate
+import LeanSpv.Lift.Report
 import Lean.Data.Json
 
 /-!
 # `leanspv-inspect`
 
-    leanspv-inspect [--json] <file.spv>...
+    leanspv-inspect [--json] [--check-full] [--lift-summary] <file.spv>...
+    leanspv-inspect --run <file.spv> <job.json>
     leanspv-inspect --dump-grammar
     leanspv-inspect --enum-queries < queries
 
 For each file: decode, re-encode and compare all bytes, validate, print statistics. The exit status
-is 0 only if every file passes. `--json` prints one object per line. `--dump-grammar` prints the
+is 0 only if every file passes. `--check-full` adds SSA dominance, structured control flow and types,
+`--lift-summary` lifts the compute entry point to a `Simt` program. `--run` executes one kernel (see
+`LeanSpv.Lift.Report`) and prints the final buffers as JSON. `--json` prints one object per line. `--dump-grammar` prints the
 compiled-in grammar tables as JSON, for comparison with the Khronos files, and `--enum-queries` answers `<kind> <word>` lines.
 -/
 
@@ -25,12 +29,24 @@ structure Report where
   module    : RawModule
   roundTrip : Bool
   view      : Except ValidateError ModuleView
+  /-- Outcome of `--check-full`. -/
+  full      : Option (Except String Unit) := none
+  kernel    : Option (Except String LeanSpv.Lift.LiftedKernel) := none
 
 def inspect (bs : ByteArray) : Except DecodeError Report := do
   let (order, m) ← decodeBytes bs
-  return ⟨bs.size, order, m, encodeBytes order m == bs, validate m⟩
+  return { bytes := bs.size, order, module := m, roundTrip := encodeBytes order m == bs, view := validate m }
 
-def Report.ok (r : Report) : Bool := r.roundTrip && r.view matches .ok _
+/-- Add the checks asked for, if the module is valid so far. -/
+def Report.extend (r : Report) (full lifted : Bool) : Report := match r.view with
+  | .error _ => r
+  | .ok v =>
+    let r := if full then { r with full := some ((LeanSpv.Lift.checkFull v).map fun _ => ()) } else r
+    if lifted then { r with kernel := some ((LeanSpv.Lift.lift v).mapError toString) } else r
+
+def Report.ok (r : Report) : Bool :=
+  r.roundTrip && r.view matches .ok _ && !(r.full matches some (.error _)) &&
+    !(r.kernel matches some (.error _))
 
 /-- Occurrences of each opcode, most frequent first, ties by opcode. -/
 def histogram (m : RawModule) : Array (UInt16 × Nat) :=
@@ -72,7 +88,12 @@ def Report.json (path : String) (r : Report) : Json :=
       ("entryPoints", toJson ((entryPoints v).map fun (m, i, n) =>
         Json.mkObj [("model", toJson m), ("id", toJson i.toNat), ("name", toJson n)])),
       ("definedIds", toJson v.definedIds.length),
-      ("functions", toJson (v.functions.map functionJson))])
+      ("functions", toJson (v.functions.map functionJson))] ++ (match r.full with
+        | some (.error e) => [("error", toJson e)]
+        | _ => []) ++ (match r.kernel with
+        | some (.ok k) => [("kernel", k.json)]
+        | some (.error e) => [("liftError", toJson e)]
+        | none => []))
 
 def Report.print (path : String) (r : Report) : IO Unit := do
   let h := r.module.header
@@ -96,6 +117,18 @@ def Report.print (path : String) (r : Report) : IO Unit := do
     let merges := (v.functions.flatMap (·.blocks)).countP (·.merge?.isSome)
     IO.println s!"  functions     {v.functions.length}, with {blocks} blocks, {edges} edges, {merges} merge instructions"
     IO.println s!"  ids           {v.definedIds.length} defined, each once"
+    match r.full with
+    | some (.ok ()) => IO.println "  full check    SSA dominance, structured control flow and types hold"
+    | some (.error e) => IO.println s!"  INVALID       {e}"
+    | none => pure ()
+    match r.kernel with
+    | some (.ok k) =>
+      let (x, y, z) := k.localSize
+      IO.println s!"  kernel        {k.name}, local size {x}x{y}x{z}, {k.prog.blocks.length} blocks, {(k.prog.blocks.map (·.body.length)).sum} instructions after inlining"
+      for b in k.buffers do
+        IO.println s!"  buffer        {b.kind} {b.set}:{b.binding}: {b.ty}"
+    | some (.error e) => IO.println s!"  NOT LIFTED    {e}"
+    | none => pure ()
 
 /-! ## Grammar dump -/
 
@@ -128,7 +161,7 @@ partial def answerEnumQueries (input : IO.FS.Stream) (kinds : Std.HashMap String
 /-! ## Entry point -/
 
 def usage : String :=
-  "usage: leanspv-inspect [--json] <file.spv>...\n       leanspv-inspect --dump-grammar\n       leanspv-inspect --enum-queries < queries"
+  "usage: leanspv-inspect [--json] [--check-full] [--lift-summary] <file.spv>...\n       leanspv-inspect --run <file.spv> <job.json>\n       leanspv-inspect --dump-grammar\n       leanspv-inspect --enum-queries < queries"
 
 def main (args : List String) : IO UInt32 := do
   match args with
@@ -136,9 +169,21 @@ def main (args : List String) : IO UInt32 := do
   | ["--enum-queries"] =>
     answerEnumQueries (← IO.getStdin) (.ofList (OperandKind.all.map fun k => (k.name, k)))
     return 0
+  | ["--run", path, job] =>
+    let bytes ← IO.FS.readBinFile path
+    let job ← IO.FS.readFile job
+    let result : Except String Json := do
+      let r ← (inspect bytes).mapError toString
+      let v ← r.view.mapError toString
+      LeanSpv.Lift.runJob v (← Json.parse job)
+    match result with
+    | .ok j => IO.println j.compress; return 0
+    | .error e => IO.println (Json.mkObj [("error", toJson e)]).compress; return 1
   | _ =>
     let json := args.contains "--json"
-    let files := args.filter (· != "--json")
+    let full := args.contains "--check-full"
+    let lifted := args.contains "--lift-summary"
+    let files := args.filter (!["--json", "--check-full", "--lift-summary"].contains ·)
     if files.isEmpty || files.any (·.startsWith "--") then
       IO.eprintln usage
       return 2
@@ -156,6 +201,7 @@ def main (args : List String) : IO UInt32 := do
             ("error", toJson (toString e))]).compress
         else IO.println s!"{path}\n  REFUSED       {e}"
       | .ok r =>
+        let r := r.extend full lifted
         ok := ok && r.ok
         if json then IO.println (r.json path).compress else r.print path
     return if ok then 0 else 1

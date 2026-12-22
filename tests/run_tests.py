@@ -6,9 +6,13 @@
 * every fixture, and every module in DIR, against the SPIRV-Tools summary in its `expected.json`
   (made by `tests/spirv_oracle.py`);
 * the grammar tables compiled into the binary against the Khronos JSON;
-* malformed variants of a fixture, each of which must be refused for the right reason.
+* malformed variants of a fixture, each of which must be refused for the right reason;
+* the full check, the lifter and its kernel runs (`tests/lift_checks.py`).
 """
 import argparse, json, pathlib, struct, subprocess, sys, tempfile
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import lift_checks
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 EXE = ROOT / ".lake/build/bin/leanspv-inspect"
@@ -197,6 +201,7 @@ if __name__ == "__main__":
         n += against_reference(args.shaders)
     grammar()
     bad = malformed()
+    print(lift_checks.run_all(check))
     for f in failures:
         print("FAIL", f[:600], file=sys.stderr)
     print(f"{n} modules against SPIRV-Tools, {bad} malformed variants, grammar tables: "
