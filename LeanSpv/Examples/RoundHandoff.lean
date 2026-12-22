@@ -33,7 +33,7 @@ def barrierSem : MemSemMask :=
   ⟨MemSemMask.acquireRelease.bits ||| MemSemMask.workgroupMemory.bits |||
     MemSemMask.makeAvailable.bits ||| MemSemMask.makeVisible.bits⟩
 
-/-- Non-private plain accesses, made available and visible at subgroup scope. -/
+/-- Plain non-private accesses; the barrier's semantics make them available and visible. -/
 def acc : Access := { scope := .subgroup }
 
 def fill : List Instr :=

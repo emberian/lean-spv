@@ -178,6 +178,66 @@ theorem mem_reachList_iff {next : α → List α} {ok : α → Bool} {fuel : Nat
     | refl ha => simpa [ha] using hc.1
     | tail _ hn hok ih => simpa [hok] using hc.2 _ ih _ hn
 
+/-- Nodes reachable from any node of `starts` inside `ok`. -/
+def reachListFrom (next : α → List α) (ok : α → Bool) (fuel : Nat) (starts : List α) : List α :=
+  closure next ok fuel (starts.filter ok) (starts.filter ok)
+
+def closedFromAll (next : α → List α) (ok : α → Bool) (starts s : List α) : Bool :=
+  (starts.all fun a => !ok a || s.contains a) &&
+    s.all fun b => (next b).all fun c => !ok c || s.contains c
+
+theorem closure_subset {next : α → List α} {ok : α → Bool} {P : α → Prop}
+    (hP : ∀ b, P b → ∀ c ∈ next b, ok c = true → P c) :
+    ∀ (n : Nat) (fr seen : List α), (∀ b ∈ fr, P b) → (∀ b ∈ seen, P b) →
+      ∀ b ∈ closure next ok n fr seen, P b
+  | 0, _, _, _, hs => hs
+  | _ + 1, [], _, _, hs => hs
+  | n + 1, x :: fr, seen, hf, hs => by
+    have hnew : ∀ b ∈ ((next x).filter fun c => ok c && !seen.contains c).eraseDups, P b := by
+      intro b hb
+      have hb := List.mem_eraseDups.mp hb
+      simp only [List.mem_filter, Bool.and_eq_true] at hb
+      exact hP x (hf x (by simp)) b hb.1 hb.2.1
+    refine closure_subset hP n _ _ (fun b hb => ?_) fun b hb => ?_
+    · rcases List.mem_append.mp hb with h | h
+      · exact hnew b h
+      · exact hf b (by simp [h])
+    · rcases List.mem_append.mp hb with h | h
+      · exact hnew b h
+      · exact hs b h
+
+theorem mem_reachListFrom_iff {next : α → List α} {ok : α → Bool} {fuel : Nat} {starts : List α}
+    {b : α} (hc : closedFromAll next ok starts (reachListFrom next ok fuel starts) = true) :
+    b ∈ reachListFrom next ok fuel starts ↔ ∃ a ∈ starts, PathIn next ok a b := by
+  constructor
+  · refine closure_subset (P := fun b => ∃ a ∈ starts, PathIn next ok a b)
+      (fun b ⟨a, ha, p⟩ c hc hok => ⟨a, ha, .tail p hc hok⟩) _ _ _ ?_ ?_ b <;>
+    · intro x hx
+      obtain ⟨h1, h2⟩ := List.mem_filter.mp hx
+      exact ⟨x, h1, .refl h2⟩
+  · rintro ⟨a, ha, p⟩
+    simp only [closedFromAll, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true,
+      Bool.not_eq_true', List.contains_iff_mem] at hc
+    induction p with
+    | refl h => simpa [h] using hc.1 a ha
+    | tail _ hn hok ih => simpa [hok] using hc.2 _ ih _ hn
+
+omit [BEq α] [LawfulBEq α] in
+theorem PathIn.head {next : α → List α} {ok : α → Bool} {a b c : α} (ha : ok a = true)
+    (hb : b ∈ next a) (p : PathIn next ok b c) : PathIn next ok a c := by
+  induction p with
+  | refl h => exact .tail (.refl ha) hb h
+  | tail _ hn hok ih => exact .tail ih hn hok
+
+omit [BEq α] [LawfulBEq α] in
+/-- Reversing every edge reverses paths. -/
+theorem PathIn.reverse {next prev : α → List α} {ok : α → Bool}
+    (h : ∀ a b, b ∈ next a → a ∈ prev b) {a b : α} (p : PathIn next ok a b) :
+    PathIn prev ok b a := by
+  induction p with
+  | refl ha => exact .refl ha
+  | tail _ hn hok ih => exact .head hok (h _ _ hn) ih
+
 end
 
 /-! ## Structural reachability, dominance, post-dominance -/
@@ -274,32 +334,59 @@ def next (g : Fn ι) (t : List (Id × List Id)) : Id → List Id := viaTable t g
 
 theorem next_adjacency (g : Fn ι) : next g (adjacency g) = g.structSucc := viaTable_eq _ _
 
-def computeWith (g : Fn ι) (t : List (Id × List Id)) (exits : List Id) : DomInfo :=
+/-- Structural predecessors. -/
+def structPred (g : Fn ι) (b : Id) : List Id := g.labels.filter fun a => (g.structSucc a).contains b
+
+def predTable (g : Fn ι) (t : List (Id × List Id)) : List (Id × List Id) :=
+  g.labels.map fun b => (b, g.labels.filter fun a => (next g t a).contains b)
+
+theorem next_pred (g : Fn ι) :
+    viaTable (predTable g (adjacency g)) (structPred g) = structPred g := by
+  simp only [predTable, next_adjacency]
+  exact viaTable_eq _ (structPred g)
+
+/-- `b` post-dominates `a` when it is reachable from `a` and `a` is not reachable backwards from an
+exit block without passing `b`: one backward closure per `b`. -/
+def computeWith (g : Fn ι) (t p : List (Id × List Id)) (exits : List Id) : DomInfo :=
   let r := reachList (next g t) anyNode (fuel g) g.entry
+  let reachT := g.labels.map fun a => (a, reachList (next g t) anyNode (fuel g) a)
   { reachT := r
     sdomT := g.labels.map fun a =>
       let ra := reachList (next g t) (except a) (fuel g) g.entry
       (a, r.filter fun b => !ra.contains b)
     spdomT := g.labels.map fun b =>
-      (b, g.labels.filter fun a =>
-        (reachList (next g t) anyNode (fuel g) a).contains b &&
-        (reachList (next g t) (except b) (fuel g) a).all fun e => !exits.contains e) }
+      let esc := reachListFrom (viaTable p (structPred g)) (except b) (fuel g) exits
+      (b, g.labels.filter fun a => lookup reachT a b && !esc.contains a) }
+
+def exits (g : Fn ι) : List Id := g.labels.filter g.isExit
 
 /-- Compute the relations by closure. -/
-def compute (g : Fn ι) : DomInfo := computeWith g (adjacency g) (g.labels.filter g.isExit)
+def compute (g : Fn ι) : DomInfo :=
+  computeWith g (adjacency g) (predTable g (adjacency g)) (exits g)
 
-def certifiedWith (g : Fn ι) (t : List (Id × List Id)) : Bool :=
+def certifiedWith (g : Fn ι) (t p : List (Id × List Id)) (exits : List Id) : Bool :=
   let c ok a := closedFrom (next g t) ok a (reachList (next g t) ok (fuel g) a)
   c anyNode g.entry && g.labels.all fun a =>
-    c (except a) g.entry && c anyNode a && g.labels.all fun b => c (except b) a
+    c (except a) g.entry && c anyNode a &&
+      closedFromAll (viaTable p (structPred g)) (except a) exits
+        (reachListFrom (viaTable p (structPred g)) (except a) (fuel g) exits)
 
-/-- Every closure used by `compute` is closed under successors. -/
-def certified (g : Fn ι) : Bool := certifiedWith g (adjacency g)
+/-- Every closure used by `compute` is closed under its successor function. -/
+def certified (g : Fn ι) : Bool :=
+  certifiedWith g (adjacency g) (predTable g (adjacency g)) (exits g)
 
-theorem isExit_mem (g : Fn ι) (e : Id) :
-    (g.labels.filter g.isExit).contains e = g.isExit e := by
-  rw [Bool.eq_iff_iff, List.contains_iff_mem, List.mem_filter]
-  simp only [Fn.isExit, Bool.and_eq_true, List.contains_iff_mem]
+theorem mem_structPred {g : Fn ι} {a b : Id} : a ∈ structPred g b ↔ b ∈ g.structSucc a := by
+  simp only [structPred, List.mem_filter, List.contains_iff_mem, and_iff_right_iff_imp]
+  intro h
+  cases hb : g.block? a with
+  | none => simp [Fn.structSucc, Fn.succs, Fn.mergeOf, Fn.contOf, hb] at h
+  | some x =>
+    have h1 := List.find?_some hb
+    simp only [beq_iff_eq] at h1
+    exact List.mem_map.mpr ⟨x, List.mem_of_find?_eq_some hb, h1⟩
+
+theorem mem_exits {g : Fn ι} {e : Id} : e ∈ exits g ↔ g.isExit e = true := by
+  simp only [exits, List.mem_filter, Fn.isExit, Bool.and_eq_true, List.contains_iff_mem]
   exact ⟨fun h => h.2, fun h => ⟨h.1, h⟩⟩
 
 theorem lookup_map {ls : List Id} {f : Id → List Id} {a b : Id} :
@@ -315,30 +402,38 @@ theorem lookup_map {ls : List Id} {f : Id → List Id} {a b : Id} :
       simpa [beq_eq_false_iff_ne.mpr h] using ih
 
 theorem compute_correct {g : Fn ι} (h : certified g = true) : (compute g).rel.Correct g := by
-  simp only [certified, certifiedWith, next_adjacency, Bool.and_eq_true, List.all_eq_true] at h
+  simp only [certified, certifiedWith, next_adjacency, next_pred, Bool.and_eq_true,
+    List.all_eq_true] at h
   obtain ⟨h0, h1⟩ := h
   refine ⟨fun b => ?_, fun a b => ?_, fun b a => ?_⟩
-  · simp only [rel, compute, computeWith, next_adjacency, isExit_mem, List.contains_iff_mem]
+  · simp only [rel, compute, computeWith, next_adjacency, List.contains_iff_mem]
     exact mem_reachList_iff h0
-  · simp only [rel, compute, computeWith, next_adjacency, isExit_mem, lookup_map, List.mem_filter, Bool.not_eq_true',
-      ← Bool.not_eq_true, List.contains_iff_mem, SDom, Reach]
+  · simp only [rel, compute, computeWith, next_adjacency, lookup_map, List.mem_filter,
+      Bool.not_eq_true', ← Bool.not_eq_true, List.contains_iff_mem, SDom, Reach]
     constructor
     · rintro ⟨ha, hr, hn⟩
       exact ⟨ha, (mem_reachList_iff h0).mp hr, fun p => hn ((mem_reachList_iff (h1 a ha).1.1).mpr p)⟩
     · rintro ⟨ha, hr, hn⟩
       exact ⟨ha, (mem_reachList_iff h0).mpr hr, fun p => hn ((mem_reachList_iff (h1 a ha).1.1).mp p)⟩
-  · simp only [rel, compute, computeWith, next_adjacency, isExit_mem, lookup_map, List.mem_filter, Bool.and_eq_true,
-      List.all_eq_true, Bool.not_eq_true', List.contains_iff_mem, SPDom]
+  · simp only [rel, compute, computeWith, next_adjacency, next_pred, lookup_map, List.mem_filter,
+      Bool.and_eq_true, Bool.not_eq_true', ← Bool.not_eq_true, List.contains_iff_mem, SPDom]
+    have hback : ∀ hb : b ∈ g.labels,
+        (a ∈ reachListFrom (structPred g) (except b) (fuel g) (exits g) ↔
+          ∃ e, g.isExit e = true ∧ PathIn g.structSucc (except b) a e) := fun hb => by
+      rw [mem_reachListFrom_iff (h1 b hb).2]
+      constructor
+      · rintro ⟨e, he, p⟩
+        exact ⟨e, mem_exits.mp he, p.reverse fun _ _ => mem_structPred.mp⟩
+      · rintro ⟨e, he, p⟩
+        exact ⟨e, mem_exits.mpr he, p.reverse fun _ _ => mem_structPred.mpr⟩
     constructor
-    · rintro ⟨hb, ha, hr, hn⟩
-      refine ⟨ha, hb, (mem_reachList_iff (h1 a ha).1.2).mp hr, fun e he p => ?_⟩
-      have := hn e ((mem_reachList_iff ((h1 a ha).2 b hb)).mpr p)
-      simp [he] at this
+    · rintro ⟨hb, ha, ⟨_, hr⟩, hn⟩
+      exact ⟨ha, hb, (mem_reachList_iff (h1 a ha).1.2).mp hr,
+        fun e he p => hn ((hback hb).mpr ⟨e, he, p⟩)⟩
     · rintro ⟨ha, hb, hr, hn⟩
-      refine ⟨hb, ha, (mem_reachList_iff (h1 a ha).1.2).mpr hr, fun e he => ?_⟩
-      cases hx : g.isExit e
-      · rfl
-      · exact absurd ((mem_reachList_iff ((h1 a ha).2 b hb)).mp he) (hn e hx)
+      refine ⟨hb, ha, ⟨ha, (mem_reachList_iff (h1 a ha).1.2).mpr hr⟩, fun hx => ?_⟩
+      obtain ⟨e, he, p⟩ := (hback hb).mp hx
+      exact hn e he p
 
 end DomInfo
 
