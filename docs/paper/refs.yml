@@ -1,0 +1,88 @@
+klimis23:
+  type: article
+  title: Taking Back Control in an Intermediate Representation for GPU Computing
+  author: ["Klimis, Vasileios", "Clark, Jack", "Baker, Alan", "Neto, David", "Wickerson, John", "Donaldson, Alastair F."]
+  date: 2023
+  serial-number: { doi: "10.1145/3571253" }
+  parent: { type: periodical, title: "Proceedings of the ACM on Programming Languages", volume: 7, issue: POPL }
+simtstep:
+  type: article
+  title: "SIMT-Step Execution: A Flexible Operational Semantics for GPU Subgroup Behavior"
+  author: ["Chen, Zheyuan", "Rehman, Naomi", "Martínez, Guido", "Sorensen, Tyler"]
+  date: 2026
+  serial-number: { doi: "10.1145/3808297" }
+  parent: { type: periodical, title: "Proceedings of the ACM on Programming Languages", volume: 10, issue: PLDI }
+khronosmm:
+  type: web
+  title: Vulkan Memory Model (Alloy specification)
+  author: { name: "The Khronos Group", given-name: "" }
+  date: 2019
+  url: https://github.com/KhronosGroup/Vulkan-MemoryModel
+tong24:
+  type: article
+  title: Towards Unified Analysis of GPU Consistency
+  author: ["Tong, Haining", "Gavrilenko, Natalia", "Ponce de León, Hernán", "Heljanko, Keijo"]
+  date: 2024
+  page-range: 329-344
+  serial-number: { doi: "10.1145/3622781.3674174" }
+  parent: { type: proceedings, title: "Proceedings of the 29th ACM International Conference on Architectural Support for Programming Languages and Operating Systems, Volume 4" }
+koska26:
+  type: article
+  title: Formalizing PTX in Lean to Prove GPU Kernel Correctness
+  author: ["Koska, Luk", "Koska, Tom", "Koska, Ben"]
+  date: 2026
+  url: https://arxiv.org/abs/2611.04447
+  parent: { type: periodical, title: "arXiv:2611.04447" }
+lark26:
+  type: article
+  title: "LARK: Lean-Assisted Reasoning for LLM-Generated GPU Kernels"
+  author: ["Zhang, Zixi", "Nie, Jiayi", "Wu, Haoran", "Yan, Yujie", "Herklotz, Yann", "Antonova, Rika", "Mullins, Robert", "Zhao, Yiren", "Constantinides, George A.", "Cheng, Jianyi"]
+  date: 2026
+  url: https://arxiv.org/abs/2611.02028
+  parent: { type: periodical, title: "arXiv:2611.02028" }
+kuiper:
+  type: article
+  title: "Kuiper: Correct and Efficient GPU Programming with Dependent Types and Separation Logic"
+  author: ["Martínez, Guido", "Köpcke, Bastian", "Fiala, Jonáš", "Ebner, Gabriel", "Ramananandro, Tahina", "Steuwer, Michel", "Sorensen, Tyler", "Swamy, Nikhil"]
+  date: 2026
+  serial-number: { doi: "10.1145/3808280" }
+  parent: { type: periodical, title: "Proceedings of the ACM on Programming Languages", volume: 10, issue: PLDI }
+gpuverify:
+  type: article
+  title: "GPUVerify: A Verifier for GPU Kernels"
+  author: ["Betts, Adam", "Chong, Nathan", "Donaldson, Alastair F.", "Qadeer, Shaz", "Thomson, Paul"]
+  date: 2012
+  page-range: 113-132
+  serial-number: { doi: "10.1145/2384616.2384625" }
+  parent: { type: proceedings, title: "Proceedings of OOPSLA 2012" }
+faial:
+  type: article
+  title: "Memory access protocols: certified data-race freedom for GPU kernels"
+  author: ["Cogumbreiro, Tiago", "Lange, Julien", "Liew, Dennis", "Zicarelli, Hannah"]
+  date: 2023
+  page-range: 134-171
+  serial-number: { doi: "10.1007/s10703-023-00415-0" }
+  parent: { type: periodical, title: "Formal Methods in System Design", volume: 63 }
+compcert:
+  type: article
+  title: Formal verification of a realistic compiler
+  author: ["Leroy, Xavier"]
+  date: 2009
+  page-range: 107-115
+  serial-number: { doi: "10.1145/1538788.1538814" }
+  parent: { type: periodical, title: "Communications of the ACM", volume: 52, issue: 7 }
+cakeml:
+  type: article
+  title: The verified CakeML compiler backend
+  author: ["Tan, Yong Kiam", "Myreen, Magnus O.", "Kumar, Ramana", "Fox, Anthony", "Owens, Scott", "Norrish, Michael"]
+  date: 2019
+  serial-number: { doi: "10.1017/S0956796818000229" }
+  parent: { type: periodical, title: "Journal of Functional Programming", volume: 29 }
+pnueli98:
+  type: article
+  title: Translation validation
+  author: ["Pnueli, Amir", "Siegel, Michael", "Singerman, Eli"]
+  date: 1998
+  page-range: 151-166
+  serial-number: { doi: "10.1007/BFb0054170" }
+  parent: { type: proceedings, title: "Tools and Algorithms for the Construction and Analysis of Systems (TACAS)" }
