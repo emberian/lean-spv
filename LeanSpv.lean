@@ -32,3 +32,6 @@ import LeanSpv.Lift.TypeCheck
 import LeanSpv.Lift.LiftModule
 import LeanSpv.Lift.Run
 import LeanSpv.Lift.Report
+import LeanSpv.Vulkan.Dispatch
+import LeanSpv.Vulkan.Trace
+import LeanSpv.Vulkan.Confluence
