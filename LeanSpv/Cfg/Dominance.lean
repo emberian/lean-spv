@@ -108,15 +108,22 @@ def isExit (g : Fn ι) (l : Id) : Bool := g.labels.contains l && (g.succs l).isE
 
 end Fn
 
-/-! ## Paths and their closure -/
+/-! ## Paths and their closure
+
+Stated for any node type: `LeanSpv.Simt.Explore` uses them on machine states. -/
+
+section
+variable {α : Type}
 
 /-- A path from `a` to `b` along `next`, every node of which satisfies `ok`. -/
-inductive PathIn (next : Id → List Id) (ok : Id → Bool) (a : Id) : Id → Prop where
+inductive PathIn (next : α → List α) (ok : α → Bool) (a : α) : α → Prop where
   | refl : ok a = true → PathIn next ok a a
-  | tail {b c : Id} : PathIn next ok a b → c ∈ next b → ok c = true → PathIn next ok a c
+  | tail {b c : α} : PathIn next ok a b → c ∈ next b → ok c = true → PathIn next ok a c
+
+variable [BEq α] [LawfulBEq α]
 
 /-- Worklist closure: `frontier` is still to be expanded, `seen` is everything found so far. -/
-def closure (next : Id → List Id) (ok : Id → Bool) : Nat → List Id → List Id → List Id
+def closure (next : α → List α) (ok : α → Bool) : Nat → List α → List α → List α
   | 0, _, seen => seen
   | _ + 1, [], seen => seen
   | n + 1, a :: fr, seen =>
@@ -124,15 +131,15 @@ def closure (next : Id → List Id) (ok : Id → Bool) : Nat → List Id → Lis
     closure next ok n (new ++ fr) (new ++ seen)
 
 /-- Nodes reachable from `a` inside `ok`. -/
-def reachList (next : Id → List Id) (ok : Id → Bool) (fuel : Nat) (a : Id) : List Id :=
+def reachList (next : α → List α) (ok : α → Bool) (fuel : Nat) (a : α) : List α :=
   if ok a then closure next ok fuel [a] [a] else []
 
 /-- `s` contains `a` (when `a` is allowed) and is closed under allowed successors. -/
-def closedFrom (next : Id → List Id) (ok : Id → Bool) (a : Id) (s : List Id) : Bool :=
+def closedFrom (next : α → List α) (ok : α → Bool) (a : α) (s : List α) : Bool :=
   (!ok a || s.contains a) && s.all fun b => (next b).all fun c => !ok c || s.contains c
 
-theorem closure_sound {next : Id → List Id} {ok : Id → Bool} {a : Id} :
-    ∀ (n : Nat) (fr seen : List Id),
+theorem closure_sound {next : α → List α} {ok : α → Bool} {a : α} :
+    ∀ (n : Nat) (fr seen : List α),
       (∀ b ∈ fr, PathIn next ok a b) → (∀ b ∈ seen, PathIn next ok a b) →
       ∀ b ∈ closure next ok n fr seen, PathIn next ok a b
   | 0, _, _, _, hs => hs
@@ -154,7 +161,7 @@ theorem closure_sound {next : Id → List Id} {ok : Id → Bool} {a : Id} :
       · exact hnew b h
       · exact hs b h
 
-theorem mem_reachList_iff {next : Id → List Id} {ok : Id → Bool} {fuel : Nat} {a b : Id}
+theorem mem_reachList_iff {next : α → List α} {ok : α → Bool} {fuel : Nat} {a b : α}
     (hc : closedFrom next ok a (reachList next ok fuel a) = true) :
     b ∈ reachList next ok fuel a ↔ PathIn next ok a b := by
   constructor
@@ -170,6 +177,8 @@ theorem mem_reachList_iff {next : Id → List Id} {ok : Id → Bool} {fuel : Nat
     induction h with
     | refl ha => simpa [ha] using hc.1
     | tail _ hn hok ih => simpa [hok] using hc.2 _ ih _ hn
+
+end
 
 /-! ## Structural reachability, dominance, post-dominance -/
 
