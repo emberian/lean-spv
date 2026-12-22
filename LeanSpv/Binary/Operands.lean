@@ -287,7 +287,7 @@ theorem typeInst_result {env : WidthEnv} {i : RawInst} {j : Inst} (h : typeInst 
     rw [hws, parseOperandsFrom] at hops
     simp only [splitT, scanT] at hops
     simp only [List.drop_zero, List.map_nil, List.nil_append, List.take_zero, reduceCtorEq,
-      if_false] at hops
+      ite_false] at hops
     rw [parseOperandsFrom] at hops
     simp only [splitR, scanR] at hops
     obtain ⟨tail, htail⟩ := parseOperandsFrom_prefix hops

@@ -172,7 +172,7 @@ partial def answerEnumQueries (input : IO.FS.Stream) (kinds : Std.HashMap String
   let answer := match (line.trimAscii.toString.splitOn " ") with
     | [k, w] => (kinds[k]?.bind fun k => w.toNat?.bind fun w =>
         (k.enumParams? (.ofNat w)).map fun ps => Json.mkObj [("params", specsJson ps),
-          ("capabilities", toJson ((k.enumCaps (.ofNat w)).map (·.map (·.name))))]).getD Json.null
+          ("capabilities", toJson ((OperandKind.enumCaps k (.ofNat w)).map fun (cs : List Capability) => cs.map Capability.name))]).getD Json.null
     | _ => Json.null
   IO.println answer.compress
   answerEnumQueries input kinds

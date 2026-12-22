@@ -100,10 +100,10 @@ theorem compileSbpf_own {pol : SimtStepPolicy} {tr : List Emit} {s' : State 32}
   obtain ⟨F, G, k, hs, -⟩ := solo_start h hc
   exact (hs.exec hm (lanes_disjoint p g) he').2
 
-/-- The byte ranges that different lanes access are disjoint. -/
+/-- The byte ranges that different lanes access are disjoint under every physical memory layout. -/
 theorem compileSbpf_lane_isolation {pol : SimtStepPolicy} {tr : List Emit} {s' : State 32}
-    (he : Exec pol env (compileSbpfWave32 p) (initState p g c) tr s') :
-    ∀ e ∈ toGraph tr, ∀ f ∈ toGraph tr, e.thread ≠ f.thread → e.overlaps f = false := by
+    (he : Exec pol env (compileSbpfWave32 p) (initState p g c) tr s') (L : Memory.Layout) :
+    ∀ e ∈ toGraph tr, ∀ f ∈ toGraph tr, e.thread ≠ f.thread → e.overlaps L f = false := by
   have own : ∀ e ∈ toGraph tr, ∃ u : Fin 32, e.thread = env.tid u ∧ OwnEvent (owns p g u) e.kind := by
     intro e he'
     simp only [toGraph, List.mem_toArray, List.mem_map] at he'
@@ -116,19 +116,20 @@ theorem compileSbpf_lane_isolation {pol : SimtStepPolicy} {tr : List Emit} {s' :
   obtain ⟨v, hv, ov⟩ := own f hf
   have huv : u ≠ v := by rintro rfl; exact hne (hu.trans hv.symm)
   have acc : ∀ {w : Fin 32} {e : MemEvent}, OwnEvent (owns p g w) e.kind → e.isAccess = true →
-      ∃ i, owns p g w i = true ∧ e.loc.byteAddr = 8 * i ∧ e.width = 8 := by
+      ∃ i, owns p g w i = true ∧ e.loc = ⟨.storageBuffer, 0, 8 * i⟩ ∧ e.width = 8 := by
     intro w e o ha
     unfold MemEvent.isAccess MemEvent.isR MemEvent.isW at ha
     unfold MemEvent.loc MemEvent.width
     cases hk : e.kind <;> rw [hk] at o ha <;> simp at ha ⊢ <;>
       · obtain ⟨i, h1, h2, h3⟩ := o
-        exact ⟨i, h1, by rw [h2], h3⟩
+        exact ⟨i, h1, h2, h3⟩
   refine Classical.byContradiction fun ho => ?_
   simp only [Bool.not_eq_false, MemEvent.overlaps, Bool.and_eq_true, Nat.blt, Nat.ble_eq] at ho
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨a1, a2⟩, -⟩, -⟩, -⟩, a3⟩, a4⟩, -⟩, -⟩ := ho
+  obtain ⟨⟨⟨⟨⟨⟨⟨a1, a2⟩, -⟩, -⟩, a3⟩, a4⟩, -⟩, -⟩ := ho
   obtain ⟨i, hi, li, wi⟩ := acc ou a1
   obtain ⟨j, hj, lj, wj⟩ := acc ov a2
-  have : i = j := by omega
+  simp only [MemEvent.base, li, lj, wi, wj] at a3 a4
+  have : i = j := by cases hL : L Core.StorageClass.storageBuffer 0 <;> simp [hL] at a3 a4 <;> omega
   subst this
   rw [lanes_disjoint p g u v i huv hi] at hj; cases hj
 
@@ -147,9 +148,9 @@ theorem compileSbpf_raceFree {pol : SimtStepPolicy} {tr : List Emit} {s' : State
     simp [Memory.Exec.ev, Array.getD, hk']
   have ht : (ex.ev i).thread = (ex.ev j).thread := by
     refine Classical.byContradiction fun ht => ?_
-    have := compileSbpf_lane_isolation h hc hm he _ (mem hrw.1.1) _ (mem hrw.2.1) ht
-    exact absurd (hs.2.2 : (ex.ev i).overlaps (ex.ev j) = true) (by
-      show ¬ (ex.ev i).overlaps (ex.ev j) = true
+    have := compileSbpf_lane_isolation h hc hm he ex.layout _ (mem hrw.1.1) _ (mem hrw.2.1) ht
+    exact absurd (hs.2.2 : (ex.ev i).overlaps ex.layout (ex.ev j) = true) (by
+      show ¬ (ex.ev i).overlaps ex.layout (ex.ev j) = true
       rw [this]; decide)
   apply hnl
   rcases Memory.Exec.po_total hwf (Memory.Exec.sthd_iff.2 ⟨hrw.1.1, hrw.2.1, ht⟩) hne with hp | hp

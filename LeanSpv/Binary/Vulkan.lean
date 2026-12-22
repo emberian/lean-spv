@@ -97,8 +97,26 @@ def LocalSizeOk (v : ModuleView) (f : Id) : Prop :=
   (v.workgroupSizes = [] ∧ (∃ i ∈ v.executionModes, ModuleView.isSizeMode f i = true) ∧
     ∀ i ∈ v.executionModes, ModuleView.isSizeMode f i = true → v.isPositiveMode i = true)
 
+def checkLocalSize (v : ModuleView) (f : Id) : Bool :=
+  let ws := v.workgroupSizes
+  (!ws.isEmpty && ws.all v.isPositiveSize) ||
+  (ws.isEmpty && v.executionModes.any (ModuleView.isSizeMode f) &&
+    v.executionModes.all fun i => !ModuleView.isSizeMode f i || v.isPositiveMode i)
+
 instance (v : ModuleView) (f : Id) : Decidable (LocalSizeOk v f) :=
-  inferInstanceAs (Decidable (_ ∨ _))
+  decidable_of_iff (checkLocalSize v f = true) (by
+    simp only [checkLocalSize, LocalSizeOk, Bool.or_eq_true, Bool.and_eq_true,
+      Bool.not_eq_true', List.isEmpty_eq_false_iff, List.isEmpty_iff, List.all_eq_true, List.any_eq_true]
+    constructor
+    · rintro (⟨h1, h2⟩ | ⟨⟨h1, h2⟩, h3⟩)
+      · exact .inl ⟨h1, h2⟩
+      · exact .inr ⟨h1, h2, fun i hi hs => (h3 i hi).resolve_left (by simp [hs])⟩
+    · rintro (⟨h1, h2⟩ | ⟨h1, h2, h3⟩)
+      · exact .inl ⟨h1, h2⟩
+      · refine .inr ⟨⟨h1, h2⟩, fun i hi => ?_⟩
+        by_cases hs : ModuleView.isSizeMode f i = true
+        · exact .inr (h3 i hi hs)
+        · exact .inl (Bool.eq_false_iff.mpr hs))
 
 def AddressingOk (v : ModuleView) : Prop :=
   v.addressingModel? = some .Logical ∨
@@ -155,7 +173,6 @@ theorem validateVulkan_sound {m : RawModule} {v : ModuleView} (h : validateVulka
   refine ⟨validate_sound hv, Decidable.not_not.mp ha, Decidable.not_not.mp hm, ?_⟩
   intro f hf
   have := checkAll_ok hs f hf
-  simp only at this
   split at this
   · assumption
   · simp at this

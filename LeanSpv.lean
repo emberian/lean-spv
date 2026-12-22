@@ -8,6 +8,7 @@ import LeanSpv.Binary.Decode
 import LeanSpv.Binary.RoundTrip
 import LeanSpv.Binary.Operands
 import LeanSpv.Binary.Validate
+import LeanSpv.Binary.Vulkan
 import LeanSpv.Memory.DrfTheorems
 import LeanSpv.Memory.Litmus
 import LeanSpv.Cfg.Dominance

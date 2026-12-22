@@ -665,7 +665,6 @@ theorem checkCapabilities_ok {e : Enabling} {i : Inst} (h : checkCapabilities e 
   refine ⟨require_ok.mp h1, ?_, require_ok.mp h3⟩
   intro o ho
   have := checkAll_ok h2 o ho
-  simp only at this
   split at this
   · exact .inl ‹_›
   · exact .inr fun cs hcs => require_ok.mp (checkAll_ok this cs hcs)
