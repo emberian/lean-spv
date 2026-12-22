@@ -202,6 +202,9 @@ if __name__ == "__main__":
     grammar()
     bad = malformed()
     print(lift_checks.run_all(check))
+    emit = subprocess.run([sys.executable, ROOT / "tests/test_emit_sbpf.py"], capture_output=True, text=True)
+    print((emit.stdout.strip().splitlines() or ["test_emit_sbpf: no output"])[-1])
+    check(emit.returncode == 0, f"test_emit_sbpf: {emit.stderr}")
     for f in failures:
         print("FAIL", f[:600], file=sys.stderr)
     print(f"{n} modules against SPIRV-Tools, {bad} malformed variants, grammar tables: "

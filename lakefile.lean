@@ -14,3 +14,6 @@ lean_lib «LeanSpv» where
 
 lean_exe «leanspv-inspect» where
   root := `LeanSpv.Cli
+
+lean_exe «leanspv-emit» where
+  root := `LeanSpv.EmitMain

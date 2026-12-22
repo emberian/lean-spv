@@ -9,6 +9,9 @@
 
 5. **`LeanSpv.Lift`** — Types, decorations and std430 layouts of binary modules, SSA dominance, structured control flow and typing (`checkSsaAndCfg_sound`), and a lifter from `GLCompute` entry points to `Simt` programs with an executor. The tests run lifted production shaders (a Reed-Solomon coder and a BLAKE3 lattice hash) and compare every output byte with independent implementations.
 
+- **`LeanSpv.Emit`** — A module builder that writes SPIR-V 1.5 and 1.6 binaries without a GLSL front end. Every module it returns decodes back to itself and numbers its results `1 … bound - 1`, each once (`buildRawModule_decodeBytes`, `buildRawModule_ids_unique_and_bounded`). `emitSimtProg` writes a `Simt` program as a compute shader.
+- **`LeanSpv.Sbpf`** — A compiler from structured sBPF programs to 32-lane compute shaders. For every well-formed program, all inputs and every SIMT-Step policy, the compiled `Simt` program is structured and in SSA form, has no undefined behaviour and no data race, and leaves in each lane's record the final state of the sBPF machine (`compileSbpf_structured`, `compileSbpf_ssa`, `compileSbpf_safe_all_policies`, `compileSbpf_raceFree`, `compileSbpf_refines_sbpf`). The step from the `Simt` program to the binary is not proved; `tests/test_emit_sbpf.py` checks it with `spirv-val` and by running random programs on Vulkan drivers.
+
 Zero `sorry`, zero custom `axiom`s, zero `bv_decide`, and zero `native_decide` across all proof modules (`python3 scripts/check_no_sins.py`).
 
 ## Building and testing
@@ -17,6 +20,7 @@ Zero `sorry`, zero custom `axiom`s, zero `bv_decide`, and zero `native_decide` a
 lake build && lake exe leanspv-inspect tests/fixtures/tr_naive.spv
 python3 scripts/gen_spirv_grammar.py --check   # generated tables match the vendored JSON
 python3 tests/run_tests.py                     # fixtures, grammar tables, malformed modules
+python3 tests/test_emit_sbpf.py                 # builder and sBPF compiler; uses spirv-val and Vulkan if present
 python3 tests/fuzz_against_spirv_val.py --exe .lake/build/bin/leanspv-inspect tests/fixtures/tr_naive.spv
 ```
 
