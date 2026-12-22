@@ -88,11 +88,11 @@ structure Input where
   first₀ : Fin 32 → Option (BitVec 64)
 
 def mem (I : Input) (balance first : Fin 32 → Option (BitVec 64)) : Mem :=
-  [⟨.storageBuffer, 0, .u32, List.ofFn fun i => cell (I.dx i)⟩,
-    ⟨.storageBuffer, 1, .u32, List.ofFn fun i => cell (I.px i)⟩,
-    ⟨.storageBuffer, 2, .u32, [cell I.reserve]⟩,
-    ⟨.storageBuffer, 3, .u32, List.ofFn balance⟩,
-    ⟨.storageBuffer, 4, .u32, List.ofFn first⟩]
+  [.ofWords .storageBuffer 0 .u32 (List.ofFn fun i => cell (I.dx i)),
+    .ofWords .storageBuffer 1 .u32 (List.ofFn fun i => cell (I.px i)),
+    .ofWords .storageBuffer 2 .u32 [cell I.reserve],
+    .ofWords .storageBuffer 3 .u32 (List.ofFn balance),
+    .ofWords .storageBuffer 4 .u32 (List.ofFn first)]
 
 /-- All 32 lanes at the entry block. -/
 def start (I : Input) : State 32 := init prog (fun _ => true) regs (mem I I.balance₀ I.first₀)
@@ -382,29 +382,36 @@ theorem read_dx {b f : Fin 32 → Option (BitVec 64)} (t : Fin 32) :
     (mem I b f).read ⟨.storageBuffer, 0, 0 + 4 * (lane32 t).toNat, .u32⟩ =
       .ok ((I.dx t).toBitVec.setWidth 64) :=
   read_ofFn (i := t) (f := fun i => cell (I.dx i)) rfl
-    (by simp only [lane32_toNat, ElemTy.bytes, Nat.zero_add]) rfl
+    (by simp only [lane32_toNat, ElemTy.bytes, Nat.zero_add]) rfl (ElemTy.trunc_u32 _)
 
 theorem read_px {b f : Fin 32 → Option (BitVec 64)} (t : Fin 32) :
     (mem I b f).read ⟨.storageBuffer, 1, 0 + 4 * (lane32 t).toNat, .u32⟩ =
       .ok ((I.px t).toBitVec.setWidth 64) :=
   read_ofFn (i := t) (f := fun i => cell (I.px i)) rfl
-    (by simp only [lane32_toNat, ElemTy.bytes, Nat.zero_add]) rfl
+    (by simp only [lane32_toNat, ElemTy.bytes, Nat.zero_add]) rfl (ElemTy.trunc_u32 _)
+
+theorem read_reserve {b f : Fin 32 → Option (BitVec 64)} :
+    (mem I b f).read ⟨.storageBuffer, 2, 0 + 4 * (0 : BitVec 32).toNat, .u32⟩ =
+      .ok (I.reserve.toBitVec.setWidth 64) := by
+  rw [Mem.read_ofWords (i := 0) (cells := [cell I.reserve]) (v := I.reserve.toBitVec.setWidth 64)
+    rfl rfl rfl]
+  exact congrArg _ (ElemTy.trunc_u32 _)
 
 theorem write_bal {b b' f : Fin 32 → Option (BitVec 64)} (t : Fin 32) (v : BitVec 64)
     (hb : (fun j => if j = t then some v else b j) = b') :
     (mem I b f).write ⟨.storageBuffer, 3, 0 + 4 * (lane32 t).toNat, .u32⟩ v =
       .ok (mem I b' f) := by
   rw [write_ofFn (i := t) (f := b) rfl (by simp only [lane32_toNat, ElemTy.bytes, Nat.zero_add])]
-  show Res.ok [_, _, _, (⟨.storageBuffer, 3, .u32, (List.ofFn b).set t.val (some v)⟩ : Buffer), _] = _
-  rw [ofFn_set, hb]; rfl
+  show Res.ok [_, _, _, (Buffer.ofWords .storageBuffer 3 .u32 (List.ofFn b)).store _ .u32 v, _] = _
+  rw [store_ofFn (i := t) (by simp only [lane32_toNat, ElemTy.bytes, Nat.zero_add]), hb]; rfl
 
 theorem write_first {b f f' : Fin 32 → Option (BitVec 64)} (t : Fin 32) (v : BitVec 64)
     (hf : (fun j => if j = t then some v else f j) = f') :
     (mem I b f).write ⟨.storageBuffer, 4, 0 + 4 * (lane32 t).toNat, .u32⟩ v =
       .ok (mem I b f') := by
   rw [write_ofFn (i := t) (f := f) rfl (by simp only [lane32_toNat, ElemTy.bytes, Nat.zero_add])]
-  show Res.ok [_, _, _, _, (⟨.storageBuffer, 4, .u32, (List.ofFn f).set t.val (some v)⟩ : Buffer)] = _
-  rw [ofFn_set, hf]; rfl
+  show Res.ok [_, _, _, _, (Buffer.ofWords .storageBuffer 4 .u32 (List.ofFn f)).store _ .u32 v] = _
+  rw [store_ofFn (i := t) (by simp only [lane32_toNat, ElemTy.bytes, Nat.zero_add]), hf]; rfl
 
 theorem balAt_bump {k : Fin 32 → Nat} {t : Fin 32}
     (h : commits I t = true → k t ≠ kBal (anyDep I)) : balAt I (bump k t) = balAt I k := by
@@ -456,12 +463,12 @@ structure StepMem (a c : Bool) (is : BitVec 32) (t : Fin 32) (j : Nat) (m m' : M
   stay : (c = true → j ≠ kBal a) → j ≠ kFirst a c → m = m'
 
 /-- The step from `j`, with the branch outcomes as parameters. -/
-def StepOk (a c : Bool) (is : BitVec 32) (t : Fin 32) (j : Nat) (rv : BitVec 64) (m m' : Mem) :
+def StepOk (a c : Bool) (is : BitVec 32) (t : Fin 32) (j : Nat) (rv : Oracle) (m m' : Mem) :
     Prop :=
   ∃ th m'' ev, laneExec prog .sc rv (trOf I a c is t j) m = .ok (th, m'', ev) ∧
     bumpPo th ev = trOf I a c is t (j + 1) ∧ m'' = m'
 
-theorem step_ac (is : BitVec 32) (t : Fin 32) (j : Nat) (rv : BitVec 64) {m m' : Mem}
+theorem step_ac (is : BitVec 32) (t : Fin 32) (j : Nat) (rv : Oracle) {m m' : Mem}
     (hcm : (lane32 t).ult is = true) (h : StepMem I true true is t j m m') (hlt : j < 32)
     (hc : j ∉ colls true) : StepOk I true true is t j rv m m' := by
   match j, hlt, hc, h with
@@ -485,7 +492,7 @@ theorem step_ac (is : BitVec 32) (t : Fin 32) (j : Nat) (rv : BitVec 64) {m m' :
   | 11, _, hc, _ | 13, _, hc, _ | 14, _, hc, _ | 17, _, hc, _ => exact absurd (by decide) hc
   | j + 32, hlt, _, _ => omega
 
-theorem step_an (is : BitVec 32) (t : Fin 32) (j : Nat) (rv : BitVec 64) {m m' : Mem}
+theorem step_an (is : BitVec 32) (t : Fin 32) (j : Nat) (rv : Oracle) {m m' : Mem}
     (hcm : (lane32 t).ult is = false) (h : StepMem I true false is t j m m') (hlt : j < 26)
     (hc : j ∉ colls true) : StepOk I true false is t j rv m m' := by
   match j, hlt, hc, h with
@@ -507,7 +514,7 @@ theorem step_an (is : BitVec 32) (t : Fin 32) (j : Nat) (rv : BitVec 64) {m m' :
   | 11, _, hc, _ | 13, _, hc, _ | 14, _, hc, _ | 17, _, hc, _ => exact absurd (by decide) hc
   | j + 26, hlt, _, _ => omega
 
-theorem step_nc  (t : Fin 32) (j : Nat) (rv : BitVec 64) {m m' : Mem}
+theorem step_nc  (t : Fin 32) (j : Nat) (rv : Oracle) {m m' : Mem}
     (hcm : (lane32 t).ult 32 = true) (h : StepMem I false true 32 t j m m') (hlt : j < 29)
     (hc : j ∉ colls false) : StepOk I false true 32 t j rv m m' := by
   match j, hlt, hc, h with
@@ -531,7 +538,7 @@ theorem step_nc  (t : Fin 32) (j : Nat) (rv : BitVec 64) {m m' : Mem}
   | 11, _, hc, _ | 13, _, hc, _ | 14, _, hc, _ => exact absurd (by decide) hc
   | j + 29, hlt, _, _ => omega
 
-theorem step_nn  (t : Fin 32) (j : Nat) (rv : BitVec 64) {m m' : Mem}
+theorem step_nn  (t : Fin 32) (j : Nat) (rv : Oracle) {m m' : Mem}
     (hcm : (lane32 t).ult 32 = false) (h : StepMem I false false 32 t j m m') (hlt : j < 23)
     (hc : j ∉ colls false) : StepOk I false false 32 t j rv m m' := by
   match j, hlt, hc, h with
@@ -554,7 +561,7 @@ theorem step_nn  (t : Fin 32) (j : Nat) (rv : BitVec 64) {m m' : Mem}
   | j + 23, hlt, _, _ => omega
 
 /-- One non-collective step of a lane. -/
-theorem lane_ok {k : Fin 32 → Nat} {t : Fin 32} (rv : BitVec 64)
+theorem lane_ok {k : Fin 32 → Nat} {t : Fin 32} (rv : Oracle)
     (hlt : k t < len (anyDep I) (commits I t)) (hc : k t ∉ colls (anyDep I)) :
     ∃ th m' ev, laneExec prog .sc rv (tr I t (k t)) (mem I (balAt I k) (firstAt I k)) =
         .ok (th, m', ev) ∧ bumpPo th ev = tr I t (k t + 1) ∧
@@ -563,7 +570,7 @@ theorem lane_ok {k : Fin 32 → Nat} {t : Fin 32} (rv : BitVec 64)
   have hcm := commits_eq I t
   have hsm : StepMem I (anyDep I) (commits I t) (BitVec.ofNat 32 (istar I)) t (k t)
       (mem I (balAt I k) (firstAt I k)) (mem I (balAt I (bump k t)) (firstAt I (bump k t))) := by
-    refine ⟨read_dx I t, read_px I t, rfl, fun h1 h2 => ?_, fun h => ?_, fun h1 h2 => ?_⟩
+    refine ⟨read_dx I t, read_px I t, read_reserve I, fun h1 h2 => ?_, fun h => ?_, fun h1 h2 => ?_⟩
     · have hne : k t ≠ kFirst (anyDep I) (commits I t) := by
         rw [h2, h1]; cases anyDep I <;> decide
       rw [firstAt_bump I hne]
@@ -654,7 +661,7 @@ theorem row_same : ∀ a c c', ∀ k ∈ colls a,
     (row a c k).dyn = (row a c' k).dyn ∧ (row a c k).pc = (row a c' k).pc := by decide +kernel
 theorem row_before : ∀ a c c', ∀ k ∈ colls a, ∀ j, j < k →
     (if (row a c' j).dyn = (row a c k).dyn then (row a c' j).pc != (row a c k).pc
-      else mayReach (row a c' j).dyn (row a c' j).stack (row a c k).dyn) = true := by
+      else mayReach (row a c' j).dyn (row a c' j).pc (row a c' j).stack (row a c k).dyn) = true := by
   decide +kernel
 theorem stores_last : ∀ a c, kFirst a c < len a c ∧ (c = true → kBal a < len a c) := by decide
 

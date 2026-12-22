@@ -8,9 +8,10 @@ import LeanSpv.Simt.SimtStep
 (constants and built-ins), and the layout of the memory it expects.
 
 * **Registers** hold a value as the list of its leaves (`Ty.leafOffsets`), so composites are flat.
-* **Memory** is arrays of 32- or 64-bit cells. A variable whose leaves are all 64-bit gets 64-bit cells;
-  in any other variable a 64-bit integer is two 32-bit cells, low half first. Booleans, which only
-  variables without explicit layout can hold, are 0 or 1.
+* **Memory** is bytes. Pointers to a variable whose leaves are all 64-bit are pointers to 64-bit integers,
+  other pointers are to 32-bit ones, and accesses to 64-bit members of descriptors convert them. A
+  variable without explicit layout is packed, so there a 64-bit integer among 32-bit ones is accessed in
+  halves, low half first. Booleans, which only such variables can hold, are 0 or 1.
 * **Calls** are inlined. The call becomes a construct whose merge block is the return point, so that
   lanes returning from different places meet there, as they do on return from a SPIR-V function.
 * **Built-in inputs** are initialized `Private` variables.
@@ -140,6 +141,15 @@ def cellOf (t : Ty) : ElemTy := if t.allLeaves (· == .i64) then .u64 else .u32
 def ptrAt (p : Id) (off : Nat) : L Id :=
   if off = 0 then return p else emitR fun r => .ptrChain r p off []
 
+/-- Is a 64-bit integer behind the pointer accessed as one? The packed layout of variables without an
+explicit one may misalign it unless everything in the variable is 64-bit. -/
+def PtrInfo.whole64 (info : PtrInfo) : Bool :=
+  info.cell == .u64 || !(info.sc == .function || info.sc == .private_ || info.sc == .workgroup)
+
+/-- Pointer to the 64-bit integer `off` bytes after `p`. -/
+def ptrAt64 (p : Id) (info : PtrInfo) (off : Nat) : L Id :=
+  if info.cell = .u64 then ptrAt p off else emitR fun r => .ptrChain r p off [] (some .u64)
+
 def loadLeaf (p : Id) (info : PtrInfo) (acc : Access) (off : Nat) : Leaf → L Id
   | .i32 => do
     let q ← ptrAt p off
@@ -150,10 +160,11 @@ def loadLeaf (p : Id) (info : PtrInfo) (acc : Access) (off : Nat) : Leaf → L I
     let z ← u32Reg 0
     emitR (.bin · .iNotEqual x z)
   | .i64 => do
-    let q ← ptrAt p off
-    match info.cell with
-    | .u64 => emitR (.load · q acc)
-    | .u32 =>
+    if info.whole64 then
+      let q ← ptrAt64 p info off
+      emitR (.load · q acc)
+    else
+      let q ← ptrAt p off
       let hi ← ptrAt p (off + 4)
       let a ← emitR (.load · q acc)
       let b ← emitR (.load · hi acc)
@@ -181,9 +192,8 @@ def storeLeaf (p : Id) (info : PtrInfo) (acc : Access) (off : Nat) (x : Id) : Le
     let c ← emitR (.select · x one zero)
     emit (.store (← ptrAt p off) c acc)
   | .i64 => do
-    match info.cell with
-    | .u64 => emit (.store (← ptrAt p off) x acc)
-    | .u32 =>
+    if info.whole64 then emit (.store (← ptrAt64 p info off) x acc)
+    else
       let (lo, hi) ← split64 x
       emit (.store (← ptrAt p off) lo acc)
       emit (.store (← ptrAt p (off + 4)) hi acc)
@@ -249,12 +259,14 @@ def accessOf (cx : Ctx) (info : PtrInfo) (write : Bool) (ops : List UInt32) : L 
 def atomicAccess (cx : Ctx) (scope sem : Id) : L Access := do
   return { atomic := true, scope := ← liftM (cx.table.scope scope), sem := ← liftM (cx.table.sem sem) }
 
-/-- A pointer to an integer that is one cell. -/
-def atomicPtr (p : Id) : L Unit := do
+/-- A pointer through which the integer behind `p` is accessed as a whole. -/
+def atomicPtr (p : Id) : L Id := do
   let info ← ptrOf p
-  match info.ty.scalar?, info.cell with
-  | some .i32, .u32 | some .i64, .u64 => return
-  | _, _ => fail (.unsupported s!"atomic access to {info.ty} in {info.cell.bytes}-byte cells")
+  match info.ty.scalar? with
+  | some .i32 => return p
+  | some .i64 => if info.whole64 then ptrAt64 p info 0 else
+      fail (.unsupported "atomic access to a 64-bit integer that may be misaligned")
+  | _ => fail (.unsupported s!"atomic access to {info.ty}")
 
 /-- `OpAccessChain`: walk the pointee type, adding constant offsets and collecting dynamic indices. -/
 def chainOf (cx : Ctx) (fr : Frame) : Ty → List Id → Nat → List PtrIndex → L (Ty × Nat × List PtrIndex)
@@ -291,7 +303,8 @@ def groupOp? : Opcode → Option GroupInstr
   | .OpGroupNonUniformBallotFindLSB => some .ballotFindLSB
   | .OpGroupNonUniformBallotFindMSB => some .ballotFindMSB
   | .OpGroupNonUniformBroadcastFirst => some .broadcastFirst
-  | .OpGroupNonUniformBroadcast | .OpGroupNonUniformShuffle => some .shuffle
+  | .OpGroupNonUniformBroadcast => some .broadcast
+  | .OpGroupNonUniformShuffle => some .shuffle
   | .OpGroupNonUniformShuffleXor => some .shuffleXor
   | .OpGroupNonUniformShuffleUp => some .shuffleUp
   | .OpGroupNonUniformShuffleDown => some .shuffleDown
@@ -426,18 +439,18 @@ def liftInst (cx : Ctx) (fr : Frame) (i : Inst) : L Unit := do
       | some y => return y
       | none => emitR .undef)
   | .OpAtomicLoad, [_, _, p, s, m] =>
-    atomicPtr (x p)
-    emit (.load r (x p) (← atomicAccess cx s m))
+    let q ← atomicPtr (x p)
+    emit (.load r q (← atomicAccess cx s m))
   | .OpAtomicStore, [p, s, m, v] =>
-    atomicPtr (x p)
-    emit (.store (x p) (x v) (← atomicAccess cx s m))
+    let q ← atomicPtr (x p)
+    emit (.store q (x v) (← atomicAccess cx s m))
   | .OpAtomicIIncrement, [_, _, p, s, m] =>
-    atomicPtr (x p)
+    let q ← atomicPtr (x p)
     let one ← if ty.scalar? = some .i64 then constReg (.scalar (.u64 1)) else u32Reg 1
-    emit (.atomicRmw r (x p) .iAdd one (← atomicAccess cx s m))
+    emit (.atomicRmw r q .iAdd one (← atomicAccess cx s m))
   | .OpAtomicCompareExchange, [_, _, p, s, m, _, v, c] =>
-    atomicPtr (x p)
-    emit (.atomicCompareExchange r (x p) (x v) (x c) (← atomicAccess cx s m))
+    let q ← atomicPtr (x p)
+    emit (.atomicCompareExchange r q (x v) (x c) (← atomicAccess cx s m))
   | .OpControlBarrier, [e, s, m] =>
     emit (.controlBarrier (← liftM (cx.table.scope e)) (← liftM (cx.table.scope s))
       (← liftM (cx.table.sem m)))
@@ -462,8 +475,8 @@ def liftInst (cx : Ctx) (fr : Frame) (i : Inst) : L Unit := do
     | some op, _, _, _, _, [_, _, a, b] => emit (.bin r op (x a) (x b))
     | _, some op, _, _, _, [_, _, a] => emit (.un r op (x a))
     | _, _, some op, _, _, [_, _, p, s, m, v] =>
-      atomicPtr (x p)
-      emit (.atomicRmw r (x p) op (x v) (← atomicAccess cx s m))
+      let q ← atomicPtr (x p)
+      emit (.atomicRmw r q op (x v) (← atomicAccess cx s m))
     | _, _, _, some op, _, _ :: _ :: s :: args =>
       subgroupScope cx s
       emit (.group r op (args.map x))
@@ -498,6 +511,7 @@ where
 def renameTerm (fr : Frame) : Term → Term
   | .branch l => .branch (look fr l)
   | .branchCond c t f => .branchCond (look fr c) (look fr t) (look fr f)
+  | .returnVal v => .returnVal (look fr v)
   | .switch s d cs => .switch (look fr s) (look fr d) (cs.map fun (k, l) => (k, look fr l))
   | t => t
 
@@ -568,8 +582,8 @@ def inlineFn (cx : Ctx) : Nat → Function → List Id → Id → Option Id → 
         close .none (.branch l)
       | .OpBranch, _ | .OpBranchConditional, _ | .OpSwitch, _ | .OpUnreachable, _ =>
         if t.op == .OpSwitch then
-          if (← typeOf (look fr (t.argIds.headD 0))).scalar? ≠ some .i32 then
-            fail (.unsupported "OpSwitch on a 64-bit selector")
+          if (← typeOf (look fr (t.argIds.headD 0))).scalar?.all (· == .bool) then
+            fail (.malformed "OpSwitch on something other than an integer")
         close (renameMerge fr ((b.merge?.map mergeOfInst).getD .none)) (renameTerm fr (termOfInst t))
       | o, _ => fail (.unsupported s!"{o}")
     -- a parent block that contained a call ends in the block after the call
@@ -713,20 +727,17 @@ def regs (sh : Shape) (wg sg lane : Nat) : List (Id × Value) :=
   k.builtIns.map (fun r =>
     (r.reg, .scalar (.u32 (BitVec.ofNat 32 (k.builtIn sh wg sg lane r.var r.comp))))) ++ k.consts
 
-/-- Cells of a buffer from little-endian bytes. Trailing bytes that do not fill a cell are dropped. -/
-def cellsOf (ty : ElemTy) (bs : ByteArray) : List (Option (BitVec 64)) :=
-  (List.range (bs.size / ty.bytes)).map fun i =>
-    some ((List.range ty.bytes).foldr
-      (fun j acc => acc <<< 8 ||| BitVec.ofNat 64 (bs.get! (i * ty.bytes + j)).toNat) 0)
+/-- Buffer contents as the host wrote them. -/
+def hostBytes (bs : ByteArray) : List (Option (BitVec 8)) := bs.toList.map fun b => some b.toBitVec
 
 /-- Shared memory at the start: host contents of the descriptors, `Workgroup` memory uninitialized. A
 descriptor without contents is an error. -/
 def memory (host : List (Nat × ByteArray)) (push : ByteArray) : M Mem :=
   k.buffers.mapM fun b => match b.sc with
-    | .workgroup => .ok ⟨b.sc, b.index, b.cell, List.replicate (cellCount b.ty b.cell) none⟩
-    | .pushConstant => .ok ⟨b.sc, b.index, b.cell, cellsOf b.cell push⟩
+    | .workgroup => .ok (.ofWords b.sc b.index b.cell (List.replicate (cellCount b.ty b.cell) none))
+    | .pushConstant => .ok ⟨b.sc, b.index, hostBytes push⟩
     | _ => match host.lookup b.index with
-      | some bs => .ok ⟨b.sc, b.index, b.cell, cellsOf b.cell bs⟩
+      | some bs => .ok ⟨b.sc, b.index, hostBytes bs⟩
       | none => .error (.malformed s!"no contents for binding {b.binding} of set {b.set}")
 
 end LiftedKernel

@@ -8,6 +8,7 @@ Compute shaders, most of them from two production Vulkan projects by the same au
 | `tr_naive`, `tr_masked` | trjitt `gpu/shaders/sbpf_simt_{naive,masked}.comp` | |
 | `tr_replay` | trjitt `gpu/elf_megakernel/replay.comp` | `-DMASKED=0` |
 | `all_reduce` | `tests/shaders/all_reduce.comp` in this repository | |
+| `mixed_widths` | `tests/shaders/mixed_widths.spvasm`, by `spirv-as --target-env spv1.5` | |
 | `emb_blake3_lthash` | emberdancer `src/ballet/gpu/blake3_lthash.comp` | |
 | `emb_reedsol_turbine` | emberdancer `src/ballet/gpu/reedsol_turbine.comp` | |
 | `emb_reedsol_turbine_g` | same | `-g` |

@@ -17,21 +17,28 @@ def pairUp : List Id → List (Id × Id)
   | a :: b :: rest => (a, b) :: pairUp rest
   | _ => []
 
-/-- First words of the literal operands: the case selectors of an `OpSwitch` (the low word of a
-64-bit selector). -/
-def literalWords (i : Inst) : List UInt32 :=
-  i.operands.toList.filterMap fun o => if o.kind.category = .Id then none else o.words.head?
+/-- A literal of one or two words, low-order word first. -/
+def literalValue : List UInt32 → Option UInt64
+  | [lo] => some lo.toUInt64
+  | [lo, hi] => some (lo.toUInt64 ||| (hi.toUInt64 <<< 32))
+  | _ => none
+
+/-- The case selectors of an `OpSwitch`. -/
+def caseLiterals (i : Inst) : List UInt64 :=
+  i.operands.toList.filterMap fun o =>
+    if o.kind.category = .Id then none else literalValue o.words
 
 def mergeOfInst (i : Inst) : MergeAnn := match i.op, i.argIds with
   | .OpSelectionMerge, m :: _ => .selectionMerge m
   | .OpLoopMerge, m :: c :: _ => .loopMerge m c
   | _, _ => .none
 
-/-- Terminators other than branches and `OpUnreachable` all end the invocation. -/
+/-- Terminators not listed all end the invocation. -/
 def termOfInst (i : Inst) : Term := match i.op, i.argIds with
   | .OpBranch, t :: _ => .branch t
   | .OpBranchConditional, c :: t :: f :: _ => .branchCond c t f
-  | .OpSwitch, s :: d :: cs => .switch s d ((literalWords i).zip cs)
+  | .OpSwitch, s :: d :: cs => .switch s d ((caseLiterals i).zip cs)
+  | .OpReturnValue, v :: _ => .returnVal v
   | .OpUnreachable, _ => .unreachable
   | _, _ => .return_
 

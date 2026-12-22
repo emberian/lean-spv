@@ -27,7 +27,7 @@ def Instr.uses : Instr → List Id
   | .compositeConstruct _ xs => xs
   | .compositeExtract _ a _ => [a]
   | .accessChain _ b i => [b, i]
-  | .ptrChain _ b _ is => b :: is.map (·.idx)
+  | .ptrChain _ b _ is _ => b :: is.map (·.idx)
   | .arrayLength _ p _ _ => [p]
   | .bitFieldInsert _ a b c d => [a, b, c, d]
   | .bitFieldExtract _ _ a b c => [a, b, c]
@@ -35,11 +35,20 @@ def Instr.uses : Instr → List Id
   | .store p v _ => [p, v]
   | .atomicRmw _ p _ v _ => [p, v]
   | .atomicCompareExchange _ p v c _ => [p, v, c]
+  | .loadComposite _ p _ _ | .convertPtrToU _ p _ => [p]
+  | .storeComposite p v _ _ => [p, v]
+  | .copyMemory d s _ _ _ => [d, s]
+  | .copyObject _ a | .bitcast _ a _ | .convertUToPtr _ a _ => [a]
+  | .compositeInsert _ x a _ => [x, a]
+  | .vectorShuffle _ a b _ | .vectorExtractDynamic _ a b | .wide _ _ a b => [a, b]
+  | .vectorInsertDynamic _ a x i => [a, x, i]
+  | .call _ _ args => args
   | .group _ _ args => args
 
 def termUses : Term → List Id
   | .branchCond c _ _ => [c]
   | .switch s _ _ => [s]
+  | .returnVal v => [v]
   | _ => []
 
 /-- A block with random access to its instructions. -/
@@ -57,6 +66,7 @@ def FastProg.of (p : Prog) : FastProg :=
 /-- `Simt.Thread` with the registers in a table. -/
 structure FastLane where
   running : Bool := true
+  launched : Bool := true
   dyn     : Dyn
   pc      : Nat := 0
   prev    : Id := 0
@@ -64,6 +74,8 @@ structure FastLane where
   regs    : Std.HashMap Id Value
   priv    : Mem := []
   po      : Nat := 0
+  calls   : List CallFrame := []
+  retired : Nat := 0
   deriving Inhabited
 
 namespace FastLane
@@ -71,7 +83,7 @@ namespace FastLane
 /-- The lane as the semantics sees it, with only the registers `ids`. -/
 def view (l : FastLane) (ids : List Id) : Thread :=
   { running := l.running, dyn := l.dyn, pc := l.pc, prev := l.prev, stack := l.stack, priv := l.priv,
-    po := l.po, regs := ids.filterMap fun r => (l.regs[r]?).map (r, ·) }
+    po := l.po, launched := l.launched, calls := l.calls, retired := l.retired, regs := ids.filterMap fun r => (l.regs[r]?).map (r, ·) }
 
 /-- Add registers, the first of `new` taking precedence. -/
 def define (m : Std.HashMap Id Value) (new : List (Id × Value)) : Std.HashMap Id Value :=
@@ -80,14 +92,14 @@ def define (m : Std.HashMap Id Value) (new : List (Id × Value)) : Std.HashMap I
 /-- Take over the state `th` reached from a view with `shown` registers. -/
 def absorb (l : FastLane) (shown : Nat) (th : Thread) : FastLane :=
   { running := th.running, dyn := th.dyn, pc := th.pc, prev := th.prev, stack := th.stack, priv := th.priv,
-    po := th.po, regs := define l.regs (th.regs.take (th.regs.length - shown)) }
+    po := th.po, launched := th.launched, calls := th.calls, retired := th.retired, regs := define l.regs (th.regs.take (th.regs.length - shown)) }
 
 /-- The values an `OpPhi` of a block entered from `prev` reads. -/
 def phiUses (prev : Id) (ps : List Phi) : List Id :=
   ps.filterMap fun p => (p.incoming.find? (·.2 == prev)).map (·.1)
 
 /-- One step of one lane: `Simt.laneExec` on a view. -/
-def exec (p : FastProg) (l : FastLane) (mem : Mem) : Res (FastLane × Mem × Option Proto) :=
+def exec (p : FastProg) (l : FastLane) (mem : Mem) : Res (FastLane × Mem × List Proto) :=
   match p[l.dyn.label]? with
   | none => .ub .illTyped
   | some b => match l.pc with
@@ -95,7 +107,7 @@ def exec (p : FastProg) (l : FastLane) (mem : Mem) : Res (FastLane × Mem × Opt
       let th := l.view (phiUses l.prev b.block.phis)
       match th.phis b.block.phis with
       | .ub r => .ub r
-      | .ok vs => .ok ({ l with regs := define l.regs vs, pc := l.pc + 1 }, mem, none)
+      | .ok vs => .ok ({ l with regs := define l.regs vs, pc := l.pc + 1 }, mem, [])
     | k + 1 =>
       if h : k < b.body.size then
         let i := b.body[k]
@@ -107,7 +119,7 @@ def exec (p : FastProg) (l : FastLane) (mem : Mem) : Res (FastLane × Mem × Opt
         let th := l.view (termUses b.block.term)
         match execTerm th b.block with
         | .ub r => .ub r
-        | .ok th' => .ok (l.absorb th.regs.length th', mem, none)
+        | .ok th' => .ok (l.absorb th.regs.length th', mem, [])
       else .ub .illTyped
 
 /-- Is the lane at a subgroup instruction? -/
@@ -149,8 +161,7 @@ def laneLoop (p : FastProg) : Nat → FastLane → Mem → Nat → Except RunErr
       let pc := l.pc
       match l.exec p mem with
       | .ub r => .error { label, pc, what := s!"{repr r}" }
-      | .ok (l', mem', none) => laneLoop p fuel l' mem' (steps + 1)
-      | .ok (l', mem', some _) => laneLoop p fuel { l' with po := l'.po + 1 } mem' (steps + 1)
+      | .ok (l', mem', ev) => laneLoop p fuel { l' with po := l'.po + ev.length } mem' (steps + 1)
 
 /-- `laneLoop` on lane `t`. The lane leaves the array meanwhile, so that its register table is updated
 in place. -/
@@ -169,7 +180,7 @@ def runLanesFast (p : FastProg) (fuel : Nat) : List Nat → FastState → Except
 
 /-- `Core.aligned` for the dynamic block and program counter of lane `t`. -/
 def alignedFast (ls : Array FastLane) (d : Dyn) (pc : Nat) : Bool :=
-  ls.all fun l => !l.running || if l.dyn = d then l.pc == pc else !mayReach l.dyn l.stack d
+  ls.all fun l => !l.running || if l.dyn = d then l.pc == pc else !(l.view []).mayReach d
 
 /-- The first lane whose subgroup instruction may execute. -/
 def readyLane (p : FastProg) (ls : Array FastLane) : Option (FastLane × Instr) :=
@@ -199,7 +210,10 @@ def groupFast (s : FastState) (d : Dyn) (pc : Nat) (i : Instr) : Except RunError
             let l := s.lanes[u]
             if act u then { l with regs := l.regs.insert r ((out u).getD (.scalar .poison)), pc := l.pc + 1 }
             else l }
-  | .controlBarrier .. => .ok { s with
+  | .controlBarrier exec _ _ =>
+    if ({} : Env).needsAll exec && s.lanes.any fun l => l.launched && !(l.running && l.dyn == d && l.pc == pc) then
+      .error { label := d.label, pc, what := s!"{repr UbReason.divergentBarrier}" }
+    else .ok { s with
       steps := s.steps + 1
       barriers := s.barriers + 1
       lanes := s.lanes.map fun l =>
@@ -258,7 +272,7 @@ where
 def LiftedKernel.startLanes (k : LiftedKernel) (sh : Shape) (base : Std.HashMap Id Value) (wg sg : Nat) :
     Array FastLane :=
   Array.ofFn fun t : Fin sh.sgSize =>
-    { running := k.active sh sg t, dyn := .entry k.prog.entry
+    { running := k.active sh sg t, launched := k.active sh sg t, dyn := .entry k.prog.entry
       regs := FastLane.define base (k.builtIns.map fun r =>
         (r.reg, .scalar (.u32 (BitVec.ofNat 32 (k.builtIn sh wg sg t r.var r.comp))))) }
 

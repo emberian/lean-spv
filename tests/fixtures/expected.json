@@ -751,6 +751,70 @@
   "valid": false,
   "validator": "error: line 1509: OpPhi must appear within a non-entry block before all non-OpPhi instructions (except for OpLine, which can be mixed with OpPhi). %1780 = OpPhi %bool %1769 %1746 %1779 %1770"
  },
+ "mixed_widths.spv": {
+  "bytes": 1096,
+  "version": "1.5",
+  "bound": 44,
+  "instructions": 67,
+  "opcodes": {
+   "OpAccessChain": 4,
+   "OpAtomicIAdd": 1,
+   "OpBitwiseXor": 1,
+   "OpBranch": 3,
+   "OpCapability": 3,
+   "OpConstant": 8,
+   "OpDecorate": 5,
+   "OpEntryPoint": 1,
+   "OpExecutionMode": 1,
+   "OpFunction": 1,
+   "OpFunctionEnd": 1,
+   "OpIAdd": 1,
+   "OpLabel": 5,
+   "OpLoad": 4,
+   "OpMemberDecorate": 4,
+   "OpMemoryModel": 1,
+   "OpPhi": 1,
+   "OpReturn": 1,
+   "OpSelectionMerge": 1,
+   "OpShiftLeftLogical": 1,
+   "OpShiftRightLogical": 1,
+   "OpStore": 2,
+   "OpSwitch": 1,
+   "OpTypeArray": 1,
+   "OpTypeFunction": 1,
+   "OpTypeInt": 2,
+   "OpTypePointer": 4,
+   "OpTypeStruct": 1,
+   "OpTypeVector": 1,
+   "OpTypeVoid": 1,
+   "OpUConvert": 2,
+   "OpVariable": 2
+  },
+  "capabilities": [
+   "Shader",
+   "Int64",
+   "Int64Atomics"
+  ],
+  "entryPoints": [
+   {
+    "model": "GLCompute",
+    "id": 1,
+    "name": "main"
+   }
+  ],
+  "definedIds": 43,
+  "functions": [
+   {
+    "id": 1,
+    "params": 0,
+    "blocks": 5,
+    "edges": 6,
+    "merges": 1
+   }
+  ],
+  "valid": true,
+  "validator": ""
+ },
  "tr_masked.spv": {
   "bytes": 40112,
   "version": "1.6",

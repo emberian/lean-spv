@@ -68,25 +68,34 @@ def choices (pol : SimtStepPolicy) (prog : Prog) (s : State n) : List (Choice n)
 def succStates (pol : SimtStepPolicy) (env : Env) (prog : Prog) (s : State n) : List (State n) :=
   (choices pol prog s).filterMap fun c => (step pol env prog s c).map (·.1)
 
-theorem loadCell_sc (rv : BitVec 64) (th : Thread) (mem : Mem) (p : Ptr) :
+theorem loadCell_sc (rv : Oracle) (th : Thread) (mem : Mem) (p : Ptr) :
     loadCell .sc rv th mem p = loadCell .sc 0 th mem p := rfl
 
-theorem laneExec_sc (prog : Prog) (rv : BitVec 64) (th : Thread) (mem : Mem) :
+theorem loadAll_sc (rv : Oracle) (th : Thread) (mem : Mem) (p : Ptr) (acc : Access) :
+    ∀ l : MemLayout, loadAll .sc rv th mem p acc l = loadAll .sc 0 th mem p acc l
+  | [] => rfl
+  | x :: xs => by
+    simp only [loadAll, loadAll_sc rv th mem p acc xs]
+    rfl
+
+theorem laneExec_sc (prog : Prog) (rv : Oracle) (th : Thread) (mem : Mem) :
     laneExec prog .sc rv th mem = laneExec prog .sc 0 th mem := by
   unfold laneExec
   split
   · rfl
   · rename_i i _
-    cases i <;> rfl
+    cases i
+    case loadComposite | copyMemory => simp only [execInstr, loadAll_sc rv]
+    all_goals rfl
   · rfl
   · rfl
 
-theorem laneStep_sc {env : Env} (h : env.memMode = .sc) (prog : Prog) (t : Fin n) (rv : BitVec 64)
+theorem laneStep_sc {env : Env} (h : env.memMode = .sc) (prog : Prog) (t : Fin n) (rv : Oracle)
     (c : Core n) : laneStep env prog t rv c = laneStep env prog t 0 c := by
   unfold laneStep; rw [h, laneExec_sc]
 
 theorem runLanes_sc {env : Env} (h : env.memMode = .sc) (prog : Prog) :
-    ∀ (o : List (Fin n × BitVec 64)) (c : Core n),
+    ∀ (o : List (Fin n × Oracle)) (c : Core n),
       runLanes env prog o c = runLanes env prog ((o.map (·.1)).map fun u => (u, 0)) c
   | [], _ => rfl
   | (t, rv) :: o, c => by
@@ -128,7 +137,7 @@ theorem mem_succStates {pol : SimtStepPolicy} {env : Env} (hm : env.memMode = .s
   | collective t o =>
     have h' : step pol env prog s (.collective t ((o.map (·.1)).map fun u => (u, 0))) =
         some (s', ev) := by
-      have e : ((o.map (·.1)).map fun u => ((u, 0) : Fin n × BitVec 64)).map (·.1) =
+      have e : ((o.map (·.1)).map fun u => ((u, 0) : Fin n × Oracle)).map (·.1) =
           o.map (·.1) := by simp
       simp only [step, e]
       rw [← runLanes_sc hm prog o]

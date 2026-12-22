@@ -12,7 +12,7 @@ open, is refused with an `EmitError`; nothing is guessed.
 namespace LeanSpv.Emit
 
 open LeanSpv.Core LeanSpv.Grammar LeanSpv.Binary LeanSpv.Cfg
-open LeanSpv.Simt (Instr Prog Scalar ElemTy Builtin Preload Interface BinOp UnOp GroupInstr ReduceOp
+open LeanSpv.Simt (Instr Prog Scalar ElemTy Builtin Preload Interface BinOp UnOp GroupInstr WideOp ReduceOp
   RmwOp Access)
 
 /-! ## Names -/
@@ -138,6 +138,8 @@ def ty : Ty → EmitM Name
   | t@.bool => do modifyB (·.declare (.ty t) .OpTypeBool); return .ty t
   | t@(.uint w) => do
     if w = 64 then cap .Int64
+    if w = 16 then cap .Int16
+    if w = 8 then cap .Int8
     modifyB (·.declare (.ty t) .OpTypeInt none [.word (.ofNat w), .word 0]); return .ty t
   | t@(.vec e n) => do
     let e ← ty e
@@ -181,10 +183,13 @@ def constant : Scalar → EmitM RegInfo
     let hi : UInt32 := ⟨(v >>> 32).setWidth 32⟩
     modifyB (·.declare (.u64 v) .OpConstant (some t) [.word lo, .word hi])
     return ⟨.u64 v, .uint 64⟩
+  | .u8 _ | .u16 _ => throw (.unsupported "8- or 16-bit constant")
   | .ptr _ => throw (.unsupported "pointer constant")
   | .poison => throw (.unsupported "undefined constant")
 
 def elem : ElemTy → Ty
+  | .u8 => .uint 8
+  | .u16 => .uint 16
   | .u32 => .uint 32
   | .u64 => .uint 64
 
@@ -323,6 +328,13 @@ def groupInst (r : Id) (op : GroupInstr) (args : List Id) : EmitM Unit := do
   | .ballotFindLSB => simple .GroupNonUniformBallot .OpGroupNonUniformBallotFindLSB (some (.uint 32)) []
   | .ballotFindMSB => simple .GroupNonUniformBallot .OpGroupNonUniformBallotFindMSB (some (.uint 32)) []
   | .broadcastFirst => simple .GroupNonUniformBallot .OpGroupNonUniformBroadcastFirst none []
+  | .broadcast => simple .GroupNonUniformBallot .OpGroupNonUniformBroadcast none []
+  | .quadBroadcast => simple .GroupNonUniformQuad .OpGroupNonUniformQuadBroadcast none []
+  | .quadSwap d =>
+    let a :: _ := args | throw (.unsupported "subgroup instruction without operand")
+    cap .GroupNonUniformQuad
+    let v ← look a
+    define r v.ty .OpGroupNonUniformQuadSwap [s, .ref v.name, .ref (← u32 d)]
   | .shuffle => simple .GroupNonUniformShuffle .OpGroupNonUniformShuffle none []
   | .shuffleXor => simple .GroupNonUniformShuffle .OpGroupNonUniformShuffleXor none []
   | .shuffleUp => simple .GroupNonUniformShuffleRelative .OpGroupNonUniformShuffleUp none []
@@ -355,6 +367,11 @@ def unequalSemantics (m : MemSemMask) : MemSemMask :=
   else if rest &&& MemSemMask.acquire.bits = 0 then .none else ⟨rest⟩
 
 def atomic64 (t : Ty) : EmitM Unit := do if t = .uint 64 then cap .Int64Atomics
+
+def wideCode : WideOp → Opcode
+  | .iAddCarry => .OpIAddCarry
+  | .iSubBorrow => .OpISubBorrow
+  | .sMulExtended => .OpSMulExtended
 
 def instr : Instr → EmitM Unit
   | .undef r => do
@@ -435,6 +452,30 @@ def instr : Instr → EmitM Unit
     atomic64 t
     define r t .OpAtomicCompareExchange [← ref p, ← scope acc.scope, ← semantics acc.sem,
       ← semantics (unequalSemantics acc.sem), ← ref v, ← ref cmp]
+  | .copyObject r a => do define r (← look a).ty .OpCopyObject [← ref a]
+  | .bitcast r a to => do
+    match to with
+    | [] => throw (.unsupported "bitcast to nothing")
+    | t :: ts =>
+      if ts.any (· ≠ t) then throw (.unsupported "bitcast to components of different types")
+      define r (if ts.isEmpty then elem t else .vec (elem t) to.length) .OpBitcast [← ref a]
+  | .compositeInsert r x a i => do
+    define r (← look a).ty .OpCompositeInsert [← ref x, ← ref a, .word (.ofNat i)]
+  | .vectorShuffle r a b ks => do
+    match (← look a).ty with
+    | .vec e _ => define r (.vec e ks.length) .OpVectorShuffle ((← ref a) :: (← ref b) :: ks.map .word)
+    | _ => throw (.badType "vector" a)
+  | .vectorExtractDynamic r a i => do
+    match (← look a).ty with
+    | .vec e _ => define r e .OpVectorExtractDynamic [← ref a, ← ref i]
+    | _ => throw (.badType "vector" a)
+  | .vectorInsertDynamic r a x i => do
+    define r (← look a).ty .OpVectorInsertDynamic [← ref a, ← ref x, ← ref i]
+  | .wide r op a b => do define r (.pair (← look a).ty) (wideCode op) [← ref a, ← ref b]
+  | .loadComposite .. | .storeComposite .. | .copyMemory .. =>
+    throw (.unsupported "composite memory access: byte offsets have no form in logical addressing")
+  | .convertUToPtr .. | .convertPtrToU .. => throw (.unsupported "physical addressing")
+  | .call .. => throw (.unsupported "function call")
   | .group r op args => groupInst r op args
   | .controlBarrier exec mem sem => do
     effect .OpControlBarrier [← scope exec, ← scope mem, ← semantics sem]
@@ -462,6 +503,8 @@ def preload : Id × Preload → EmitM Unit
   | (r, .buffer n t) => do
     let e := elem t
     let bt : Ty := .block (.runtimeArray e t.bytes)
+    if t = .u8 then cap .StorageBuffer8BitAccess
+    if t = .u16 then cap .StorageBuffer16BitAccess
     if !(← get).b.declared.contains (.buffer n) then
       globalVar (.buffer n) .storageBuffer bt s!"buffer{n}"
       modifyB fun b => (b.annotate .OpDecorate
@@ -534,9 +577,14 @@ def term : Term → EmitM Unit
   | .branch l => effect .OpBranch [.ref (.label l)]
   | .branchCond c t f => do effect .OpBranchConditional [← ref c, .ref (.label t), .ref (.label f)]
   | .switch s d cs => do
-    let targets := cs.flatMap fun (v, l) => [Arg.word v, .ref (Name.label l)]
+    -- case literals are as wide as the selector
+    let wide := (← look s).ty = .uint 64
+    if !wide && cs.any (2 ^ 32 ≤ ·.1.toNat) then throw (.unsupported "case literal wider than the selector")
+    let targets := cs.flatMap fun (v, l) =>
+      Arg.word v.toUInt32 :: (if wide then [.word (v >>> 32).toUInt32] else []) ++ [.ref (Name.label l)]
     effect .OpSwitch ((← ref s) :: .ref (.label d) :: targets)
   | .return_ => effect .OpReturn []
+  | .returnVal _ => throw (.unsupported "function result")
   | .unreachable => effect .OpUnreachable []
 
 def block (atStart : EmitM Unit) (b : Block Instr) : EmitM Unit := do

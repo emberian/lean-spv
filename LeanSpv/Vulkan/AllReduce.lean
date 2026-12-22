@@ -65,9 +65,9 @@ def dispatch (x : Fin 8 → UInt32) : Dispatch where
   sgSize := 4
   regs _ g t := (74, .scalar (.u32 (BitVec.ofNat 32 (g * 4 + t.val)))) :: consts
   mem := [
-    ⟨.storageBuffer, 0, .u32, List.ofFn fun i => some ((x i).toBitVec.setWidth 64)⟩,
-    ⟨.workgroup, 26, .u32, List.replicate 24 none⟩,
-    ⟨.storageBuffer, 1, .u32, List.replicate 8 (some 0)⟩]
+    .ofWords .storageBuffer 0 .u32 (List.ofFn fun i => some ((x i).toBitVec.setWidth 64)),
+    .ofWords .workgroup 26 .u32 (List.replicate 24 none),
+    .ofWords .storageBuffer 1 .u32 (List.replicate 8 (some 0))]
 
 /-! ## One lane -/
 
@@ -105,20 +105,27 @@ def evs (i : Nat) (v : Nat → BitVec 32) : List LaneEvent := evsWith i (fun r =
 def mem₀ : Mem := (dispatch fun _ => 0).mem
 
 theorem mem_shape (x : Fin 8 → UInt32) : SameShape (dispatch x).mem mem₀ := by
-  simp [SameShape, mem₀, dispatch, bufShape]
+  simp only [SameShape, mem₀, dispatch, bufShape, Buffer.ofWords, flatMap_elemBytes_length, List.map_cons,
+    List.map_nil, List.length_ofFn]
 
 /-- The values the four loads return, which are steps 11, 21, 35 and 51. -/
-def raw (o : Nat → BitVec 64) (r : Nat) : BitVec 64 := o ([11, 21, 35, 51][r]?.getD 0)
-def vals (o : Nat → BitVec 64) (r : Nat) : BitVec 32 := lo (raw o r)
+def raw (o : Nat → Oracle) (r : Nat) : BitVec 64 := BitVec.ofNat 64 (o ([11, 21, 35, 51][r]?.getD 0))
+def vals (o : Nat → Oracle) (r : Nat) : BitVec 32 := lo (raw o r)
 
-/-- `acc` with the round trips through the 64-bit cell of the variable `a`. -/
+/-- A value after a store and a load. -/
+def trip (v : BitVec 32) : BitVec 32 := (ofLeBytes (leBytes 4 (v.setWidth 64))).setWidth 32
+
+/-- `acc` with the round trips through the memory of the variable `a`. -/
 def stored (v : Nat → BitVec 32) : Nat → BitVec 32
-  | 0 => ((v 0).setWidth 64).setWidth 32
-  | 1 => ((stored v 0 + v 1).setWidth 64).setWidth 32
-  | 2 => ((stored v 1 + v 2).setWidth 64).setWidth 32
+  | 0 => trip (v 0)
+  | 1 => trip (stored v 0 + v 1)
+  | 2 => trip (stored v 1 + v 2)
   | r + 3 => stored v (r + 2) + v (r + 3)
 
-theorem roundTrip (v : BitVec 32) : (v.setWidth 64).setWidth 32 = v := by
+theorem roundTrip (v : BitVec 32) : trip v = v := by
+  have h : ofLeBytes (leBytes 4 (v.setWidth 64)) = v.setWidth 64 :=
+    (ofLeBytes_leBytes .u32 _).trans (ElemTy.trunc_u32 v)
+  rw [trip, h]
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_setWidth]
   omega
@@ -132,7 +139,7 @@ theorem stored_eq (v : Nat → BitVec 32) : stored v = acc v := by
     | 0, ih | 1, ih => simp only [stored, roundTrip, acc]
     | r + 2, ih => simp only [stored, acc, ih]
 
-theorem rd_eq (o : Nat → BitVec 64) :
+theorem rd_eq (o : Nat → Oracle) :
     (fun r => UInt64.ofBitVec (((raw o r).setWidth 32).setWidth 64)) = fun r => word (vals o r) := by
   funext r
   simp only [word, vals, lo, UInt64.ofBitVec.injEq]
@@ -145,7 +152,7 @@ def lane₀ (i : Nat) : Thread :=
   { dyn := .entry 73, regs := (74, .scalar (.u32 (BitVec.ofNat 32 i))) :: consts }
 
 /-- **The symbolic run of one invocation**: 56 steps, whatever its loads return. -/
-theorem lane_run : ∀ (i : Fin 8) (o : Nat → BitVec 64),
+theorem lane_run : ∀ (i : Fin 8) (o : Nat → Oracle),
     (laneN prog mem₀ o 56 (lane₀ i.val)).map (fun r => (r.1.running, r.2)) =
       some (false, evs i.val (vals o)) := by
   intro i o
@@ -154,7 +161,7 @@ theorem lane_run : ∀ (i : Fin 8) (o : Nat → BitVec 64),
   match i with
   | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 => kernel_rfl
 
-theorem lane_ends (i : Fin 8) (o : Nat → BitVec 64) :
+theorem lane_ends (i : Fin 8) (o : Nat → Oracle) :
     ∃ r, laneN prog mem₀ o 56 (lane₀ i.val) = some r ∧ r.1.running = false ∧ r.2 = evs i.val (vals o) := by
   have h := lane_run i o
   cases hr : laneN prog mem₀ o 56 (lane₀ i.val) with
@@ -163,6 +170,16 @@ theorem lane_ends (i : Fin 8) (o : Nat → BitVec 64) :
     rw [hr] at h
     simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
     exact ⟨r, rfl, h.1, h.2⟩
+
+/-- The program points an invocation passes. -/
+def points : List (Dyn × Nat) := ((laneRows prog mem₀ (fun _ => 0) 56 (lane₀ 0)).map (·.2)).getD []
+
+/-- All invocations pass the same ones, whatever their loads return. -/
+theorem lane_points : ∀ (i : Fin 8) (o : Nat → Oracle),
+    (laneRows prog mem₀ o 56 (lane₀ i.val)).map (·.2) = some points := by
+  intro i o
+  match i with
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 => kernel_rfl
 
 /-- Invocation index from subgroup and lane. -/
 def idx (g : Fin 2) (t : Fin 4) : Fin 8 := ⟨g.val * 4 + t.val, by omega⟩
@@ -178,9 +195,16 @@ theorem only_barriers : onlyBarriers prog = true := by decide
 the loads return. -/
 theorem allReduce_safe (pol : SimtStepPolicy) (x : Fin 8 → UInt32) (g : Fin 2) :
     Safe pol ((dispatch x).env 0 g.val) prog ((dispatch x).start 0 g.val) :=
-  free_safe only_barriers rfl (mem_shape x) rfl (fun t => ⟨56, fun o => by
-    obtain ⟨r, h1, h2, -⟩ := lane_ends (idx g t) o
-    exact ⟨r, h1, h2⟩⟩) pol
+  free_safe (row := fun k => points[k]?.getD (.entry 0, 0)) only_barriers rfl (mem_shape x) rfl
+    (fun t o => by
+      obtain ⟨r, h1, h2, -⟩ := lane_ends (idx g t) o
+      exact ⟨r, h1, h2⟩)
+    (fun t o k r hk hr => by
+      have h := lane_points (idx g t) o
+      rw [Option.map_eq_some_iff] at h
+      obtain ⟨a, ha, hp⟩ := h
+      have := (laneRows_spec ha).2.2 k hk r hr
+      rw [← hp, this]; rfl) pol
 
 /-! ## All events of an execution -/
 
@@ -513,13 +537,33 @@ theorem Ev.disjoint (h : Staged (dispatch x) R ex) (hv : Traces R v) : EpochDisj
 
 /-! ## Host events -/
 
+theorem host_cells : (dispatch x).cells =
+    (List.finRange 8).map (fun i : Fin 8 => (inAt i.val, 4, some (word (x i).toBitVec))) ++
+      (List.finRange 8).map fun i : Fin 8 => (outAt i.val, 4, some (word 0)) := by
+  have h : (dispatch x).cells =
+      (elements .u32 (Buffer.ofWords .storageBuffer 0 .u32 (List.ofFn fun i : Fin 8 =>
+        some ((x i).toBitVec.setWidth 64))).bytes).map (fun (o, c) => (⟨.storageBuffer, 0, o⟩, 4, c)) ++
+      ((elements .u32 (Buffer.ofWords .storageBuffer 1 .u32 (List.replicate 8 (some 0))).bytes).map
+        (fun (o, c) => (⟨.storageBuffer, 1, o⟩, 4, c)) ++ []) := rfl
+  rw [h, elements_ofWords, elements_ofWords]
+  · kernel_rfl
+  · intro v hv
+    simp only [List.mem_replicate, Option.some.injEq] at hv
+    rw [hv.2]; decide
+  · intro v hv
+    simp only [List.mem_ofFn, Option.some.injEq] at hv
+    obtain ⟨i, rfl⟩ := hv
+    exact ElemTy.trunc_u32 _
+
 theorem hostWrites_eq : (dispatch x).hostWrites =
     (List.finRange 8).map (fun i => .write (inAt i) 4 (word (x i).toBitVec) false) ++
-      (List.finRange 8).map fun i => .write (outAt i) 4 (word 0) false := by kernel_rfl
+      (List.finRange 8).map fun i => .write (outAt i) 4 (word 0) false := by
+  unfold Dispatch.hostWrites
+  rw [host_cells]; kernel_rfl
 
 theorem cells_eq : (dispatch x).cells.map (fun c => (c.1, c.2.1)) =
     (List.finRange 8).map (fun i => (inAt i.val, 4)) ++ (List.finRange 8).map fun i => (outAt i.val, 4) := by
-  kernel_rfl
+  rw [host_cells]; kernel_rfl
 
 theorem pre_len : (dispatch x).pre.length = 18 := by rw [Dispatch.pre_length, hostWrites_eq]; rfl
 

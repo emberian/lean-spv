@@ -22,7 +22,7 @@ structure LC where
 /-- Single-element variables, numbered from `j`. -/
 def privFrom : Nat → Cells → Mem
   | _, [] => []
-  | j, v :: vs => ⟨.function, j, .u64, [v]⟩ :: privFrom (j + 1) vs
+  | j, v :: vs => .ofWords .function j .u64 [v] :: privFrom (j + 1) vs
 
 /-- Pointer to variable `k`. -/
 def varPtr (k : Nat) : Scalar := .ptr ⟨.function, k, 0, .u64⟩
@@ -36,30 +36,30 @@ theorem privFrom_length (vs : Cells) : ∀ j, (privFrom j vs).length = vs.length
   | cons v vs ih => intro j; simp [privFrom, ih]
 
 theorem privFrom_append (vs : Cells) (v : Option (BitVec 64)) : ∀ j,
-    privFrom j (vs ++ [v]) = privFrom j vs ++ [⟨.function, j + vs.length, .u64, [v]⟩] := by
+    privFrom j (vs ++ [v]) = privFrom j vs ++ [.ofWords .function (j + vs.length) .u64 [v]] := by
   induction vs with
   | nil => intro _; rfl
   | cons w vs ih => intro j; simp [privFrom, ih, Nat.add_assoc, Nat.add_comm 1]
 
 theorem privFrom_find (vs : Cells) : ∀ (j k : Nat) (v : Option (BitVec 64)), vs[k]? = some v →
     (privFrom j vs).find? (Mem.isAt ⟨.function, j + k, 0, .u64⟩) =
-      some ⟨.function, j + k, .u64, [v]⟩ := by
+      some (.ofWords .function (j + k) .u64 [v]) := by
   induction vs with
   | nil => intro j k v h; simp at h
   | cons w vs ih =>
     intro j k v h
     cases k with
-    | zero => simp at h; subst h; simp [privFrom, Mem.isAt]
+    | zero => simp at h; subst h; simp [privFrom, Mem.isAt, Buffer.ofWords]
     | succ k =>
       have := ih (j + 1) k v (by simpa using h)
       rw [show j + (k + 1) = j + 1 + k by omega]
       rw [privFrom, List.find?_cons]
       have hne : (j == j + 1 + k) = false := by simp; omega
-      simp only [Mem.isAt, hne, Bool.and_false]
+      simp only [Mem.isAt, Buffer.ofWords, hne, Bool.and_false]
       exact this
 
 theorem privFrom_set_ge (vs : Cells) (v : BitVec 64) : ∀ (j m : Nat), m < j →
-    Mem.set (privFrom j vs) ⟨.function, m, 0, .u64⟩ 0 v = privFrom j vs := by
+    Mem.set (privFrom j vs) ⟨.function, m, 0, .u64⟩ v = privFrom j vs := by
   induction vs with
   | nil => intro _ _ _; rfl
   | cons w vs ih =>
@@ -67,11 +67,11 @@ theorem privFrom_set_ge (vs : Cells) (v : BitVec 64) : ∀ (j m : Nat), m < j �
     have hne : (j == m) = false := by simp; omega
     have := ih (j + 1) m (by omega)
     simp only [Mem.set] at this ⊢
-    simp only [privFrom, List.map_cons, Mem.isAt, hne, Bool.and_false, Bool.false_eq_true, ite_false]
+    simp only [privFrom, List.map_cons, Mem.isAt, Buffer.ofWords, hne, Bool.and_false, Bool.false_eq_true, ite_false]
     exact congrArg _ this
 
 theorem privFrom_set (vs : Cells) (v : BitVec 64) : ∀ (j k : Nat), k < vs.length →
-    Mem.set (privFrom j vs) ⟨.function, j + k, 0, .u64⟩ 0 v = privFrom j (vs.set k (some v)) := by
+    Mem.set (privFrom j vs) ⟨.function, j + k, 0, .u64⟩ v = privFrom j (vs.set k (some v)) := by
   induction vs with
   | nil => intro j k h; simp at h
   | cons w vs ih =>
@@ -80,15 +80,18 @@ theorem privFrom_set (vs : Cells) (v : BitVec 64) : ∀ (j k : Nat), k < vs.leng
     | zero =>
       have := privFrom_set_ge vs v (j + 1) j (by omega)
       simp only [Mem.set] at this ⊢
-      simp only [privFrom, List.map_cons, Mem.isAt, Nat.add_zero, beq_self_eq_true, Bool.and_self,
-        ite_true, List.set_cons_zero]
+      have hs : (Buffer.ofWords .function j .u64 [w]).store 0 .u64 v =
+          .ofWords .function j .u64 [some v] := Buffer.store_ofWords (i := 0) (by simp) v
+      have ha : Mem.isAt ⟨.function, j, 0, .u64⟩ (.ofWords .function j .u64 [w]) = true := by
+        simp [Mem.isAt, Buffer.ofWords]
+      simp only [privFrom, List.map_cons, Nat.add_zero, ha, hs, ite_true, List.set_cons_zero]
       exact congrArg _ this
     | succ k =>
       have hne : (j == j + (k + 1)) = false := by simp
       have := ih (j + 1) k (by simpa using h)
       rw [show j + 1 + k = j + (k + 1) by omega] at this
       simp only [Mem.set] at this ⊢
-      simp only [privFrom, List.map_cons, Mem.isAt, hne, Bool.and_false, Bool.false_eq_true, ite_false,
+      simp only [privFrom, List.map_cons, Mem.isAt, Buffer.ofWords, hne, Bool.and_false, Bool.false_eq_true, ite_false,
         List.set_cons_succ]
       exact congrArg _ this
 
@@ -227,18 +230,39 @@ theorem wp_mono {q : Nat → Bool} {P Q : LC → Prop} (h : ∀ σ, P σ → Q �
 
 /-- A step that touches no memory. -/
 theorem LStep.pure {q : Nat → Bool} {prog : Prog} {th th' : Thread} {c : Cells}
-    (h : ∀ rv m, laneExec prog .sc rv th m = .ok (th', m, none)) : LStep q prog th c th' c :=
-  fun d ha rv => ⟨th', d, none, h rv _, rfl, by simp, ha, .refl _ _⟩
+    (h : ∀ rv m, laneExec prog .sc rv th m = .ok (th', m, [])) : LStep q prog th c th' c :=
+  fun d ha rv => ⟨th', d, [], h rv _, rfl, by simp, ha, .refl _ _⟩
 
-theorem resolve_priv {vs : Cells} {k : Nat} {v : Option (BitVec 64)} (h : vs[k]? = some v) :
-    Mem.resolve (privFrom 0 vs) ⟨.function, k, 0, .u64⟩ = .ok (⟨.function, k, .u64, [v]⟩, 0) := by
+theorem at_priv {vs : Cells} {k : Nat} {v : Option (BitVec 64)} (h : vs[k]? = some v) :
+    Mem.at? (privFrom 0 vs) ⟨.function, k, 0, .u64⟩ = some (.ofWords .function k .u64 [v]) := by
   have := privFrom_find vs 0 k v h
   rw [Nat.zero_add] at this
-  simp [Mem.resolve, this, ElemTy.bytes]
+  exact this
 
-theorem resolve_ssbo {c : Cells} {o : Nat} (h8 : o % 8 = 0) (h : o / 8 < c.length) :
-    Mem.resolve (ssbo c) ⟨.storageBuffer, 0, o, .u64⟩ = .ok (⟨.storageBuffer, 0, .u64, c⟩, o / 8) := by
-  simp [Mem.resolve, ssbo, Mem.isAt, ElemTy.bytes, h8, h]
+theorem read_priv {vs : Cells} {k : Nat} {v : BitVec 64} (h : vs[k]? = some (some v)) :
+    Mem.read (privFrom 0 vs) ⟨.function, k, 0, .u64⟩ = .ok v := by
+  rw [Mem.read_ofWords (p := ⟨.function, k, 0, .u64⟩) (i := 0) (at_priv h) rfl rfl, ElemTy.trunc_u64]
+
+theorem write_priv {vs : Cells} {k : Nat} (h : k < vs.length) (v : BitVec 64) :
+    Mem.write (privFrom 0 vs) ⟨.function, k, 0, .u64⟩ v = .ok (privFrom 0 (vs.set k (some v))) := by
+  have h4 := privFrom_set vs v 0 k h
+  rw [Nat.zero_add] at h4
+  rw [Mem.write_ofWords (p := ⟨.function, k, 0, .u64⟩) (i := 0) v
+    (at_priv (List.getElem?_eq_getElem h)) rfl (by simp), h4]
+
+theorem read_ssbo {c : Cells} {o : Nat} {v : BitVec 64} (h8 : o % 8 = 0)
+    (h : c[o / 8]? = some (some v)) : Mem.read (ssbo c) ⟨.storageBuffer, 0, o, .u64⟩ = .ok v := by
+  rw [Mem.read_ofWords (p := ⟨.storageBuffer, 0, o, .u64⟩) (i := o / 8) (cells := c) rfl
+    (by simp only [ElemTy.bytes]; omega) h, ElemTy.trunc_u64]
+
+theorem write_ssbo {c : Cells} {o : Nat} (h8 : o % 8 = 0) (h : o / 8 < c.length) (v : BitVec 64) :
+    Mem.write (ssbo c) ⟨.storageBuffer, 0, o, .u64⟩ v = .ok (ssbo (c.set (o / 8) (some v))) := by
+  have ho : o = ElemTy.u64.bytes * (o / 8) := by simp only [ElemTy.bytes]; omega
+  rw [Mem.write_ofWords (p := ⟨.storageBuffer, 0, o, .u64⟩) (i := o / 8) (cells := c) v rfl ho h]
+  show Res.ok [(Buffer.ofWords .storageBuffer 0 .u64 c).store o .u64 v] = _
+  have := Buffer.store_ofWords (sc := .storageBuffer) (bi := 0) (ty := .u64) h v
+  rw [← ho] at this
+  rw [this]; rfl
 
 theorem run1_sound {q : Nat → Bool} {prog : Prog} {b : Block Instr} {i : Instr} {σ σ' : LC} {d : Dyn}
     {pc : Nat} {prev : Id} {stack : List Frame} (hs : siteAt prog d.label pc = some (.instr b i))
@@ -299,8 +323,8 @@ theorem run1_sound {q : Nat → Bool} {prog : Prog} {b : Block Instr} {i : Instr
         cases h
         refine ⟨po, .pure fun rv m => ?_⟩
         rw [site]
-        have hr : Mem.read (privFrom 0 σ.vals) ⟨.function, k, 0, .u64⟩ = .ok v := by
-          rw [Mem.read, resolve_priv h2]; rfl
+        have hr : Mem.read (privFrom 0 σ.vals) ⟨.function, k, 0, .u64⟩ = .ok v :=
+          read_priv h2
         have hr' : loadCell .sc rv (σ.th d pc prev stack po) m ⟨.function, k, 0, .u64⟩ = .ok v := hr
         simp only [execInstr, LC.getScalar_th h1, Res.ok_bind, Scalar.asPtr, hr']; rfl
       · cases h
@@ -312,20 +336,16 @@ theorem run1_sound {q : Nat → Bool} {prog : Prog} {b : Block Instr} {i : Instr
           cases h
           refine ⟨po + 1, fun c ha rv => ?_⟩
           have hc : c[o / 8]? = some (some v) := by rw [ha.own _ hq.2, h2]
-          have hlt : o / 8 < c.length := (List.getElem?_eq_some_iff.mp hc).1
           have hr' : loadCell .sc rv (σ.th d pc prev stack po) (ssbo c)
-              ⟨.storageBuffer, 0, o, .u64⟩ = .ok v := by
-            show Mem.read _ _ = _
-            rw [Mem.read, resolve_ssbo hq.1 hlt]
-            simp only [Res.ok_bind, hc]
+              ⟨.storageBuffer, 0, o, .u64⟩ = .ok v := read_ssbo hq.1 hc
           refine ⟨(σ.bind r (.u64 v)).th d (pc + 1) prev stack po, c,
-            some (.read ⟨.storageBuffer, 0, o⟩ 8 ⟨v⟩ acc.atomic, acc), ?_, ?_, ?_, ha, .refl _ _⟩
+            [(.read ⟨.storageBuffer, 0, o⟩ 8 ⟨v⟩ acc.atomic, acc)], ?_, ?_, ?_, ha, .refl _ _⟩
           · rw [site]
             simp only [execInstr, LC.getScalar_th h1, Res.ok_bind, Scalar.asPtr, hr']
             rfl
           · rfl
           · intro e he
-            cases he
+            obtain rfl := List.mem_singleton.mp he
             exact ⟨o / 8, hq.2, by rw [Nat.mul_div_cancel' (Nat.dvd_of_mod_eq_zero hq.1)], rfl⟩
         · cases h
       · cases h
@@ -340,12 +360,8 @@ theorem run1_sound {q : Nat → Bool} {prog : Prog} {b : Block Instr} {i : Instr
         rw [site]
         have hr' : storeCell (σ.th d pc prev stack po) m ⟨.function, k, 0, .u64⟩ v =
             .ok (privFrom 0 (σ.vals.set k (some v)), m) := by
-          have h3 := resolve_priv (vs := σ.vals) (k := k) (v := σ.vals[k]) (by simp [hk])
-          have h4 := privFrom_set σ.vals v 0 k hk
-          rw [Nat.zero_add] at h4
           show (do .ok (← Mem.write (privFrom 0 σ.vals) _ v, m) : Res (Mem × Mem)) = _
-          rw [Mem.write, h3]
-          simp only [Res.ok_bind, h4]
+          rw [write_priv hk]; rfl
         simp only [execInstr, LC.getScalar_th h1, LC.getScalar_th h2, Res.ok_bind, Scalar.asPtr,
           Scalar.toCell, ite_true, hr']; rfl
       · cases h
@@ -358,10 +374,10 @@ theorem run1_sound {q : Nat → Bool} {prog : Prog} {b : Block Instr} {i : Instr
         have hr' : storeCell (σ.th d pc prev stack po) (ssbo c) ⟨.storageBuffer, 0, o, .u64⟩ v =
             .ok (privFrom 0 σ.vals, ssbo (c.set (o / 8) (some v))) := by
           show (do .ok (_, ← Mem.write (ssbo c) _ v) : Res (Mem × Mem)) = _
-          rw [Mem.write, resolve_ssbo h8 (by rw [ha.len]; exact hlt)]
+          rw [write_ssbo h8 (by rw [ha.len]; exact hlt)]
           rfl
         refine ⟨(σ.setCell (o / 8) v).th d (pc + 1) prev stack po, c.set (o / 8) (some v),
-          some (.write ⟨.storageBuffer, 0, o⟩ 8 ⟨v⟩ acc.atomic, acc),
+          [(.write ⟨.storageBuffer, 0, o⟩ 8 ⟨v⟩ acc.atomic, acc)],
           ?_, ?_, ?_, ⟨by simp [ha.len], fun i hi => ?_⟩, ⟨by simp, fun i hi => ?_⟩⟩
         · rw [site]
           simp only [execInstr, LC.getScalar_th h1, LC.getScalar_th h2, Res.ok_bind, Scalar.asPtr,
@@ -369,7 +385,7 @@ theorem run1_sound {q : Nat → Bool} {prog : Prog} {b : Block Instr} {i : Instr
           rfl
         · rfl
         · intro e he
-          cases he
+          obtain rfl := List.mem_singleton.mp he
           exact ⟨o / 8, hq, by rw [Nat.mul_div_cancel' (Nat.dvd_of_mod_eq_zero h8)], rfl⟩
         · simp only [LC.cells_setCell, List.getElem?_set, ha.len, ha.own i hi]
         · rw [List.getElem?_set_ne]

@@ -20,13 +20,13 @@ open LeanSpv.Core LeanSpv.Cfg LeanSpv.Simt
 
 /-- Results of a step from `th`, and from `th` with registers `R` instead: the same but for those. -/
 def Framed (th : Thread) (R : List (Id × Value)) :
-    Res (Thread × Mem × Option Proto) → Res (Thread × Mem × Option Proto) → Prop
+    Res (Thread × Mem × List Proto) → Res (Thread × Mem × List Proto) → Prop
   | .ub r, .ub r' => r = r'
   | .ok a, .ok b => ∃ defs, a.1.regs = defs ++ th.regs ∧ b.1 = { a.1 with regs := defs ++ R } ∧ b.2 = a.2
   | _, _ => False
 
 theorem Framed.bind {α : Type} {th : Thread} {R : List (Id × Value)} (x : Res α)
-    {f g : α → Res (Thread × Mem × Option Proto)} (h : ∀ a, Framed th R (f a) (g a)) :
+    {f g : α → Res (Thread × Mem × List Proto)} (h : ∀ a, Framed th R (f a) (g a)) :
     Framed th R (x >>= f) (x >>= g) := by
   cases x with
   | ok a => exact h a
@@ -59,13 +59,31 @@ theorem chain_frame : ∀ {is : List PtrIndex} {off : Nat}, (∀ x ∈ is, R.loo
     · exact chain_frame fun y hy => h y (by simp [hy])
     · rfl
 
-theorem execInstr_frame {rv : BitVec 64} {mem : Mem} {i : Instr}
+theorem loadAll_frame {mode : MemMode} {rv : Oracle} {mem : Mem} {p : Ptr} {acc : Access} : ∀ l : MemLayout,
+    loadAll mode rv { th with regs := R } mem p acc l = loadAll mode rv th mem p acc l
+  | [] => rfl
+  | x :: l => by simp only [loadAll, loadAll_frame l]; rfl
+
+theorem storeAll_frame {p : Ptr} {acc : Access} : ∀ (l : MemLayout) (xs : List Scalar) (th : Thread) (mem : Mem),
+    storeAll p acc l xs { th with regs := R } mem = storeAll p acc l xs th mem
+  | [], [], _, _ => rfl
+  | [], _ :: _, _, _ => rfl
+  | _ :: _, [], _, _ => rfl
+  | x :: l, s :: xs, th, mem => by
+    simp only [storeAll]
+    congr 1; funext v
+    show (storeCell th mem (p.member x) v >>= _) = _
+    congr 1; funext ms
+    rw [show ({ th with regs := R, priv := ms.1 } : Thread) = { { th with priv := ms.1 } with regs := R } from rfl,
+      storeAll_frame l xs]
+
+theorem execInstr_frame {rv : Oracle} {mem : Mem} {i : Instr}
     (h : ∀ r ∈ Instr.uses i, R.lookup r = th.regs.lookup r) :
     Framed th R (execInstr .sc rv th mem i) (execInstr .sc rv { th with regs := R } mem i) := by
-  have leaf : ∀ (r : Id) (v : Value) (m : Mem) (e : Option Proto),
+  have leaf : ∀ (r : Id) (v : Value) (m : Mem) (e : List Proto),
       Framed th R (.ok (th.def_ r v, m, e)) (.ok (({ th with regs := R } : Thread).def_ r v, m, e)) :=
     fun r v m e => ⟨[(r, v)], rfl, rfl, rfl⟩
-  have priv : ∀ (q : Mem) (r : Id) (v : Value) (m : Mem) (e : Option Proto),
+  have priv : ∀ (q : Mem) (r : Id) (v : Value) (m : Mem) (e : List Proto),
       Framed th R (.ok (({ th with priv := q } : Thread).def_ r v, m, e))
         (.ok (({ th with regs := R, priv := q } : Thread).def_ r v, m, e)) :=
     fun q r v m e => ⟨[(r, v)], rfl, rfl, rfl⟩
@@ -132,16 +150,91 @@ theorem execInstr_frame {rv : BitVec 64} {mem : Mem} {i : Instr}
     · exact .bind _ fun _ => priv ..
     · exact leaf ..
   case memoryBarrier => exact ⟨[], rfl, rfl, rfl⟩
+  case loadComposite =>
+    rw [getS_frame h]
+    refine .bind _ fun _ => .bind _ fun _ => ?_
+    rw [loadAll_frame (R := R) (th := th)]
+    exact .bind _ fun _ => leaf ..
+  case storeComposite =>
+    rw [getS_frame h.1, get_frame h.2]
+    refine .bind _ fun _ => .bind _ fun _ => .bind _ fun _ => .bind _ fun _ => ?_
+    rw [storeAll_frame (R := R) _ _ th]
+    exact .bind _ fun _ => ⟨[], rfl, rfl, rfl⟩
+  case copyMemory =>
+    rw [getS_frame h.1, getS_frame h.2]
+    refine .bind _ fun _ => .bind _ fun _ => .bind _ fun _ => .bind _ fun _ => ?_
+    rw [loadAll_frame (R := R) (th := th)]
+    refine .bind _ fun _ => ?_
+    rw [storeAll_frame (R := R) _ _ th]
+    exact .bind _ fun _ => ⟨[], rfl, rfl, rfl⟩
+  case copyObject => rw [get_frame h]; exact .bind _ fun _ => leaf ..
+  case bitcast => rw [get_frame h]; exact .bind _ fun _ => .bind _ fun _ => leaf ..
+  case compositeInsert =>
+    rw [getS_frame h.1, get_frame h.2]
+    exact .bind _ fun _ => .bind _ fun _ => .bind _ fun _ => .bind _ fun _ => leaf ..
+  case vectorShuffle =>
+    rw [get_frame h.1, get_frame h.2]
+    exact .bind _ fun _ => .bind _ fun _ => .bind _ fun _ => .bind _ fun _ => .bind _ fun _ => leaf ..
+  case vectorExtractDynamic =>
+    rw [get_frame h.1, getS_frame h.2]
+    exact .bind _ fun _ => .bind _ fun _ => .bind _ fun _ => .bind _ fun _ => .bind _ fun _ => leaf ..
+  case vectorInsertDynamic =>
+    rw [get_frame h.1, getS_frame h.2.1, getS_frame h.2.2]
+    exact .bind _ fun _ => .bind _ fun _ => .bind _ fun _ => .bind _ fun _ => .bind _ fun _ =>
+      .bind _ fun _ => leaf ..
+  case wide =>
+    rw [get_frame h.1, get_frame h.2]
+    exact .bind _ fun _ => .bind _ fun _ => .bind _ fun _ => leaf ..
+  case convertUToPtr => rw [getS_frame h]; exact .bind _ fun _ => .bind _ fun _ => leaf ..
+  case convertPtrToU =>
+    rw [getS_frame h]
+    refine .bind _ fun _ => .bind _ fun _ => ?_
+    split
+    · exact leaf ..
+    · exact rfl
+  case call =>
+    simp only [Thread.enter]
+    rw [getAll_frame h]
+    cases th.getAll _ with
+    | ub r => exact rfl
+    | ok vs =>
+      simp only [Res.ok_bind]
+      split
+      · exact rfl
+      · exact ⟨_, rfl, rfl, rfl⟩
   all_goals exact rfl
+
+theorem leave_frame (v : Option Value) :
+    (∃ r, th.leave v = .ub r ∧ ({ th with regs := R } : Thread).leave v = .ub r) ∨
+      ∃ t defs, th.leave v = .ok t ∧ t.regs = defs ++ th.regs ∧
+        ({ th with regs := R } : Thread).leave v = .ok { t with regs := defs ++ R } := by
+  unfold Thread.leave
+  simp only
+  cases th.calls with
+  | nil => cases v with
+    | none => exact .inr ⟨_, [], rfl, rfl, rfl⟩
+    | some v => exact .inl ⟨_, rfl, rfl⟩
+  | cons c cs =>
+    simp only
+    cases c.ret with
+    | none => exact .inr ⟨_, [], rfl, rfl, rfl⟩
+    | some r => cases v with
+      | none => exact .inl ⟨_, rfl, rfl⟩
+      | some v => exact .inr ⟨_, [(r, v)], rfl, rfl, rfl⟩
 
 theorem execTerm_frame {b : Block Instr} (h : ∀ r ∈ termUses b.term, R.lookup r = th.regs.lookup r) :
     (∃ r, execTerm th b = .ub r ∧ execTerm { th with regs := R } b = .ub r) ∨
-      ∃ t, execTerm th b = .ok t ∧ t.regs = th.regs ∧
-        execTerm { th with regs := R } b = .ok { t with regs := R } := by
+      ∃ t defs, execTerm th b = .ok t ∧ t.regs = defs ++ th.regs ∧
+        execTerm { th with regs := R } b = .ok { t with regs := defs ++ R } := by
   unfold execTerm
   cases ht : b.term <;> rw [ht] at h <;> simp only [termUses, List.mem_singleton, forall_eq] at h <;> simp only
-  case branch => exact .inr ⟨_, rfl, rfl, rfl⟩
-  case return_ => exact .inr ⟨_, rfl, rfl, rfl⟩
+  case branch => exact .inr ⟨_, [], rfl, rfl, rfl⟩
+  case return_ => exact leave_frame none
+  case returnVal =>
+    rw [get_frame h]
+    cases th.get _ with
+    | ub r => exact .inl ⟨r, rfl, rfl⟩
+    | ok v => exact leave_frame (some v)
   case unreachable => exact .inl ⟨_, rfl, rfl⟩
   case branchCond =>
     rw [getS_frame h]
@@ -151,16 +244,16 @@ theorem execTerm_frame {b : Block Instr} (h : ∀ r ∈ termUses b.term, R.looku
       | ub r => exact .inl ⟨r, by simp [hs], by simp [hs]⟩
       | ok c =>
         simp only [Res.ok_bind, hs]
-        exact .inr ⟨_, rfl, rfl, rfl⟩
+        exact .inr ⟨_, [], rfl, rfl, rfl⟩
   case switch =>
     rw [getS_frame h]
     cases th.getS _ with
     | ub r => exact .inl ⟨r, rfl, rfl⟩
-    | ok s => cases hs : s.asU32 with
+    | ok s => cases hs : s.takes with
       | ub r => exact .inl ⟨r, by simp [hs], by simp [hs]⟩
       | ok c =>
         simp only [Res.ok_bind, hs]
-        exact .inr ⟨_, rfl, rfl, rfl⟩
+        exact .inr ⟨_, [], rfl, rfl, rfl⟩
 
 theorem phis_frame : ∀ {ps : List Phi},
     (∀ r ∈ FastLane.phiUses th.prev ps, R.lookup r = th.regs.lookup r) →
@@ -190,6 +283,9 @@ structure Rep (l : FastLane) (th : Thread) : Prop where
   stack : l.stack = th.stack
   priv : l.priv = th.priv
   po : l.po = th.po
+  launched : l.launched = th.launched
+  calls : l.calls = th.calls
+  retired : l.retired = th.retired
   regs : ∀ r, th.regs.lookup r = l.regs[r]?
 
 theorem lookup_view (m : Std.HashMap Id Value) : ∀ (ids : List Id) (r : Id), r ∈ ids →
@@ -231,7 +327,7 @@ theorem lookup_define (m : Std.HashMap Id Value) (R : List (Id × Value)) (h : �
 
 theorem Rep.eq {l : FastLane} {th : Thread} (h : Rep l th) (ids : List Id) :
     th = { l.view ids with regs := th.regs } := by
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, -⟩ := h
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h7a, h7b, h7c, -⟩ := h
   cases th; simp_all [FastLane.view]
 
 theorem Rep.seen {l : FastLane} {th : Thread} (h : Rep l th) (ids : List Id) :
@@ -241,7 +337,7 @@ theorem Rep.seen {l : FastLane} {th : Thread} (h : Rep l th) (ids : List Id) :
 theorem Rep.absorb {l : FastLane} {th : Thread} (h : Rep l th) {ids : List Id} {t : Thread}
     {defs : List (Id × Value)} (ht : t.regs = defs ++ (l.view ids).regs) :
     Rep (l.absorb (l.view ids).regs.length t) { t with regs := defs ++ th.regs } := by
-  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun r => ?_⟩
+  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun r => ?_⟩
   have : t.regs.take (t.regs.length - (l.view ids).regs.length) = defs := by
     rw [ht]; simp
   simp only [FastLane.absorb, this]
@@ -272,7 +368,7 @@ section
 variable {prog : Prog} {l : FastLane} {th : Thread} {mem : Mem}
 
 /-- A step of the executor is a step of the semantics. -/
-theorem exec_sound (h : Rep l th) {l' : FastLane} {mem' : Mem} {ev : Option Proto}
+theorem exec_sound (h : Rep l th) {l' : FastLane} {mem' : Mem} {ev : List Proto}
     (he : l.exec (FastProg.of prog) mem = .ok (l', mem', ev)) :
     ∃ th', laneExec prog .sc 0 th mem = .ok (th', mem', ev) ∧ Rep l' th' := by
   unfold FastLane.exec at he
@@ -298,8 +394,8 @@ theorem exec_sound (h : Rep l th) {l' : FastLane} {mem' : Mem} {ev : Option Prot
         rw [hvs]
         cases he
         refine ⟨_, rfl, ?_⟩
-        obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩ := h
-        exact ⟨h1, rfl, rfl, h4, h5, h6, h7, fun r => lookup_define _ _ h8 vs r⟩
+        obtain ⟨h1, h2, h3, h4, h5, h6, h7, h7a, h7b, h7c, h8⟩ := h
+        exact ⟨h1, rfl, rfl, h4, h5, h6, h7, h7a, h7b, h7c, fun r => lookup_define _ _ h8 vs r⟩
     | succ k =>
       rw [hpc] at he
       simp only at he ⊢
@@ -335,12 +431,12 @@ theorem exec_sound (h : Rep l th) {l' : FastLane} {mem' : Mem} {ev : Option Prot
           simp only [ite_true]
           have hf := execTerm_frame (th := l.view (termUses b.term)) (R := th.regs) (b := b) (h.seen _)
           rw [← h.eq] at hf
-          rcases hf with ⟨r, h1, -⟩ | ⟨t, h1, h2, h3⟩
+          rcases hf with ⟨r, h1, -⟩ | ⟨t, defs, h1, h2, h3⟩
           · rw [h1] at he; cases he
           · rw [h1] at he
             cases he
             refine ⟨_, by rw [h3]; rfl, ?_⟩
-            exact h.absorb (defs := []) h2
+            exact h.absorb h2
         · cases he
 
 theorem atGroup_eq (h : Rep l th) (i : Instr) : l.atGroup (FastProg.of prog) = some i ↔
@@ -378,23 +474,21 @@ section
 variable {n : Nat} {env : Env} {prog : Prog}
 
 /-- The lane after a step that emitted `ev`. -/
-def counted (th : Thread) : Option Proto → Thread
-  | none => th
-  | some _ => { th with po := th.po + 1 }
+def counted (th : Thread) (ev : List Proto) : Thread := { th with po := th.po + ev.length }
 
 theorem laneStep_eq (hm : env.memMode = .sc) {c : Core n} {t : Fin n} {th' : Thread} {mem' : Mem}
-    {ev : Option Proto} (hx : laneExec prog .sc 0 (c.threads t) c.mem = .ok (th', mem', ev)) :
+    {ev : List Proto} (hx : laneExec prog .sc 0 (c.threads t) c.mem = .ok (th', mem', ev)) :
     ∃ e, laneStep env prog t 0 c =
       ({ c with threads := setLane c.threads t (counted th' ev), mem := mem' }, e) := by
   unfold laneStep
   simp only [hm, hx]
-  cases ev <;> exact ⟨_, rfl⟩
+  exact ⟨_, rfl⟩
 
 /-- One `SSO` step of a lane. -/
 theorem lane_choice (hm : env.memMode = .sc) {s : State n} {t : Fin n} (hub : s.core.ub = none)
     (hr : (s.core.threads t).running = true)
     (hc : classAt prog (s.core.threads t).dyn.label (s.core.threads t).pc ≠ .subgroup) {th' : Thread} {mem' : Mem}
-    {ev : Option Proto} (hx : laneExec prog .sc 0 (s.core.threads t) s.core.mem = .ok (th', mem', ev)) :
+    {ev : List Proto} (hx : laneExec prog .sc 0 (s.core.threads t) s.core.mem = .ok (th', mem', ev)) :
     ∃ e, step SSO env prog s (.lane t 0) = some ({ s with core := { s.core with
       threads := setLane s.core.threads t (counted th' ev), mem := mem' } }, e) := by
   have hmode : SSO.mode (classAt prog (s.core.threads t).dyn.label (s.core.threads t).pc) = .independent := by
@@ -434,7 +528,7 @@ theorem laneLoop_sound (hm : env.memMode = .sc) {t : Fin n} : ∀ {fuel : Nat} {
         · rename_i b i hs
           rw [(atGroup_eq hrep i).mpr ⟨b, hs, hc⟩] at hgo; cases hgo.2
         · cases hc
-      have next : ∀ {l₁ : FastLane} {mem₁ : Mem} {ev : Option Proto},
+      have next : ∀ {l₁ : FastLane} {mem₁ : Mem} {ev : List Proto},
           l.exec (FastProg.of prog) mem = .ok (l₁, mem₁, ev) → ∀ {l₂ : FastLane},
           (∀ th₁, Rep l₁ th₁ → Rep l₂ (counted th₁ ev)) →
           laneLoop (FastProg.of prog) fuel l₂ mem₁ (k + 1) = .ok (l', mem', k') →
@@ -453,11 +547,9 @@ theorem laneLoop_sound (hm : env.memMode = .sc) {t : Fin n} : ∀ {fuel : Nat} {
       split at h
       · cases h
       · rename_i hx
-        exact next hx (fun _ h => h) h
-      · rename_i hx
         refine next hx (fun th₁ h => ?_) h
-        obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩ := h
-        exact ⟨h1, h2, h3, h4, h5, h6, congrArg (· + 1) h7, h8⟩
+        obtain ⟨h1, h2, h3, h4, h5, h6, h7, h7a, h7b, h7c, h8⟩ := h
+        exact ⟨h1, h2, h3, h4, h5, h6, congrArg (· + _) h7, h7a, h7b, h7c, h8⟩
 
 theorem runLane_sound (hm : env.memMode = .sc) {fuel : Nat} {t : Fin n} {fs fs' : FastState} {s : State n}
     (h : runLane (FastProg.of prog) fuel t.val fs = .ok fs') (hrep : RepCore fs s.core) :
@@ -506,7 +598,7 @@ theorem aligned_eq {fs : FastState} {c : Core n} (hrep : RepCore fs c) (d : Dyn)
   unfold alignedFast at h
   rw [Array.all_eq_true_iff_forall_mem] at h
   have := h l (Array.mem_of_getElem? h1)
-  rw [h2.running, h2.dyn, h2.pc, h2.stack] at this
+  simp only [Thread.mayReach, FastLane.view, h2.running, h2.dyn, h2.pc, h2.stack, h2.calls] at this
   exact this
 
 theorem findSome_none {α β : Type} (f : α → Res β) (g : α → UbReason → RunError) (ls : List α)
@@ -573,14 +665,35 @@ theorem groupFast_sound {fs fs' : FastState} {s : State n} (hrep : RepCore fs s.
         have ha := congrFun hact u
         simp only [Fin.eta, ha]
         split
-        · obtain ⟨g1, g2, g3, g4, g5, g6, g7, g8⟩ := hu
-          exact ⟨g1, g2, by simp only [Thread.def_]; rw [← g3]; rfl, g4, g5, g6, g7,
+        · obtain ⟨g1, g2, g3, g4, g5, g6, g7, g7a, g7b, g7c, g8⟩ := hu
+          exact ⟨g1, g2, by simp only [Thread.def_]; rw [← g3]; rfl, g4, g5, g6, g7, g7a, g7b, g7c,
             fun q => lookup_define _ _ g8 [(r, _)] q⟩
         · exact hu
   · rename_i x m sem
     unfold groupFast at h
+    simp only at h
+    split at h
+    · cases h
+    rename_i hall
     cases h
+    have hno : ¬ ((env.needsAll x && s.core.missing (s.core.atSite d pc)) = true) := by
+      intro hbad
+      rw [Bool.and_eq_true] at hbad
+      apply hall
+      rw [Bool.and_eq_true]
+      refine ⟨?_, ?_⟩
+      · have := hbad.1; revert this; cases x <;> simp [Env.needsAll]
+      · have h2 := hbad.2
+        simp only [Core.missing, List.any_eq_true, List.mem_finRange, true_and] at h2
+        obtain ⟨u, hu⟩ := h2
+        rw [Array.any_eq_true]
+        refine ⟨u.val, u.isLt, ?_⟩
+        have ha := congrFun hact u
+        simp only [Fin.getElem_fin] at ha
+        rw [← ha, ← (hl' u).launched] at hu
+        exact hu
     simp only [groupStep]
+    rw [ite_eq_right hno]
     refine ⟨by simp, fun u => ?_, hmem, hub⟩
     simp only [Array.getElem?_map, Array.getElem?_eq_getElem u.isLt, Option.map_some]
     refine ⟨_, rfl, ?_⟩
@@ -589,8 +702,8 @@ theorem groupFast_sound {fs fs' : FastState} {s : State n} (hrep : RepCore fs s.
     rw [ha]
     have hu := hl' u
     split
-    · obtain ⟨g1, g2, g3, g4, g5, g6, g7, g8⟩ := hu
-      exact ⟨g1, g2, by simp only; rw [← g3]; rfl, g4, g5, g6, by simp only; rw [← g7]; rfl, g8⟩
+    · obtain ⟨g1, g2, g3, g4, g5, g6, g7, g7a, g7b, g7c, g8⟩ := hu
+      exact ⟨g1, g2, by simp only; rw [← g3]; rfl, g4, g5, g6, by simp only; rw [← g7]; rfl, g7a, g7b, g7c, g8⟩
     · exact hu
 
 theorem readyLane_sound {fs : FastState} {s : State n} (hrep : RepCore fs s.core) {l : FastLane} {i : Instr}
@@ -709,7 +822,10 @@ theorem runGroup_sound (hm : env.memMode = .sc) {laneFuel : Nat} : ∀ {fuel : N
                     · split at hg
                       · cases hg
                       · cases hg; rfl
-                  · cases hg; rfl
+                  · simp only at hg
+                    split at hg
+                    · cases hg
+                    · cases hg; rfl
                   · cases hg
                 rw [← this]
               obtain ⟨tr'', s₃, h7, h8, h9, h10⟩ := runGroup_sound hm h (by rw [hmem]; exact h6)
@@ -723,7 +839,7 @@ theorem start_sound (k : LiftedKernel) (sh : Shape) (wg sg : Nat) (mem : Mem) :
       (init k.prog (fun t : Fin sh.sgSize => k.active sh sg t) (fun t => k.regs sh wg sg t) mem).core := by
   refine ⟨by simp [LiftedKernel.startLanes], fun t => ?_, rfl, rfl⟩
   refine ⟨_, by simp only [LiftedKernel.startLanes]; rw [Array.getElem?_ofFn, dite_eq_left t.isLt], ?_⟩
-  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun r => ?_⟩
+  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun r => ?_⟩
   refine lookup_define _ k.consts (fun q => ?_) _ r
   have := lookup_define {} [] (by simp) k.consts q
   rwa [List.append_nil] at this

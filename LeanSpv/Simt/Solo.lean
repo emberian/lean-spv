@@ -19,7 +19,7 @@ open LeanSpv.Core LeanSpv.Cfg
 abbrev Cells := List (Option (BitVec 64))
 
 /-- Shared memory holding one storage buffer of 64-bit elements at binding 0. -/
-def ssbo (c : Cells) : Mem := [⟨.storageBuffer, 0, .u64, c⟩]
+def ssbo (c : Cells) : Mem := [.ofWords .storageBuffer 0 .u64 c]
 
 /-- `d` has the size of `c` and the same owned elements. -/
 structure Agree (q : Nat → Bool) (c d : Cells) : Prop where
@@ -40,19 +40,18 @@ def OwnEvent (q : Nat → Bool) : EventKind → Prop
     ∃ i, q i = true ∧ l = ⟨.storageBuffer, 0, 8 * i⟩ ∧ w = 8
   | _ => True
 
-/-- Count an emitted event, as `laneStep` does. -/
-def Thread.bump (th : Thread) (ev : Option Proto) : Thread :=
-  if ev.isSome then { th with po := th.po + 1 } else th
+/-- Count the emitted events, as `laneStep` does. -/
+def Thread.bump (th : Thread) (ev : List Proto) : Thread := { th with po := th.po + ev.length }
 
-@[simp] theorem Thread.bump_none (th : Thread) : th.bump none = th := rfl
-@[simp] theorem Thread.bump_some (th : Thread) (e : Proto) :
-    th.bump (some e) = { th with po := th.po + 1 } := rfl
+@[simp] theorem Thread.bump_nil (th : Thread) : th.bump [] = th := rfl
+@[simp] theorem Thread.bump_one (th : Thread) (e : Proto) :
+    th.bump [e] = { th with po := th.po + 1 } := rfl
 
 /-- One step of a lane from `th` to `th'`, on any buffer that agrees with `c` on the owned elements. -/
 def LStep (q : Nat → Bool) (prog : Prog) (th : Thread) (c : Cells) (th' : Thread) (c' : Cells) :
     Prop :=
   ∀ d, Agree q c d → ∀ rv, ∃ t d' ev, laneExec prog .sc rv th (ssbo d) = .ok (t, ssbo d', ev) ∧
-    t.bump ev = th' ∧ (∀ e, ev = some e → OwnEvent q e.1) ∧ Agree q c' d' ∧ Keeps q d d'
+    t.bump ev = th' ∧ (∀ e ∈ ev, OwnEvent q e.1) ∧ Agree q c' d' ∧ Keeps q d d'
 
 /-- A solo run of the given number of steps. -/
 inductive Runs (q : Nat → Bool) (prog : Prog) :
@@ -90,22 +89,20 @@ structure Solo (prog : Prog) (q : Fin n → Nat → Bool) (c₀ : Cells) (F : Fi
     (∀ i, (∀ u, q u i = false) → c[i]? = c₀[i]?) ∧
     ∀ u, ∃ cu, Agree (q u) cu c ∧ Runs (q u) prog (k u) (s.core.threads u) cu (F u) (G u)
 
-theorem laneStep_ok {env : Env} (hm : env.memMode = .sc) {prog : Prog} {t : Fin n} {rv : BitVec 64}
-    {c : Core n} {th : Thread} {mem : Mem} {ev : Option Proto}
+theorem laneStep_ok {env : Env} (hm : env.memMode = .sc) {prog : Prog} {t : Fin n} {rv : Oracle}
+    {c : Core n} {th : Thread} {mem : Mem} {ev : List Proto}
     (h : laneExec prog .sc rv (c.threads t) c.mem = .ok (th, mem, ev)) :
     (laneStep env prog t rv c).1 = { c with threads := setLane c.threads t (th.bump ev), mem } ∧
-      ∀ e ∈ (laneStep env prog t rv c).2, e.thread = env.tid t ∧ ∃ a, ev = some (e.kind, a) := by
+      ∀ e ∈ (laneStep env prog t rv c).2, e.thread = env.tid t ∧ ∃ a, (e.kind, a) ∈ ev := by
   unfold laneStep
   rw [hm, h]
-  rcases ev with _ | ⟨kind, acc⟩
-  · simp
-  · simp
+  exact ⟨rfl, fun e he => emits_mem he⟩
 
 theorem Solo.lane {env : Env} (hm : env.memMode = .sc) {prog : Prog} {q : Fin n → Nat → Bool}
     (hq : ∀ u v i, u ≠ v → q u i = true → q v i = false)
     {c₀ : Cells} {F : Fin n → Thread} {G : Fin n → Cells} {k : Fin n → Nat} {s : State n}
     (h : Solo prog q c₀ F G k s) {t : Fin n} (ht : (s.core.threads t).running = true)
-    (rv : BitVec 64) :
+    (rv : Oracle) :
     ∃ m, k t = m + 1 ∧
       Solo prog q c₀ F G (fun u => if u = t then m else k u)
         { s with core := (laneStep env prog t rv s.core).1 } ∧
@@ -136,8 +133,8 @@ theorem Solo.lane {env : Env} (hm : env.memMode = .sc) {prog : Prog} {q : Fin n 
       exact ⟨t, h3, hown _ h4⟩
 
 /-- A lane about to execute a subgroup instruction cannot be on a solo run. -/
-theorem not_subgroup_of_laneExec {prog : Prog} {rv : BitVec 64} {th : Thread} {mem : Mem}
-    {r : Thread × Mem × Option Proto} (h : laneExec prog .sc rv th mem = .ok r) :
+theorem not_subgroup_of_laneExec {prog : Prog} {rv : Oracle} {th : Thread} {mem : Mem}
+    {r : Thread × Mem × List Proto} (h : laneExec prog .sc rv th mem = .ok r) :
     classAt prog th.dyn.label th.pc ≠ .subgroup := by
   unfold laneExec at h
   unfold classAt

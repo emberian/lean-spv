@@ -29,6 +29,13 @@ the serialization order inside a collective step, and the value an atomic or pla
 memory is `MemMode.free`. Each step emits the memory and barrier events it performs; `toGraph` numbers
 them as `LeanSpv.Core.MemEvent`. Under `MemMode.sc` loads read the interleaved memory; under `.free`
 they return the oracle's value, and the emitted graph is a candidate for an axiomatic model to judge.
+A load or store of a composite is one step but one event per scalar, each at its own location.
+
+**Calls.** `OpFunctionCall` suspends the caller in a `CallFrame` and enters the callee in the dynamic
+block `Dyn.call`, which names the call site: lanes meet inside a function only if they called it from
+the same instruction of the same dynamic block. Lanes that return, from whichever block, are again in
+the caller's dynamic block, after the call. A program is one list of blocks, whose labels SPIR-V makes
+unique in the module; `link` adds the functions a kernel calls.
 -/
 
 namespace LeanSpv.Simt
@@ -69,6 +76,12 @@ structure PtrIndex where
   bound  : Option Nat := none
   deriving DecidableEq, Repr, Inhabited
 
+/-- What a call needs to know of a function: its entry block and parameters. -/
+structure Callee where
+  entry  : Id
+  params : List Id := []
+  deriving DecidableEq, Repr, Inhabited
+
 /-- Non-terminator instructions. The first field of a producing instruction is its result `<id>`;
 operands are `<id>`s, with constants and built-ins preloaded in the register file. -/
 inductive Instr where
@@ -84,8 +97,8 @@ inductive Instr where
   /-- `OpAccessChain` into a runtime array: `&base[index]`. -/
   | accessChain (r base index : Id)
   /-- `OpAccessChain` through structures and nested arrays: `base + offset + Σ stride * index` bytes,
-  each index within its bound. -/
-  | ptrChain (r base : Id) (offset : Nat) (indices : List PtrIndex)
+  each index within its bound. The result points to a `ty`, by default to what `base` points to. -/
+  | ptrChain (r base : Id) (offset : Nat) (indices : List PtrIndex) (ty : Option ElemTy := none)
   /-- `OpArrayLength` of the runtime array that starts `offset` bytes after `p`. -/
   | arrayLength (r p : Id) (offset stride : Nat)
   | bitFieldInsert (r base insert offset count : Id)
@@ -94,16 +107,49 @@ inductive Instr where
   | store (p v : Id) (acc : Access)
   | atomicRmw (r p : Id) (op : RmwOp) (v : Id) (acc : Access)
   | atomicCompareExchange (r p v comparator : Id) (acc : Access)
+  /-- `OpLoad` and `OpStore` of a vector or structure whose scalars are at the given offsets from
+  `p`. -/
+  | loadComposite (r p : Id) (layout : MemLayout) (acc : Access)
+  | storeComposite (p v : Id) (layout : MemLayout) (acc : Access)
+  /-- `OpCopyMemory`, with the access attributes of the load and of the store. -/
+  | copyMemory (dst src : Id) (layout : MemLayout) (loadAcc storeAcc : Access)
+  | copyObject (r a : Id)
+  /-- `OpBitcast` to a scalar (one entry) or vector with components `to`. -/
+  | bitcast (r a : Id) (to : List ElemTy)
+  | compositeInsert (r object composite : Id) (index : Nat)
+  | vectorShuffle (r a b : Id) (components : List UInt32)
+  | vectorExtractDynamic (r vector index : Id)
+  | vectorInsertDynamic (r vector component index : Id)
+  /-- `OpIAddCarry`, `OpISubBorrow`, `OpSMulExtended`. -/
+  | wide (r : Id) (op : WideOp) (a b : Id)
+  /-- `OpConvertUToPtr` to a `PhysicalStorageBuffer` pointer to `ty`. -/
+  | convertUToPtr (r a : Id) (ty : ElemTy)
+  /-- `OpConvertPtrToU` to an integer of type `ty`. -/
+  | convertPtrToU (r p : Id) (ty : ElemTy)
+  /-- `OpFunctionCall`; `r` is `none` when the result is `void` or not used. -/
+  | call (r : Option Id) (callee : Callee) (args : List Id)
   | group (r : Id) (op : GroupInstr) (args : List Id)
   | controlBarrier (exec mem : Scope) (sem : MemSemMask)
   | memoryBarrier (scope : Scope) (sem : MemSemMask)
   deriving DecidableEq, Repr, Inhabited
 
+/-- A function body, or several linked together. The first block is the entry block. -/
 abbrev Prog := Fn Instr
+
+/-- A function a kernel calls. -/
+structure FnDef where
+  params : List Id := []
+  body   : Prog
+  deriving DecidableEq, Repr, Inhabited
+
+def FnDef.callee (f : FnDef) : Callee := ⟨f.body.entry, f.params⟩
+
+/-- `main` together with the functions it may call. -/
+def link (main : Prog) (fs : List FnDef) : Prog := ⟨main.blocks ++ fs.flatMap (·.body.blocks)⟩
 
 /-! ## Instruction classes and policies -/
 
-/-- The instruction classes Table 1 distinguishes. `control` is labels and terminators. -/
+/-- The instruction classes Table 1 distinguishes. `control` is labels, terminators and calls. -/
 inductive Class where
   | control | memory | subgroup | local_
   deriving DecidableEq, Repr, Inhabited
@@ -146,7 +192,9 @@ def SCF : SimtStepPolicy := { control := .collective, memory := .independent }
 def SSO : SimtStepPolicy := { control := .independent, memory := .independent }
 
 def Instr.cls : Instr → Class
-  | .load .. | .store .. | .atomicRmw .. | .atomicCompareExchange .. | .memoryBarrier .. => .memory
+  | .load .. | .store .. | .atomicRmw .. | .atomicCompareExchange .. | .memoryBarrier ..
+  | .loadComposite .. | .storeComposite .. | .copyMemory .. => .memory
+  | .call .. => .control
   | .group .. | .controlBarrier .. => .subgroup
   | _ => .local_
 
@@ -161,10 +209,12 @@ inductive Dyn where
   | merge (header : Dyn) (label : Id)
   /-- The continue target of the loop iteration whose header instance is `iter`. -/
   | cont (iter : Dyn) (label : Id)
+  /-- The entry block of a function called by instruction `pc` of `caller`. -/
+  | call (caller : Dyn) (pc : Nat) (label : Id)
   deriving DecidableEq, Repr, Inhabited
 
 def Dyn.label : Dyn → Id
-  | .entry l | .step _ l | .merge _ l | .cont _ l => l
+  | .entry l | .step _ l | .merge _ l | .cont _ l | .call _ _ l => l
 
 /-- An open construct of a lane. -/
 structure Frame where
@@ -198,20 +248,42 @@ def reconverge (l : Id) : List Frame → Option (Dyn × List Frame)
 def branchTo (d : Dyn) (m : MergeAnn) (fs : List Frame) (l : Id) : Dyn × List Frame :=
   (reconverge l (openFrame d m fs)).getD (.step d l, openFrame d m fs)
 
-/-- May a lane that is in `e` with open constructs `fs` still enter the dynamic block (argument)?
-This is membership in the paper's unknown set `U`. -/
-def mayReach (e : Dyn) (fs : List Frame) : Dyn → Bool
+/-- May a lane at `pc` of `e` with open constructs `fs` still enter the dynamic block (argument)
+before it returns from the function it is in? This is membership in the paper's unknown set `U`. The
+program counter matters for calls: a lane past a call does not make it again. -/
+def mayReach (e : Dyn) (pc : Nat) (fs : List Frame) : Dyn → Bool
   | .entry _ => false
-  | .step p _ => e == p || mayReach e fs p
-  | .merge h l => e == h || mayReach e fs h || fs.any fun f => f.header == h && f.mergeLabel == l
-  | .cont it l => e == it || mayReach e fs it || fs.any fun f => f.cont == some (l, it)
+  | .step p _ => e == p || mayReach e pc fs p
+  | .merge h l => e == h || mayReach e pc fs h || fs.any fun f => f.header == h && f.mergeLabel == l
+  | .cont it l => e == it || mayReach e pc fs it || fs.any fun f => f.cont == some (l, it)
+  | .call p k _ => (e == p && decide (pc ≤ k)) || mayReach e pc fs p
 
 /-! ## Lane and machine states -/
 
+/-- A suspended caller. -/
+structure CallFrame where
+  /-- Entry block of the function that was called. -/
+  callee : Id
+  dyn    : Dyn
+  /-- Where to continue. -/
+  pc     : Nat
+  prev   : Id
+  stack  : List Frame
+  /-- Register for the result. -/
+  ret    : Option Id
+  /-- Number of the lane's variables at the call; the others belong to the callee. -/
+  vars   : Nat
+  deriving DecidableEq, Repr, Inhabited
+
 /-- `σ_t`: program counter, dynamic block, registers, plus the lane's merge stack, the block it came
-from (for `OpPhi`), its own variables, and its number of events so far. `pc = 0` is the label. -/
+from (for `OpPhi`), its own variables, and its number of events so far. `pc = 0` is the label.
+
+Registers are not saved across calls: result `<id>`s are unique in a module and functions are not
+recursive, so a callee never overwrites a register its callers still use. -/
 structure Thread where
   running : Bool := true
+  /-- Was the invocation active when the shader started? -/
+  launched : Bool := true
   dyn     : Dyn
   pc      : Nat := 0
   prev    : Id := 0
@@ -219,6 +291,11 @@ structure Thread where
   regs    : List (Id × Value)
   priv    : Mem := []
   po      : Nat := 0
+  /-- Callers, innermost first. -/
+  calls   : List CallFrame := []
+  /-- Number of variables whose function has returned. Their numbers are not used again, so that
+  accesses through leftover pointers are out of bounds. -/
+  retired : Nat := 0
   deriving DecidableEq, Repr, Inhabited
 
 /-- The state the four models have in common. -/
@@ -249,6 +326,10 @@ structure Env where
   queueFamily : Nat := 0
   workgroup : Nat := 0
   subgroup : Nat := 0
+  /-- Is a `Subgroup` control barrier undefined, like a wider one, unless all launched invocations of
+  the subgroup execute it? If `false`, it synchronizes the lanes that reach it, which is all that
+  SPIR-V asks for ("the scope restricted tangle"). -/
+  fullSubgroupBarrier : Bool := true
   deriving DecidableEq, Repr, Inhabited
 
 def Env.tid (env : Env) (lane : Nat) : ThreadId :=
@@ -295,6 +376,11 @@ def classAt (prog : Prog) (l : Id) (pc : Nat) : Class := match siteAt prog l pc 
 
 namespace Thread
 
+/-- May the lane still enter dynamic block `d`, itself or after returning to a caller? -/
+def mayReach (th : Thread) (d : Dyn) : Bool :=
+  (th.calls.any fun c => c.dyn == d || Simt.mayReach c.dyn c.pc c.stack d) ||
+    Simt.mayReach th.dyn th.pc th.stack d
+
 def get (th : Thread) (r : Id) : Res Value := Res.ofOption .illTyped (th.regs.lookup r)
 def getS (th : Thread) (r : Id) : Res Scalar := do (← th.get r).asScalar
 
@@ -323,14 +409,31 @@ def phis (th : Thread) : List Phi → Res (List (Id × Value))
     let vs ← th.phis ps
     .ok ((p.result, v) :: vs)
 
-end Thread
+/-- Call a function. SPIR-V forbids recursion. -/
+def enter (th : Thread) (r : Option Id) (f : Callee) (args : List Id) : Res Thread := do
+  let vs ← th.getAll args
+  if th.calls.any (·.callee == f.entry) || vs.length != f.params.length then .ub .illTyped
+  else .ok { th with
+    dyn := .call th.dyn th.pc f.entry, pc := 0, prev := th.dyn.label, stack := []
+    regs := f.params.zip vs ++ th.regs
+    calls := ⟨f.entry, th.dyn, th.pc + 1, th.prev, th.stack, r, th.priv.length⟩ :: th.calls }
 
-/-- An access-chain index as a number. Negative signed indices are out of any bound. -/
-def Scalar.asIndex : Scalar → Res Nat
-  | .u32 v => .ok v.toNat
-  | .u64 v => .ok v.toNat
-  | .poison => .ub .taintedPoison
-  | _ => .ub .illTyped
+/-- Return `v`. The variables of the function cease to exist. Returning from the entry point ends the
+invocation. -/
+def leave (th : Thread) (v : Option Value) : Res Thread := match th.calls with
+  | [] => match v with
+    | none => .ok { th with running := false }
+    | some _ => .ub .illTyped
+  | c :: cs =>
+    let back : Thread := { th with
+      dyn := c.dyn, pc := c.pc, prev := c.prev, stack := c.stack, calls := cs
+      priv := th.priv.take c.vars, retired := th.retired + (th.priv.length - c.vars) }
+    match c.ret, v with
+    | some r, some v => .ok { back with regs := (r, v) :: th.regs }
+    | none, _ => .ok back
+    | some _, none => .ub .illTyped
+
+end Thread
 
 /-- Byte offset an access chain reaches from `off`. -/
 def Thread.chain (th : Thread) : List PtrIndex → Nat → Res Nat
@@ -342,69 +445,104 @@ def Thread.chain (th : Thread) : List PtrIndex → Nat → Res Nat
 /-- An access performed by an instruction, before thread and position are attached. -/
 abbrev Proto := EventKind × Access
 
+/-- What a step loads under `MemMode.free`: a number whose bytes, least significant first, are those
+of the value, however wide it is. -/
+abbrev Oracle := Nat
+
 /-- Load through `p`: the value, from the lane's own memory, shared memory or the oracle. -/
-def loadCell (mode : MemMode) (rv : BitVec 64) (th : Thread) (mem : Mem) (p : Ptr) :
+def loadCell (mode : MemMode) (rv : Oracle) (th : Thread) (mem : Mem) (p : Ptr) :
     Res (BitVec 64) :=
   if p.isPrivate then th.priv.read p
   else match mode with
     | .sc => mem.read p
     | .free => do
       let _ ← mem.resolve p
-      .ok (match p.ty with | .u32 => (rv.setWidth 32).setWidth 64 | .u64 => rv)
+      .ok (p.ty.trunc (BitVec.ofNat 64 rv))
 
-def readEvent (p : Ptr) (v : BitVec 64) (acc : Access) : Option Proto :=
-  if p.isPrivate then none else some (.read p.loc p.ty.bytes ⟨v⟩ acc.atomic, acc)
+def readEvent (p : Ptr) (v : BitVec 64) (acc : Access) : List Proto :=
+  if p.isPrivate then [] else [(.read p.loc p.ty.bytes ⟨v⟩ acc.atomic, acc)]
 
 /-- Store `v` through `p`; returns the lane's memory and the shared memory. -/
 def storeCell (th : Thread) (mem : Mem) (p : Ptr) (v : BitVec 64) : Res (Mem × Mem) :=
   if p.isPrivate then do .ok (← th.priv.write p v, mem)
   else do .ok (th.priv, ← mem.write p v)
 
-def writeEvent (p : Ptr) (v : BitVec 64) (acc : Access) : Option Proto :=
-  if p.isPrivate then none else some (.write p.loc p.ty.bytes ⟨v⟩ acc.atomic, acc)
+def writeEvent (p : Ptr) (v : BitVec 64) (acc : Access) : List Proto :=
+  if p.isPrivate then [] else [(.write p.loc p.ty.bytes ⟨v⟩ acc.atomic, acc)]
+
+def rmwEvent (p : Ptr) (old new : BitVec 64) (acc : Access) : List Proto :=
+  if p.isPrivate then [] else [(.rmw p.loc p.ty.bytes ⟨old⟩ ⟨new⟩, acc)]
+
+/-- The scalar at `x.1` bytes from `p`. -/
+def Ptr.member (p : Ptr) (x : Nat × ElemTy) : Ptr := { p with offset := p.offset + x.1, ty := x.2 }
+
+/-- Load the scalars of a composite. -/
+def loadAll (mode : MemMode) (rv : Oracle) (th : Thread) (mem : Mem) (p : Ptr) (acc : Access) :
+    MemLayout → Res (List Scalar × List Proto)
+  | [] => .ok ([], [])
+  | x :: xs => do
+    let v ← loadCell mode (rv >>> (8 * x.1)) th mem (p.member x)
+    let r ← loadAll mode rv th mem p acc xs
+    .ok (.ofCell x.2 v :: r.1, readEvent (p.member x) v acc ++ r.2)
+
+/-- Store the scalars of a composite; returns the lane's memory and the shared memory. -/
+def storeAll (p : Ptr) (acc : Access) : MemLayout → List Scalar → Thread → Mem →
+    Res (Mem × Mem × List Proto)
+  | [], [], th, mem => .ok (th.priv, mem, [])
+  | x :: xs, s :: ss, th, mem => do
+    let v ← s.toCell x.2
+    let ms ← storeCell th mem (p.member x) v
+    let r ← storeAll p acc xs ss { th with priv := ms.1 } ms.2
+    .ok (r.1, r.2.1, writeEvent (p.member x) v acc ++ r.2.2)
+  | _, _, _, _ => .ub .illTyped
+
+def Value.asComp : Value → Res (List Scalar)
+  | .comp xs => .ok xs
+  | .scalar .poison => .ub .taintedPoison
+  | _ => .ub .illTyped
 
 /-- Execute one non-group instruction for one lane. -/
-def execInstr (mode : MemMode) (rv : BitVec 64) (th : Thread) (mem : Mem) :
-    Instr → Res (Thread × Mem × Option Proto)
-  | .undef r => .ok (th.def_ r (.scalar .poison), mem, none)
+def execInstr (mode : MemMode) (rv : Oracle) (th : Thread) (mem : Mem) :
+    Instr → Res (Thread × Mem × List Proto)
+  | .undef r => .ok (th.def_ r (.scalar .poison), mem, [])
   | .variable r sc ty count =>
     if sc = .function ∨ sc = .private_ then
-      let b := th.priv.length
-      let buf : Buffer := ⟨sc, b, ty, List.replicate count none⟩
+      let b := th.priv.length + th.retired
+      let buf : Buffer := .ofWords sc b ty (List.replicate count none)
       .ok ({ th with priv := th.priv ++ [buf] }.def_ r
-        (.scalar (.ptr ⟨sc, b, 0, ty⟩)), mem, none)
+        (.scalar (.ptr ⟨sc, b, 0, ty⟩)), mem, [])
     else .ub .illTyped
-  | .bin r op a b => do .ok (th.def_ r (← Value.bin op (← th.get a) (← th.get b)), mem, none)
-  | .un r op a => do .ok (th.def_ r (← Value.un op (← th.get a)), mem, none)
+  | .bin r op a b => do .ok (th.def_ r (← Value.bin op (← th.get a) (← th.get b)), mem, [])
+  | .un r op a => do .ok (th.def_ r (← Value.un op (← th.get a)), mem, [])
   | .select r c a b => do
     let c ← (← th.getS c).asBool
-    .ok (th.def_ r (← th.get (if c then a else b)), mem, none)
+    .ok (th.def_ r (← th.get (if c then a else b)), mem, [])
   | .uMulExtended r a b => do
-    .ok (th.def_ r (← evalUMulExtended (← th.getS a) (← th.getS b)), mem, none)
+    .ok (th.def_ r (← evalUMulExtended (← th.getS a) (← th.getS b)), mem, [])
   | .compositeConstruct r xs => do
-    .ok (th.def_ r (.comp (← mapScalars (← th.getAll xs))), mem, none)
+    .ok (th.def_ r (.comp (← mapScalars (← th.getAll xs))), mem, [])
   | .compositeExtract r a i => do
     let .comp xs ← th.get a | .ub .illTyped
-    .ok (th.def_ r (.scalar (← Res.ofOption .illTyped xs[i]?)), mem, none)
+    .ok (th.def_ r (.scalar (← Res.ofOption .illTyped xs[i]?)), mem, [])
   | .accessChain r base index => do
     let p ← (← th.getS base).asPtr
     let i ← (← th.getS index).asU32
-    .ok (th.def_ r (.scalar (.ptr { p with offset := p.offset + p.ty.bytes * i.toNat })), mem, none)
-  | .ptrChain r base offset indices => do
+    .ok (th.def_ r (.scalar (.ptr { p with offset := p.offset + p.ty.bytes * i.toNat })), mem, [])
+  | .ptrChain r base offset indices ty => do
     let p ← (← th.getS base).asPtr
     let off ← th.chain indices (p.offset + offset)
-    .ok (th.def_ r (.scalar (.ptr { p with offset := off })), mem, none)
+    .ok (th.def_ r (.scalar (.ptr { p with offset := off, ty := ty.getD p.ty })), mem, [])
   | .arrayLength r p offset stride => do
     let p ← (← th.getS p).asPtr
-    let b ← Res.ofOption .outOfBoundsAccess (mem.find? (Mem.isAt p))
-    let n := (b.cells.length * b.ty.bytes - (p.offset + offset)) / stride
-    .ok (th.def_ r (.scalar (.u32 (BitVec.ofNat 32 n))), mem, none)
+    let b ← Res.ofOption .outOfBoundsAccess (mem.at? p)
+    let n := (b.bytes.length - (p.offset + offset)) / stride
+    .ok (th.def_ r (.scalar (.u32 (BitVec.ofNat 32 n))), mem, [])
   | .bitFieldInsert r base ins offset count => do
     let v ← evalBitFieldInsert (← th.getS base) (← th.getS ins) (← th.getS offset) (← th.getS count)
-    .ok (th.def_ r (.scalar v), mem, none)
+    .ok (th.def_ r (.scalar v), mem, [])
   | .bitFieldExtract r signed base offset count => do
     let v ← evalBitFieldExtract signed (← th.getS base) (← th.getS offset) (← th.getS count)
-    .ok (th.def_ r (.scalar v), mem, none)
+    .ok (th.def_ r (.scalar v), mem, [])
   | .load r p acc => do
     let p ← (← th.getS p).asPtr
     let v ← loadCell mode rv th mem p
@@ -418,12 +556,10 @@ def execInstr (mode : MemMode) (rv : BitVec 64) (th : Thread) (mem : Mem) :
     let p ← (← th.getS p).asPtr
     let v ← (← th.getS v).toCell p.ty
     let old ← loadCell mode rv th mem p
-    let new : BitVec 64 := match p.ty with
-      | .u32 => (op.eval (old.setWidth 32) (v.setWidth 32)).setWidth 64
-      | .u64 => op.eval old v
+    let new := (op.eval (old.setWidth p.ty.bits) (v.setWidth p.ty.bits)).setWidth 64
     let ms ← storeCell th mem p new
     .ok ({ th with priv := ms.1 }.def_ r (.scalar (.ofCell p.ty old)), ms.2,
-      if p.isPrivate then none else some (.rmw p.loc p.ty.bytes ⟨old⟩ ⟨new⟩, acc))
+      rmwEvent p old new acc)
   | .atomicCompareExchange r p v cmp acc => do
     let p ← (← th.getS p).asPtr
     let v ← (← th.getS v).toCell p.ty
@@ -432,10 +568,54 @@ def execInstr (mode : MemMode) (rv : BitVec 64) (th : Thread) (mem : Mem) :
     if old = cmp then
       let ms ← storeCell th mem p v
       .ok ({ th with priv := ms.1 }.def_ r (.scalar (.ofCell p.ty old)), ms.2,
-        if p.isPrivate then none else some (.rmw p.loc p.ty.bytes ⟨old⟩ ⟨v⟩, acc))
+        rmwEvent p old v acc)
     else .ok (th.def_ r (.scalar (.ofCell p.ty old)), mem, readEvent p old acc)
   | .memoryBarrier scope sem =>
-    .ok ({ th with pc := th.pc + 1 }, mem, some (.memoryBarrier, { scope, sem }))
+    .ok ({ th with pc := th.pc + 1 }, mem, [(.memoryBarrier, { scope, sem })])
+  | .loadComposite r p layout acc => do
+    let p ← (← th.getS p).asPtr
+    let vs ← loadAll mode rv th mem p acc layout
+    .ok (th.def_ r (.comp vs.1), mem, vs.2)
+  | .storeComposite p v layout acc => do
+    let p ← (← th.getS p).asPtr
+    let xs ← (← th.get v).asComp
+    let r ← storeAll p acc layout xs th mem
+    .ok ({ th with priv := r.1, pc := th.pc + 1 }, r.2.1, r.2.2)
+  | .copyMemory dst src layout la sa => do
+    let q ← (← th.getS dst).asPtr
+    let p ← (← th.getS src).asPtr
+    let vs ← loadAll mode rv th mem p la layout
+    let r ← storeAll q sa layout vs.1 th mem
+    .ok ({ th with priv := r.1, pc := th.pc + 1 }, r.2.1, vs.2 ++ r.2.2)
+  | .copyObject r a => do .ok (th.def_ r (← th.get a), mem, [])
+  | .bitcast r a to => do .ok (th.def_ r (← (← th.get a).bitcast to), mem, [])
+  | .compositeInsert r x a i => do
+    let xs ← (← th.get a).asComp
+    let x ← th.getS x
+    .ok (th.def_ r (← insertAt .illTyped xs i x), mem, [])
+  | .vectorShuffle r a b ks => do
+    let xs ← (← th.get a).asComp
+    let ys ← (← th.get b).asComp
+    .ok (th.def_ r (.comp (← shuffleOf (xs ++ ys) ks)), mem, [])
+  | .vectorExtractDynamic r a i => do
+    let xs ← (← th.get a).asComp
+    let i ← (← th.getS i).asIndex
+    -- "Behavior is undefined if Index's value is … greater than or equal to the number of components"
+    .ok (th.def_ r (.scalar (← Res.ofOption .outOfBoundsAccess xs[i]?)), mem, [])
+  | .vectorInsertDynamic r a x i => do
+    let xs ← (← th.get a).asComp
+    let x ← th.getS x
+    let i ← (← th.getS i).asIndex
+    .ok (th.def_ r (← insertAt .outOfBoundsAccess xs i x), mem, [])
+  | .wide r op a b => do .ok (th.def_ r (← Value.wide op (← th.get a) (← th.get b)), mem, [])
+  | .convertUToPtr r a ty => do
+    let a ← (← th.getS a).asIndex
+    .ok (th.def_ r (.scalar (.ptr (.ofAddress ty (BitVec.ofNat 64 a)))), mem, [])
+  | .convertPtrToU r p ty => do
+    let p ← (← th.getS p).asPtr
+    if p.sc = .physicalStorageBuffer then .ok (th.def_ r (.scalar (.ofCell ty p.address)), mem, [])
+    else .ub .illTyped
+  | .call r f args => do .ok (← th.enter r f args, mem, [])
   | .group .. | .controlBarrier .. => .ub .illTyped
 where
   mapScalars : List Value → Res (List Scalar)
@@ -445,6 +625,16 @@ where
       let ss ← mapScalars vs
       .ok (s :: ss)
 
+/-- Does a selector take the case with this literal? "If the type is narrower than 32 bits, high-order
+bits" of the literal are its sign or zero extension, so only the low-order ones are compared. -/
+def Scalar.takes : Scalar → Res (UInt64 → Bool)
+  | .u8 v => .ok fun k => k.toBitVec.setWidth 8 == v
+  | .u16 v => .ok fun k => k.toBitVec.setWidth 16 == v
+  | .u32 v => .ok fun k => k.toBitVec == v.setWidth 64
+  | .u64 v => .ok fun k => k.toBitVec == v
+  | .poison => .ub .taintedPoison
+  | _ => .ub .illTyped
+
 /-- Execute the terminator of `b`. -/
 def execTerm (th : Thread) (b : Block Instr) : Res Thread := match b.term with
   | .branch l => .ok (th.goto b l)
@@ -452,19 +642,20 @@ def execTerm (th : Thread) (b : Block Instr) : Res Thread := match b.term with
     let c ← (← th.getS c).asBool
     .ok (th.goto b (if c then t else f))
   | .switch s d cs => do
-    let v ← (← th.getS s).asU32
-    .ok (th.goto b (match cs.find? (·.1.toBitVec == v) with | some c => c.2 | none => d))
-  | .return_ => .ok { th with running := false }
+    let v ← (← th.getS s).takes
+    .ok (th.goto b (match cs.find? (v ·.1) with | some c => c.2 | none => d))
+  | .return_ => th.leave none
+  | .returnVal v => do th.leave (some (← th.get v))
   | .unreachable => .ub .unreachable
 
 /-- Execute the site one lane is at. -/
-def laneExec (prog : Prog) (mode : MemMode) (rv : BitVec 64) (th : Thread) (mem : Mem) :
-    Res (Thread × Mem × Option Proto) := match siteAt prog th.dyn.label th.pc with
+def laneExec (prog : Prog) (mode : MemMode) (rv : Oracle) (th : Thread) (mem : Mem) :
+    Res (Thread × Mem × List Proto) := match siteAt prog th.dyn.label th.pc with
   | some (.label b) => do
     let vs ← th.phis b.phis
-    .ok ({ th with regs := vs ++ th.regs, pc := th.pc + 1 }, mem, none)
+    .ok ({ th with regs := vs ++ th.regs, pc := th.pc + 1 }, mem, [])
   | some (.instr _ i) => execInstr mode rv th mem i
-  | some (.term b) => do .ok (← execTerm th b, mem, none)
+  | some (.term b) => do .ok (← execTerm th b, mem, [])
   | none => .ub .illTyped
 
 /-! ## Steps -/
@@ -475,20 +666,30 @@ variable {n : Nat}
 def setLane (f : Fin n → Thread) (t : Fin n) (th : Thread) : Fin n → Thread :=
   fun u => if u = t then th else f u
 
+/-- Attach thread and position to the events of one instruction. -/
+def emits (env : Env) (t : Fin n) (po : Nat) (evs : List Proto) : List Emit :=
+  evs.zipIdx.map fun (e, k) =>
+    { thread := env.tid t, poIndex := po + k, kind := e.1, memScope := e.2.scope, memSem := e.2.sem,
+      isPriv := e.2.isPriv }
+
+theorem emits_mem {env : Env} {t : Fin n} {po : Nat} {evs : List Proto} {e : Emit}
+    (h : e ∈ emits env t po evs) : e.thread = env.tid t ∧ ∃ a, (e.kind, a) ∈ evs := by
+  simp only [emits, List.mem_map] at h
+  obtain ⟨⟨⟨kind, acc⟩, i⟩, hx, rfl⟩ := h
+  exact ⟨rfl, acc, List.mem_of_getElem? (List.mem_zipIdx_iff_getElem?.mp hx)⟩
+
 /-- One lane executes its instruction. -/
-def laneStep (env : Env) (prog : Prog) (t : Fin n) (rv : BitVec 64) (c : Core n) :
+def laneStep (env : Env) (prog : Prog) (t : Fin n) (rv : Oracle) (c : Core n) :
     Core n × List Emit :=
   match laneExec prog env.memMode rv (c.threads t) c.mem with
   | .ub r => ({ c with ub := some r }, [])
-  | .ok (th, mem, none) => ({ c with threads := setLane c.threads t th, mem }, [])
-  | .ok (th, mem, some (kind, acc)) =>
-    ({ c with threads := setLane c.threads t { th with po := th.po + 1 }, mem },
-      [{ thread := env.tid t, poIndex := (c.threads t).po, kind, memScope := acc.scope,
-         memSem := acc.sem, isPriv := acc.isPriv }])
+  | .ok (th, mem, evs) =>
+    ({ c with threads := setLane c.threads t { th with po := th.po + evs.length }, mem },
+      emits env t (c.threads t).po evs)
 
 /-- The lanes execute one after another, without anything in between. -/
 def runLanes (env : Env) (prog : Prog) :
-    List (Fin n × BitVec 64) → Core n → Core n × List Emit
+    List (Fin n × Oracle) → Core n → Core n × List Emit
   | [], c => (c, [])
   | (t, rv) :: o, c =>
     if c.ub.isSome then (c, [])
@@ -506,7 +707,7 @@ def Core.aligned (c : Core n) (d : Dyn) (k : Nat) : Bool :=
   (List.finRange n).all fun u =>
     !(c.threads u).running ||
       if (c.threads u).dyn = d then (c.threads u).pc == k
-      else !mayReach (c.threads u).dyn (c.threads u).stack d
+      else !(c.threads u).mayReach d
 
 /-- The first undefined behaviour among the lanes in `ls`. -/
 def firstUb {α : Type} (f : Fin n → Res α) (ls : List (Fin n)) : Option UbReason :=
@@ -515,6 +716,18 @@ def firstUb {α : Type} (f : Fin n → Res α) (ls : List (Fin n)) : Option UbRe
 def Res.getD {α : Type} (d : α) : Res α → α
   | .ok a => a
   | .ub _ => d
+
+/-- Must every launched invocation of the subgroup execute a control barrier of this scope? "When
+Execution is Workgroup or larger, behavior is undefined unless all invocations within Execution execute
+the same dynamic instance of this instruction." An invocation that has returned does not. -/
+def Env.needsAll (env : Env) : Scope → Bool
+  | .invocation => false
+  | .subgroup => env.fullSubgroupBarrier
+  | _ => true
+
+/-- Is some launched invocation missing from `act`? -/
+def Core.missing (c : Core n) (act : Fin n → Bool) : Bool :=
+  (List.finRange n).any fun u => (c.threads u).launched && !act u
 
 /-- The active lanes execute a subgroup instruction together. -/
 def groupStep (env : Env) (i : Instr) (act : Fin n → Bool) (c : Core n) : Core n × List Emit :=
@@ -535,7 +748,8 @@ def groupStep (env : Env) (i : Instr) (act : Fin n → Bool) (c : Core n) : Core
     let threads := fun (u : Fin n) =>
       if act u = true then { c.threads u with pc := (c.threads u).pc + 1, po := (c.threads u).po + 1 }
       else c.threads u
-    ({ c with threads, barriers := c.barriers + 1 },
+    if env.needsAll exec && c.missing act then ({ c with ub := some .divergentBarrier }, [])
+    else ({ c with threads, barriers := c.barriers + 1 },
       (lanes act).map fun (u : Fin n) =>
         { thread := env.tid u, poIndex := (c.threads u).po,
           kind := .controlBarrier c.barriers exec, memScope := mem, memSem := sem })
@@ -558,13 +772,13 @@ theorem isPermOf_iff {α : Type} [BEq α] [LawfulBEq α] :
 inductive Choice (n : Nat) where
   /-- Lane `t` executes on its own (`T-Local`, `T-Load`, `T-Store`, `T-*branch`, and
   `T-Sync-Execute` when its instruction is synchronous). -/
-  | lane (t : Fin n) (rv : BitVec 64)
+  | lane (t : Fin n) (rv : Oracle)
   /-- The lanes of `t`'s dynamic block have aligned on `t`'s synchronous instruction
   (`T-Sync-Arrive`). -/
   | arrive (t : Fin n)
   /-- The lanes of `t`'s dynamic block execute a memory, control or local instruction as one step,
   its effects serialized in the given order (`G-Collective-{Local,Mem,Cbranch}`). -/
-  | collective (t : Fin n) (order : List (Fin n × BitVec 64))
+  | collective (t : Fin n) (order : List (Fin n × Oracle))
   /-- The lanes of `t`'s dynamic block execute a subgroup instruction (`G-Collective-Subgroup`). -/
   | group (t : Fin n)
   deriving DecidableEq, Repr
@@ -625,7 +839,8 @@ def Safe {n : Nat} (pol : SimtStepPolicy) (env : Env) (prog : Prog) (s : State n
 /-- All lanes of `active` at the label of the entry block, with registers `regs`. -/
 def init {n : Nat} (prog : Prog) (active : Fin n → Bool) (regs : Fin n → List (Id × Value))
     (mem : Mem) : State n :=
-  { core := { threads := fun t => { running := active t, dyn := .entry prog.entry, regs := regs t },
+  { core := { threads := fun t => { running := active t, launched := active t,
+                                    dyn := .entry prog.entry, regs := regs t },
               mem } }
 
 end LeanSpv.Simt

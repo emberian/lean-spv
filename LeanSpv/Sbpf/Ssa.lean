@@ -16,8 +16,12 @@ open LeanSpv.Simt
 def resultOf : Instr → Option Id
   | .undef r | .variable r .. | .bin r .. | .un r .. | .select r .. | .uMulExtended r .. | .compositeConstruct r _
   | .compositeExtract r .. | .accessChain r .. | .ptrChain r .. | .arrayLength r .. | .bitFieldInsert r ..
-  | .bitFieldExtract r .. | .load r .. | .atomicRmw r .. | .atomicCompareExchange r .. | .group r .. => some r
-  | .store .. | .controlBarrier .. | .memoryBarrier .. => none
+  | .bitFieldExtract r .. | .load r .. | .atomicRmw r .. | .atomicCompareExchange r .. | .group r ..
+  | .loadComposite r .. | .copyObject r _ | .bitcast r .. | .compositeInsert r .. | .vectorShuffle r ..
+  | .vectorExtractDynamic r .. | .vectorInsertDynamic r .. | .wide r .. | .convertUToPtr r .. | .convertPtrToU r .. =>
+    some r
+  | .call r .. => r
+  | .storeComposite .. | .copyMemory .. | .store .. | .controlBarrier .. | .memoryBarrier .. => none
 
 def results (is : List Instr) : List Id := is.filterMap resultOf
 

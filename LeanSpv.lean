@@ -23,6 +23,8 @@ import LeanSpv.Simt.Hierarchy
 import LeanSpv.Simt.Explore
 import LeanSpv.Simt.Litmus
 import LeanSpv.Simt.LoopLitmus
+import LeanSpv.Simt.MemoryLitmus
+import LeanSpv.Simt.ControlLitmus
 import LeanSpv.Simt.Outline
 import LeanSpv.Examples.RoundHandoff
 import LeanSpv.Examples.Wave32BinPrefix

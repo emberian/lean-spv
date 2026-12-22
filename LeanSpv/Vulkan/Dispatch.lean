@@ -68,78 +68,104 @@ def isWgBarrier : EventKind → Bool
   | .controlBarrier _ .workgroup => true
   | _ => false
 
-theorem execInstr_kind {mode : MemMode} {rv : BitVec 64} {th : Thread} {mem : Mem} {i : Instr}
-    {r : Thread × Mem × Option Proto} (h : execInstr mode rv th mem i = .ok r) :
-    ∀ p, r.2.2 = some p → ∀ d s, p.1 ≠ .controlBarrier d s := by
-  intro p hp d s
+/-- No event of the list is a control barrier. -/
+def NoBarrier (evs : List Proto) : Prop := ∀ p ∈ evs, ∀ d s, p.1 ≠ .controlBarrier d s
+
+theorem NoBarrier.nil : NoBarrier [] := fun _ h => by cases h
+theorem NoBarrier.append {a b : List Proto} (ha : NoBarrier a) (hb : NoBarrier b) : NoBarrier (a ++ b) :=
+  fun p h => (List.mem_append.mp h).elim (ha p) (hb p)
+
+theorem readEvent_kind (p : Ptr) (v : BitVec 64) (acc : Access) : NoBarrier (readEvent p v acc) := by
+  unfold readEvent; split <;> simp [NoBarrier]
+theorem writeEvent_kind (p : Ptr) (v : BitVec 64) (acc : Access) : NoBarrier (writeEvent p v acc) := by
+  unfold writeEvent; split <;> simp [NoBarrier]
+theorem rmwEvent_kind (p : Ptr) (v w : BitVec 64) (acc : Access) : NoBarrier (rmwEvent p v w acc) := by
+  unfold rmwEvent; split <;> simp [NoBarrier]
+
+theorem loadAll_kind {mode : MemMode} {rv : Oracle} {th : Thread} {mem : Mem} {p : Ptr} {acc : Access} :
+    ∀ {l : MemLayout} {r : List Scalar × List Proto}, loadAll mode rv th mem p acc l = .ok r → NoBarrier r.2
+  | [], _, h => by cases h; exact .nil
+  | _ :: _, _, h => by
+    simp only [loadAll, Res.bind_eq_ok] at h
+    obtain ⟨_, -, _, h1, h⟩ := h
+    cases h; exact (readEvent_kind _ _ _).append (loadAll_kind h1)
+
+theorem storeAll_kind {p : Ptr} {acc : Access} : ∀ {l : MemLayout} {xs : List Scalar} {th : Thread} {mem : Mem}
+    {r : Mem × Mem × List Proto}, storeAll p acc l xs th mem = .ok r → NoBarrier r.2.2
+  | [], [], _, _, _, h => by cases h; exact .nil
+  | _ :: _, _ :: _, _, _, _, h => by
+    simp only [storeAll, Res.bind_eq_ok] at h
+    obtain ⟨_, -, _, -, _, h1, h⟩ := h
+    cases h; exact (writeEvent_kind _ _ _).append (storeAll_kind h1)
+  | [], _ :: _, _, _, _, h => by cases h
+  | _ :: _, [], _, _, _, h => by cases h
+
+theorem execInstr_kind {mode : MemMode} {rv : Oracle} {th : Thread} {mem : Mem} {i : Instr}
+    {r : Thread × Mem × List Proto} (h : execInstr mode rv th mem i = .ok r) : NoBarrier r.2.2 := by
   cases i <;> simp only [execInstr, Res.bind_eq_ok] at h
   case atomicCompareExchange =>
     obtain ⟨_, -, _, -, _, -, _, -, _, -, _, -, _, -, h⟩ := h
     split at h
     · simp only [Res.bind_eq_ok] at h
       obtain ⟨_, -, h⟩ := h
-      cases h; simp only at hp; split at hp
-      · cases hp
-      · cases hp; simp
-    · cases h; simp only [readEvent] at hp; split at hp
-      · cases hp
-      · cases hp; simp
+      cases h; exact rmwEvent_kind _ _ _ _
+    · cases h; exact readEvent_kind _ _ _
   case compositeExtract =>
     obtain ⟨v, -, h⟩ := h
     split at h
     · simp only [Res.bind_eq_ok] at h
       obtain ⟨_, -, h⟩ := h
-      cases h; cases hp
+      cases h; exact .nil
     · cases h
-  case «variable» => split at h <;> cases h; cases hp
-  case load =>
-    obtain ⟨_, -, _, -, _, -, h⟩ := h
-    cases h; simp only [readEvent] at hp; split at hp <;> cases hp; simp
-  case store =>
-    obtain ⟨_, -, _, -, _, -, _, -, _, -, h⟩ := h
-    cases h; simp only [writeEvent] at hp; split at hp <;> cases hp; simp
-  case atomicRmw =>
-    obtain ⟨_, -, _, -, _, -, _, -, _, -, _, -, h⟩ := h
-    cases h; simp only at hp; split at hp <;> cases hp; simp
+  case «variable» => split at h <;> cases h; exact .nil
+  case convertPtrToU =>
+    obtain ⟨_, -, _, -, h⟩ := h
+    split at h <;> cases h; exact .nil
+  case load => obtain ⟨_, -, _, -, _, -, h⟩ := h; cases h; exact readEvent_kind _ _ _
+  case store => obtain ⟨_, -, _, -, _, -, _, -, _, -, h⟩ := h; cases h; exact writeEvent_kind _ _ _
+  case atomicRmw => obtain ⟨_, -, _, -, _, -, _, -, _, -, _, -, h⟩ := h; cases h; exact rmwEvent_kind _ _ _ _
+  case loadComposite => obtain ⟨_, -, _, -, _, h1, h⟩ := h; cases h; exact loadAll_kind h1
+  case storeComposite =>
+    obtain ⟨_, -, _, -, _, -, _, -, _, h1, h⟩ := h; cases h; exact storeAll_kind h1
+  case copyMemory =>
+    obtain ⟨_, -, _, -, _, -, _, -, _, h1, _, h2, h⟩ := h
+    cases h; exact (loadAll_kind h1).append (storeAll_kind h2)
+  case memoryBarrier => cases h; simp [NoBarrier]
   all_goals first
     | (cases h; done)
-    | (cases h; cases hp; done)
-    | (cases h; cases hp; simp; done)
-    | (obtain ⟨_, -, h⟩ := h; cases h; cases hp; done)
-    | (obtain ⟨_, -, _, -, h⟩ := h; cases h; cases hp; done)
-    | (obtain ⟨_, -, _, -, _, -, h⟩ := h; cases h; cases hp; done)
-    | (obtain ⟨_, -, _, -, _, -, _, -, h⟩ := h; cases h; cases hp; done)
-    | (obtain ⟨_, -, _, -, _, -, _, -, _, -, h⟩ := h; cases h; cases hp; done)
+    | (cases h; exact .nil)
+    | (obtain ⟨_, -, h⟩ := h; cases h; exact .nil)
+    | (obtain ⟨_, -, _, -, h⟩ := h; cases h; exact .nil)
+    | (obtain ⟨_, -, _, -, _, -, h⟩ := h; cases h; exact .nil)
+    | (obtain ⟨_, -, _, -, _, -, _, -, h⟩ := h; cases h; exact .nil)
+    | (obtain ⟨_, -, _, -, _, -, _, -, _, -, h⟩ := h; cases h; exact .nil)
+    | (obtain ⟨_, -, _, -, _, -, _, -, _, -, _, -, h⟩ := h; cases h; exact .nil)
 
-theorem laneExec_kind {mode : MemMode} {rv : BitVec 64} {th : Thread} {mem : Mem}
-    {r : Thread × Mem × Option Proto} (h : laneExec prog mode rv th mem = .ok r) :
-    ∀ p, r.2.2 = some p → ∀ d s, p.1 ≠ .controlBarrier d s := by
+theorem laneExec_kind {mode : MemMode} {rv : Oracle} {th : Thread} {mem : Mem}
+    {r : Thread × Mem × List Proto} (h : laneExec prog mode rv th mem = .ok r) : NoBarrier r.2.2 := by
   unfold laneExec at h
   split at h
-  · simp only [Res.bind_eq_ok] at h; obtain ⟨_, -, h⟩ := h; cases h; intro p hp; cases hp
+  · simp only [Res.bind_eq_ok] at h; obtain ⟨_, -, h⟩ := h; cases h; exact .nil
   · exact execInstr_kind h
-  · simp only [Res.bind_eq_ok] at h; obtain ⟨_, -, h⟩ := h; cases h; intro p hp; cases hp
+  · simp only [Res.bind_eq_ok] at h; obtain ⟨_, -, h⟩ := h; cases h; exact .nil
   · cases h
 
 /-- Lane steps emit no control barriers. -/
-theorem laneStep_kind (t : Fin n) (rv : BitVec 64) (c : Core n) :
+theorem laneStep_kind (t : Fin n) (rv : Oracle) (c : Core n) :
     ∀ e ∈ (laneStep env prog t rv c).2, isWgBarrier e.kind = false := by
   unfold laneStep
   split
   · simp
-  · simp
   · rename_i hx
     intro e he
-    simp only [List.mem_singleton] at he
-    subst he
-    have := laneExec_kind hx _ rfl
-    simp only
+    obtain ⟨-, a, ha⟩ := emits_mem he
+    have := laneExec_kind hx _ ha
     unfold isWgBarrier
     split
-    · exact absurd rfl (this _ _)
+    · rename_i hk; exact absurd hk (this _ _)
     · rfl
 
-theorem runLanes_kind : ∀ (o : List (Fin n × BitVec 64)) (c : Core n),
+theorem runLanes_kind : ∀ (o : List (Fin n × Oracle)) (c : Core n),
     ∀ e ∈ (runLanes env prog o c).2, isWgBarrier e.kind = false
   | [], _ => by simp [runLanes]
   | (t, rv) :: o, c => by
@@ -151,10 +177,22 @@ theorem runLanes_kind : ∀ (o : List (Fin n × BitVec 64)) (c : Core n),
       · exact laneStep_kind t rv c e he
       · exact runLanes_kind o _ e he
 
-/-- A step that executes a workgroup barrier emits one of its events. -/
+theorem step_defined {s s' : State n} {ev : List Emit} {c : Choice n}
+    (h : step pol env prog s c = some (s', ev)) : s.core.ub = none := by
+  cases c <;> simp only [step] at h <;> split at h <;> try cases h
+  all_goals
+    rename_i hen
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hen
+    first
+      | exact hen.1.1
+      | exact hen.1.1.1
+      | exact hen.1.1.1.1
+      | exact hen.1.1.1.1.1
+
+/-- A step that executes a workgroup barrier emits one of its events, unless it is undefined. -/
 theorem wgSite_emits {s s' : State n} {ev : List Emit} {c : Choice n}
-    (h : step pol env prog s c = some (s', ev)) (hs : wgSite prog s c ≠ []) :
-    ∃ e ∈ ev, isWgBarrier e.kind = true := by
+    (h : step pol env prog s c = some (s', ev)) (hs : wgSite prog s c ≠ [])
+    (hub : s'.core.ub = none) : ∃ e ∈ ev, isWgBarrier e.kind = true := by
   cases c with
   | lane | arrive | collective => exact absurd rfl hs
   | group t =>
@@ -167,34 +205,41 @@ theorem wgSite_emits {s s' : State n} {ev : List Emit} {c : Choice n}
       · rename_i b m sem hsite
         rw [hsite] at h
         simp only [Instr.cls, ite_true, Option.some.injEq, Prod.mk.injEq] at h
-        obtain ⟨-, rfl⟩ := h
+        obtain ⟨hs', rfl⟩ := h
+        rw [← hs'] at hub
+        simp only [groupStep] at hub ⊢
+        split at hub
+        · cases hub
+        rename_i hall
+        rw [ite_eq_right hall]
         refine ⟨_, List.mem_map.mpr ⟨t, mem_lanes.mpr ?_, rfl⟩, rfl⟩
         simp [Core.atSite, hen.1.2]
       · exact absurd rfl hs
     · cases h
 
-/-- An execution that emits no workgroup barrier executes none. -/
+/-- A defined execution that emits no workgroup barrier executes none. -/
 theorem SiteExec.of_exec {s s' : State n} {tr : List Emit} (h : Simt.Exec pol env prog s tr s')
-    (hk : ∀ e ∈ tr, isWgBarrier e.kind = false) : SiteExec pol env prog s tr [] s' := by
+    (hk : ∀ e ∈ tr, isWgBarrier e.kind = false) (hub : s'.core.ub = none) :
+    SiteExec pol env prog s tr [] s' := by
   induction h with
   | nil => exact .nil
   | @snoc tr ev s' s'' c _ hs ih =>
     have h0 : wgSite prog s' c = [] := Classical.byContradiction fun hne => by
-      obtain ⟨e, he, hw⟩ := wgSite_emits hs hne
+      obtain ⟨e, he, hw⟩ := wgSite_emits hs hne hub
       rw [hk e (List.mem_append.mpr (.inr he))] at hw; cases hw
-    have := SiteExec.snoc c (ih fun e he => hk e (List.mem_append.mpr (.inl he))) hs
+    have := SiteExec.snoc c (ih (fun e he => hk e (List.mem_append.mpr (.inl he))) (step_defined hs)) hs
     rwa [h0] at this
 
 /-- `exec_mono` for executions with barrier instances. -/
 theorem SiteExec.mono {p q : SimtStepPolicy} (h : p.weakensTo q = true) {s s' : State n}
-    {tr : List Emit} {σ : List (Dyn × Nat)} (he : SiteExec p env prog s tr σ s') :
-    ∃ s₂, SiteExec q env prog s tr σ s₂ ∧ s₂.core = s'.core := by
+    {tr : List Emit} {σ : List (Dyn × Nat)} (he : SiteExec p env prog s tr σ s')
+    (hub : s'.core.ub = none) : ∃ s₂, SiteExec q env prog s tr σ s₂ ∧ s₂.core = s'.core := by
   suffices ∃ s₂, SiteExec q env prog s tr σ s₂ ∧ Sim q prog s' s₂ from
     let ⟨s₂, h1, h2⟩ := this; ⟨s₂, h1, h2.core⟩
   induction he with
   | nil => exact ⟨s, .nil, rfl, fun _ hx _ => hx⟩
   | @snoc tr ev σ s' s'' c _ hs ih =>
-    obtain ⟨s₂, h1, hsim⟩ := ih
+    obtain ⟨s₂, h1, hsim⟩ := ih (step_defined hs)
     by_cases hc : ∃ t, c = .group t
     · obtain ⟨t, rfl⟩ := hc
       have hcore := hsim.core
@@ -247,11 +292,42 @@ theorem SiteExec.mono {p q : SimtStepPolicy} (h : p.weakensTo q = true) {s s' : 
         | group t => exact absurd ⟨t, rfl⟩ hc
         | _ => rfl
       rw [h0]
-      exact ⟨s₃, h1.trans (.of_exec h3 hk), hsim'⟩
+      exact ⟨s₃, h1.trans (.of_exec h3 hk (by rw [hsim'.core]; exact hub)), hsim'⟩
 
 end
 
 /-! ## Dispatches -/
+
+/-- A buffer as an array of `ty`: offset and value of every element. -/
+def elements (ty : ElemTy) (bs : List (Option (BitVec 8))) : List (Nat × Option UInt64) :=
+  (List.range (bs.length / ty.bytes)).map fun i =>
+    (i * ty.bytes, (initialized ((bs.drop (ty.bytes * i)).take ty.bytes)).map (⟨ofLeBytes ·⟩))
+
+theorem elements_ofWords {sc : StorageClass} {bi : Nat} {ty : ElemTy} {cells : List (Option (BitVec 64))}
+    (h : ∀ v, some v ∈ cells → ty.trunc v = v) : elements ty (Buffer.ofWords sc bi ty cells).bytes =
+      cells.zipIdx.map fun (c, i) => (i * ty.bytes, c.map (⟨·⟩)) := by
+  have hb := ty.bytes_pos
+  have hlen : (Buffer.ofWords sc bi ty cells).bytes.length / ty.bytes = cells.length := by
+    rw [Buffer.ofWords_length, Nat.mul_div_cancel_left _ hb]
+  unfold elements
+  rw [hlen]
+  apply List.ext_getElem
+  · simp
+  · intro i h1 h2
+    have hi : i < cells.length := by simpa using h1
+    simp only [List.getElem_map, List.getElem_range, List.getElem_zipIdx, Nat.zero_add, Prod.mk.injEq, true_and]
+    obtain ⟨as, bs, g1, g2, -⟩ := flatMap_elemBytes_split (ty := ty) (List.getElem?_eq_getElem hi)
+    have hl := elemBytes_length ty cells[i]
+    have hd : ((Buffer.ofWords sc bi ty cells).bytes.drop (ty.bytes * i)).take ty.bytes = elemBytes ty cells[i] := by
+      simp only [Buffer.ofWords, g2]
+      rw [← g1, List.drop_left]
+      exact List.take_left' hl
+    rw [hd]
+    cases hc : cells[i] with
+    | none => cases ty <;> rfl
+    | some v =>
+      rw [elemBytes, initialized_map_some]
+      simp only [Option.map_some, ofLeBytes_leBytes, h v (hc ▸ List.getElem_mem hi)]
 
 /-- A compute dispatch: workgroups × subgroups × lanes, the registers each lane starts with, and the
 initial contents and extent of shared memory. -/
@@ -266,6 +342,9 @@ structure Dispatch where
   active  : Nat → Nat → Fin sgSize → Bool := fun _ _ _ => true
   regs    : Nat → Nat → Fin sgSize → List (Id × Value)
   mem     : Mem
+  /-- The host reads and writes the descriptor with this `Ptr.binding` as an array of this type. Shaders
+  may access the same bytes at other widths. -/
+  hostTy  : Nat → ElemTy := fun _ => .u32
 
 namespace Dispatch
 
@@ -282,10 +361,11 @@ def host : ThreadId := ⟨D.queueFamily + 1, 0, 0, 0⟩
 /-- Descriptors, which the host can write and read. -/
 def hostVisible (sc : StorageClass) : Bool := !sc.isInvocationPrivate && sc != .workgroup
 
-/-- Location, width and initial value of every cell of the descriptors. -/
+/-- Location, width and initial value of every element of the descriptors, as the host sees them. -/
 def cells : List (MemLoc × Nat × Option UInt64) :=
-  (D.mem.filter fun b => hostVisible b.sc).flatMap fun b => b.cells.zipIdx.map fun (c, i) =>
-    (⟨b.sc, b.binding, i * b.ty.bytes⟩, b.ty.bytes, c.map (⟨·⟩))
+  (D.mem.filter fun b => hostVisible b.sc).flatMap fun b =>
+    (elements (D.hostTy b.binding) b.bytes).map fun (o, c) =>
+      (⟨b.sc, b.binding, o⟩, (D.hostTy b.binding).bytes, c)
 
 /-- Everything that varies between executions besides the memory model's witness. -/
 structure Runs where
@@ -340,8 +420,8 @@ def refOf (e : Emit) : Nat := match e.kind with
 /-- Initial memory holds the push constants and other invocation-private inputs. It is arbitrary
 elsewhere: descriptors are written by the host, and `Workgroup` memory starts undefined. -/
 def InitOk (init : Cell → UInt8) : Prop :=
-  ∀ b ∈ D.mem, b.sc.isInvocationPrivate = true → ∀ i v, b.cells[i]? = some (some v) →
-    ∀ t k, k < b.ty.bytes → (init ⟨.invocation t, .bound b.sc b.binding, i * b.ty.bytes + k⟩).toNat = byteOf ⟨v⟩ k
+  ∀ b ∈ D.mem, b.sc.isInvocationPrivate = true → ∀ (i : Nat) (v : BitVec 8), b.bytes[i]? = some (some v) →
+    ∀ t, init ⟨.invocation t, .bound b.sc b.binding, i⟩ = ⟨v⟩
 
 end Dispatch
 
@@ -375,7 +455,7 @@ theorem vulkanDispatch_mono {p q : SimtStepPolicy} (h : p.weakensTo q = true) {D
     {R : D.Runs} {ex : Memory.Exec} (he : VulkanDispatchExec p D R ex) :
     ∃ R' : D.Runs, R'.trace = R.trace ∧ R'.sites = R.sites ∧ R'.out = R.out ∧
       (∀ w g, (R'.final w g).core = (R.final w g).core) ∧ VulkanDispatchExec q D R' ex := by
-  have hm := fun (w : Fin D.numWg) (g : Fin D.sgPerWg) => (he.run w g).mono h
+  have hm := fun (w : Fin D.numWg) (g : Fin D.sgPerWg) => (he.run w g).mono h (he.done w g).2
   let R' : D.Runs := { R with final := fun w g => Classical.choose (hm w g) }
   have hf : ∀ (w : Fin D.numWg) (g : Fin D.sgPerWg), SiteExec q (D.env w g) D.prog (D.start w g) (R.trace w g) (R.sites w g)
       (R'.final w g) ∧ (R'.final w g).core = (R.final w g).core := fun w g => Classical.choose_spec (hm w g)
@@ -408,6 +488,7 @@ theorem read_justified {p : SimtStepPolicy} {D : Dispatch} {R : D.Runs} {ex : Me
     simp only [Memory.Exec.srcOk, Bool.and_eq_true, beq_iff_eq, Nat.blt, Nat.ble_eq] at h
     exact ⟨⟨h.1.1.1.1, h.1.1.2⟩, h.1.2, h.2.symm⟩
 
+#leanspv_verify_axioms elements_ofWords
 #leanspv_verify_axioms vulkanDispatch_mono
 #leanspv_verify_axioms vulkanDispatch_sso
 #leanspv_verify_axioms read_justified

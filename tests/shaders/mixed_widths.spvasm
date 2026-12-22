@@ -1,0 +1,72 @@
+; One binding with 32- and 64-bit members and a vector:
+;   struct { uint hdr; uint64_t total; uint64_t regs[4]; uvec4 hash; }
+; Each of four invocations replaces r = regs[i] by 1000 if r is 0x1'00000005, 2000 if r is 5, and
+; r + (hdr << 32) otherwise, xors the high half of the result into hash[i], and adds it to total.
+; The switch is on a 64-bit selector whose cases agree in their low 32 bits.
+               OpCapability Shader
+               OpCapability Int64
+               OpCapability Int64Atomics
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %index %state
+               OpExecutionMode %main LocalSize 4 1 1
+               OpDecorate %index BuiltIn LocalInvocationIndex
+               OpDecorate %regs_t ArrayStride 8
+               OpDecorate %State Block
+               OpMemberDecorate %State 0 Offset 0
+               OpMemberDecorate %State 1 Offset 8
+               OpMemberDecorate %State 2 Offset 16
+               OpMemberDecorate %State 3 Offset 48
+               OpDecorate %state DescriptorSet 0
+               OpDecorate %state Binding 0
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+      %ulong = OpTypeInt 64 0
+      %uvec4 = OpTypeVector %uint 4
+     %p_in_u = OpTypePointer Input %uint
+      %index = OpVariable %p_in_u Input
+     %uint_0 = OpConstant %uint 0
+     %uint_1 = OpConstant %uint 1
+     %uint_2 = OpConstant %uint 2
+     %uint_3 = OpConstant %uint 3
+     %uint_4 = OpConstant %uint 4
+    %uint_32 = OpConstant %uint 32
+ %ulong_1000 = OpConstant %ulong 1000
+ %ulong_2000 = OpConstant %ulong 2000
+     %regs_t = OpTypeArray %ulong %uint_4
+      %State = OpTypeStruct %uint %ulong %regs_t %uvec4
+    %p_State = OpTypePointer StorageBuffer %State
+     %p_uint = OpTypePointer StorageBuffer %uint
+    %p_ulong = OpTypePointer StorageBuffer %ulong
+      %state = OpVariable %p_State StorageBuffer
+       %main = OpFunction %void None %fn
+      %entry = OpLabel
+          %i = OpLoad %uint %index
+         %pr = OpAccessChain %p_ulong %state %uint_2 %i
+          %r = OpLoad %ulong %pr
+               OpSelectionMerge %join None
+               OpSwitch %r %other 4294967301 %high 5 %low
+       %high = OpLabel
+               OpBranch %join
+        %low = OpLabel
+               OpBranch %join
+      %other = OpLabel
+         %ph = OpAccessChain %p_uint %state %uint_0
+        %hdr = OpLoad %uint %ph
+      %hdr64 = OpUConvert %ulong %hdr
+     %hdr_hi = OpShiftLeftLogical %ulong %hdr64 %uint_32
+        %sum = OpIAdd %ulong %r %hdr_hi
+               OpBranch %join
+       %join = OpLabel
+        %new = OpPhi %ulong %ulong_1000 %high %ulong_2000 %low %sum %other
+               OpStore %pr %new
+     %new_hi = OpShiftRightLogical %ulong %new %uint_32
+     %new_32 = OpUConvert %uint %new_hi
+         %px = OpAccessChain %p_uint %state %uint_3 %i
+          %x = OpLoad %uint %px
+          %y = OpBitwiseXor %uint %x %new_32
+               OpStore %px %y
+         %pt = OpAccessChain %p_ulong %state %uint_1
+        %old = OpAtomicIAdd %ulong %pt %uint_1 %uint_0 %new
+               OpReturn
+               OpFunctionEnd

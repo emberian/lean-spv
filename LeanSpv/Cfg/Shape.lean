@@ -19,6 +19,7 @@ def Term.SameShape : Term → Term → Prop
   | .branchCond _ t f, .branchCond _ t' f' => t = t' ∧ f = f'
   | .switch _ d cs, .switch _ d' cs' => d = d' ∧ cs = cs'
   | .return_, .return_ => True
+  | .returnVal _, .returnVal _ => True
   | .unreachable, .unreachable => True
   | _, _ => False
 

@@ -58,11 +58,10 @@ def parseHex (s : String) : Except String ByteArray :=
 
 def digits : Array Char := "0123456789abcdef".toList.toArray
 
-def cellsHex (ty : ElemTy) (cells : List (Option (BitVec 64))) : String :=
-  let push (s : String) (w : BitVec 64) : String := (List.range ty.bytes).foldl (fun s j =>
-    let b := (w >>> (8 * j)).toNat % 256
-    (s.push digits[b / 16]!).push digits[b % 16]!) s
-  cells.foldl (fun s c => match c with | some w => push s w | none => s ++ "".pushn '?' (2 * ty.bytes)) ""
+def bytesHex (bs : List (Option (BitVec 8))) : String :=
+  bs.foldl (fun s c => match c with
+    | some b => (s.push digits[b.toNat / 16]!).push digits[b.toNat % 16]!
+    | none => s ++ "??") ""
 
 def runJob (v : ModuleView) (job : Json) : Except String Json := do
   let nat3 (j : Json) : Except String (Nat × Nat × Nat) := do
@@ -91,7 +90,7 @@ def runJob (v : ModuleView) (job : Json) : Except String Json := do
   let mem ← (k.memory (bufs.map fun (i, _, b) => (i, b)) push).mapError toString
   let (out, steps) ← (k.run sh mem).mapError toString
   let buffers := bufs.filterMap fun (i, key, _) =>
-    (out.find? fun b => b.binding == i && b.sc != .pushConstant).map fun b => (key, toJson (cellsHex b.ty b.cells))
+    (out.find? fun b => b.binding == i && b.sc != .pushConstant).map fun b => (key, toJson (bytesHex b.bytes))
   return Json.mkObj [("steps", toJson steps), ("buffers", Json.mkObj buffers)]
 
 end LeanSpv.Lift

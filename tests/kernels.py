@@ -227,6 +227,15 @@ def all_reduce(values):
     return job, {"0": struct.pack("<8I", *values).hex(), "1": struct.pack("<I", sum(values) % 2**32).hex() * 8}
 
 
+def mixed_widths(hdr, total, regs, hash_):
+    """See `tests/shaders/mixed_widths.spvasm`: 32- and 64-bit members in one binding, and a 64-bit switch."""
+    def pack(t, r, h):
+        return struct.pack("<IIQ4Q4I", hdr, 0, t, *r, *h).hex()
+    new = [{0x1_0000_0005: 1000, 5: 2000}.get(r, (r + (hdr << 32)) % 2**64) for r in regs]
+    job = {"groups": [1, 1, 1], "subgroupSize": 4, "buffers": {"0": pack(total, regs, hash_)}}
+    return job, {"0": pack((total + sum(new)) % 2**64, new, [h ^ r >> 32 for h, r in zip(hash_, new)])}
+
+
 ACCOUNTS = [((5_000_000_000, noise(83, 3), 0, noise(32, 4)), (7, noise(83, 5), 1, noise(32, 6))),
             ((0, noise(10, 7), 0, noise(32, 8)), (2**40 + 9, noise(0, 9), 0, noise(32, 10)))]
 
@@ -237,5 +246,7 @@ KERNELS = {
     "recover 6:5 and flag a corrupt shred": ("emb_reedsol_turbine", lambda: reedsol(6, 5, 32, erased={2, 9}, corrupt=8)),
     "LtHash of two account changes": ("emb_blake3_lthash", lambda: lthash(ACCOUNTS)),
     "sum across subgroups": ("all_reduce", lambda: all_reduce([3, 1 << 31, 4, 1, 5, (1 << 31) + 9, 2, 6])),
+    "mixed widths in one buffer": ("mixed_widths", lambda: mixed_widths(
+        7, 10, [0x1_0000_0005, 5, 0x2_0000_0005, 0xFFFF_FFFF_0000_0001], [1, 2, 3, 4])),
     "LtHash partial sums": ("emb_blake3_lthash", lambda: lthash_reduce(3)),
 }

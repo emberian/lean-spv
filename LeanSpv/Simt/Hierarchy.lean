@@ -54,7 +54,7 @@ theorem Exec.one {pol : SimtStepPolicy} {env : Env} {prog : Prog} {s s' : State 
     Exec pol env prog s ev s' := by simpa using Exec.snoc c .nil h
 
 /-- A lane step leaves every other lane alone. -/
-theorem laneStep_other (env : Env) (prog : Prog) {t u : Fin n} (rv : BitVec 64) (c : Core n)
+theorem laneStep_other (env : Env) (prog : Prog) {t u : Fin n} (rv : Oracle) (c : Core n)
     (h : u ≠ t) : ((laneStep env prog t rv c).1).threads u = c.threads u := by
   unfold laneStep
   split <;> simp [setLane, h]
@@ -67,7 +67,7 @@ def modeAt (q : SimtStepPolicy) (prog : Prog) (x : Dyn × Nat) : Mode :=
 theorem replay_lanes {q : SimtStepPolicy} {env : Env} {prog : Prog} {x : Dyn × Nat}
     {synced : List (Dyn × Nat)}
     (hm : modeAt q prog x = .independent ∨ (modeAt q prog x = .synchronous ∧ x ∈ synced)) :
-    ∀ (order : List (Fin n × BitVec 64)) (c : Core n), (order.map (·.1)).Nodup →
+    ∀ (order : List (Fin n × Oracle)) (c : Core n), (order.map (·.1)).Nodup →
       (∀ u ∈ order.map (·.1), c.atSite x.1 x.2 u = true) →
       Exec q env prog ⟨c, synced⟩ (runLanes env prog order c).2 ⟨(runLanes env prog order c).1, synced⟩
   | [], c, _, _ => .nil
@@ -258,12 +258,12 @@ theorem safe_of_safe_sso {env : Env} {prog : Prog} {s : State n} (h : Safe SSO e
 
 /-! ## Stability of participant sets -/
 
-theorem mayReach_header {d : Dyn} {m : MergeAnn} {fs : List Frame} {f : Frame}
+theorem mayReach_header {d : Dyn} {pc : Nat} {m : MergeAnn} {fs : List Frame} {f : Frame}
     (hf : f ∈ openFrame d m fs) :
-    (∀ l, f.mergeLabel = l → mayReach d fs (.merge f.header l) = true) ∧
-    (∀ l it, f.cont = some (l, it) → mayReach d fs (.cont it l) = true) := by
-  have old : ∀ g ∈ fs, (∀ l, g.mergeLabel = l → mayReach d fs (.merge g.header l) = true) ∧
-      (∀ l it, g.cont = some (l, it) → mayReach d fs (.cont it l) = true) := by
+    (∀ l, f.mergeLabel = l → mayReach d pc fs (.merge f.header l) = true) ∧
+    (∀ l it, f.cont = some (l, it) → mayReach d pc fs (.cont it l) = true) := by
+  have old : ∀ g ∈ fs, (∀ l, g.mergeLabel = l → mayReach d pc fs (.merge g.header l) = true) ∧
+      (∀ l it, g.cont = some (l, it) → mayReach d pc fs (.cont it l) = true) := by
     intro g hg
     constructor
     · intro l hl
@@ -272,7 +272,7 @@ theorem mayReach_header {d : Dyn} {m : MergeAnn} {fs : List Frame} {f : Frame}
     · intro l it hc
       simp only [mayReach, Bool.or_eq_true, List.any_eq_true, beq_iff_eq]
       exact .inr ⟨g, hg, hc⟩
-  have new : ∀ l, mayReach d fs (.merge d l) = true ∧ mayReach d fs (.cont d l) = true := by
+  have new : ∀ l, mayReach d pc fs (.merge d l) = true ∧ mayReach d pc fs (.cont d l) = true := by
     intro l; simp [mayReach]
   cases m with
   | none => exact old f hf
@@ -338,8 +338,8 @@ theorem reconverge_spec {l : Id} : ∀ {fs : List Frame} {d' : Dyn} {fs' : List 
       · exact lift h
 
 /-- A branch only enters dynamic blocks the lane was already counted as possibly entering. -/
-theorem branchTo_mayReach (d : Dyn) (m : MergeAnn) (fs : List Frame) (l : Id) :
-    mayReach d fs (branchTo d m fs l).1 = true := by
+theorem branchTo_mayReach (d : Dyn) (pc : Nat) (m : MergeAnn) (fs : List Frame) (l : Id) :
+    mayReach d pc fs (branchTo d m fs l).1 = true := by
   unfold branchTo
   cases h : reconverge l (openFrame d m fs) with
   | none => simp [mayReach]
@@ -350,9 +350,10 @@ theorem branchTo_mayReach (d : Dyn) (m : MergeAnn) (fs : List Frame) (l : Id) :
     · exact (mayReach_header hf).2 l it hc
 
 /-- A branch never makes a dynamic block reachable that was not. -/
-theorem mayReach_of_branchTo (d : Dyn) (m : MergeAnn) (fs : List Frame) (l : Id) :
-    ∀ x, mayReach (branchTo d m fs l).1 (branchTo d m fs l).2 x = true → mayReach d fs x = true := by
-  have hin := branchTo_mayReach d m fs l
+theorem mayReach_of_branchTo (d : Dyn) (pc pc' : Nat) (m : MergeAnn) (fs : List Frame) (l : Id) :
+    ∀ x, mayReach (branchTo d m fs l).1 pc' (branchTo d m fs l).2 x = true →
+      mayReach d pc fs x = true := by
+  have hin := branchTo_mayReach d pc m fs l
   have hfr : ∀ g ∈ (branchTo d m fs l).2, ∃ f ∈ openFrame d m fs, g.header = f.header ∧
       g.mergeLabel = f.mergeLabel ∧ ∀ x, g.cont = some x → f.cont = some x := by
     unfold branchTo
@@ -367,6 +368,11 @@ theorem mayReach_of_branchTo (d : Dyn) (m : MergeAnn) (fs : List Frame) (l : Id)
     rintro (h | h)
     · exact .inr (h ▸ hin)
     · exact .inr (ih h)
+  | call p c k ih =>
+    simp only [mayReach, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq]
+    rintro (⟨h, -⟩ | h)
+    · exact .inr (h ▸ hin)
+    · exact .inr (ih h)
   | merge h k ih =>
     intro hx
     simp only [mayReach, Bool.or_eq_true, beq_iff_eq, List.any_eq_true, Bool.and_eq_true] at hx
@@ -374,7 +380,7 @@ theorem mayReach_of_branchTo (d : Dyn) (m : MergeAnn) (fs : List Frame) (l : Id)
     · simp [mayReach, ← hx, hin]
     · simp [mayReach, ih hx]
     · obtain ⟨f, hf, h1, h2, _⟩ := hfr g hg
-      have := (mayReach_header hf).1 k (h2 ▸ hl)
+      have := (mayReach_header (pc := pc) hf).1 k (h2 ▸ hl)
       rwa [← h1, hh] at this
   | cont it k ih =>
     intro hx
@@ -385,38 +391,103 @@ theorem mayReach_of_branchTo (d : Dyn) (m : MergeAnn) (fs : List Frame) (l : Id)
     · obtain ⟨f, hf, _, _, h3⟩ := hfr g hg
       exact (mayReach_header hf).2 k it (h3 _ hc)
 
+/-- Advancing within a block only loses the calls already made. -/
+theorem mayReach_mono {e : Dyn} {pc pc' : Nat} {fs : List Frame} (hp : pc ≤ pc') :
+    ∀ x, mayReach e pc' fs x = true → mayReach e pc fs x = true := by
+  intro x
+  induction x with
+  | entry _ => exact id
+  | step p k ih | cont p k ih | merge p k ih =>
+    simp only [mayReach, Bool.or_eq_true]
+    intro h
+    first
+      | exact h.imp_right ih
+      | exact h.imp_left (Or.imp_right ih)
+  | call p k l ih =>
+    simp only [mayReach, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
+    exact Or.imp (And.imp_right (Nat.le_trans hp)) ih
+
+/-- A function reaches no block of its caller, and none its caller could not reach. -/
+theorem mayReach_of_enter {e : Dyn} {pc : Nat} {fs : List Frame} {l : Id} :
+    ∀ x, mayReach (.call e pc l) 0 [] x = true → mayReach e pc fs x = true := by
+  have hin : mayReach e pc fs (.call e pc l) = true := by simp [mayReach]
+  intro x
+  induction x with
+  | entry _ => simp [mayReach]
+  | step p k ih | cont p k ih | merge p k ih =>
+    simp only [mayReach, Bool.or_eq_true, beq_iff_eq, List.any_nil, Bool.false_eq_true, or_false]
+    rintro (h | h)
+    · subst h; simp [hin]
+    · simp [ih h]
+  | call p k l' ih =>
+    simp only [mayReach, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq]
+    rintro (⟨h, -⟩ | h)
+    · subst h; exact .inr hin
+    · exact .inr (ih h)
+
+theorem Thread.mayReach_false {th : Thread} {d : Dyn} : th.mayReach d = false ↔
+    (∀ c ∈ th.calls, c.dyn ≠ d ∧ Simt.mayReach c.dyn c.pc c.stack d = false) ∧
+      Simt.mayReach th.dyn th.pc th.stack d = false := by
+  simp only [Thread.mayReach, Bool.or_eq_false_iff, List.any_eq_false, Bool.or_eq_true, beq_iff_eq,
+    not_or, Bool.not_eq_true, ne_eq]
+
 /-- Lane state `th` can never (again) be in dynamic block `d`. -/
 def Thread.gone (d : Dyn) (th : Thread) : Prop :=
-  th.running = false ∨ (th.dyn ≠ d ∧ mayReach th.dyn th.stack d = false)
+  th.running = false ∨ (th.dyn ≠ d ∧ th.mayReach d = false)
 
-/-- Where a lane's own execution can take it: same dynamic block and stack, or along a branch, or
-finished. -/
-def Thread.follows (th th' : Thread) : Prop :=
-  (th'.dyn = th.dyn ∧ th'.stack = th.stack ∧ (th'.running = true → th.running = true)) ∨
-  (∃ m l, (th'.dyn, th'.stack) = branchTo th.dyn m th.stack l ∧
-    (th'.running = true → th.running = true))
+/-- Where one instruction can take a lane. -/
+inductive Thread.follows (th th' : Thread) : Prop where
+  /-- Onward in the same dynamic block, or finished. -/
+  | stay (hd : th'.dyn = th.dyn) (hs : th'.stack = th.stack) (hc : th'.calls = th.calls)
+      (hp : th.pc ≤ th'.pc) (hr : th'.running = true → th.running = true)
+  | branch (m : MergeAnn) (l : Id) (hb : (th'.dyn, th'.stack) = branchTo th.dyn m th.stack l)
+      (hc : th'.calls = th.calls) (hr : th'.running = true → th.running = true)
+  | enter (l : Id) (c : CallFrame) (hd : th'.dyn = .call th.dyn th.pc l) (hp : th'.pc = 0)
+      (hs : th'.stack = []) (hc : th'.calls = c :: th.calls) (cd : c.dyn = th.dyn)
+      (cs : c.stack = th.stack) (cp : th.pc ≤ c.pc) (hr : th'.running = true → th.running = true)
+  | leave (c : CallFrame) (hc : th.calls = c :: th'.calls) (hd : th'.dyn = c.dyn)
+      (hs : th'.stack = c.stack) (hp : th'.pc = c.pc) (hr : th'.running = true → th.running = true)
+
+/-- An instruction that only advances the program counter. -/
+theorem follows_next {th th' : Thread} (hd : th'.dyn = th.dyn) (hs : th'.stack = th.stack)
+    (hc : th'.calls = th.calls) (hp : th'.pc = th.pc + 1) (hr : th'.running = th.running) :
+    th.follows th' := .stay hd hs hc (by omega) (by rw [hr]; exact id)
 
 theorem gone_of_follows {d : Dyn} {th th' : Thread} (h : th.follows th') (hg : th.gone d) :
     th'.gone d := by
-  rcases h with ⟨h1, h2, h3⟩ | ⟨m, l, h1, h3⟩
-  · rcases hg with hg | hg
-    · left; cases hr : th'.running <;> simp_all
-    · right; rwa [h1, h2]
-  · rcases hg with hg | ⟨hg1, hg2⟩
-    · left; cases hr : th'.running <;> simp_all
-    · right
-      have e1 : th'.dyn = (branchTo th.dyn m th.stack l).1 := by rw [← h1]
-      have e2 : th'.stack = (branchTo th.dyn m th.stack l).2 := by rw [← h1]
-      constructor
-      · intro hd
-        have := branchTo_mayReach th.dyn m th.stack l
-        rw [← e1, hd, hg2] at this
-        cases this
-      · cases hx : mayReach th'.dyn th'.stack d
-        · rfl
-        · rw [e1, e2] at hx
-          rw [mayReach_of_branchTo _ _ _ _ _ hx] at hg2
-          cases hg2
+  have hrun : th.running = false → (th'.running = true → th.running = true) → th'.gone d :=
+    fun h1 h2 => .inl (by cases hr : th'.running <;> simp_all)
+  have neg : ∀ {a b : Bool}, (a = true → b = true) → b = false → a = false := by
+    intro a b; cases a <;> simp_all
+  rcases hg with hg | ⟨hne, hg⟩
+  · cases h <;> exact hrun hg ‹_›
+  obtain ⟨h1, h2⟩ := Thread.mayReach_false.mp hg
+  right
+  rw [Thread.mayReach_false]
+  cases h with
+  | stay hd hs hc hp hr =>
+    rw [hd, hs, hc]
+    exact ⟨hne, h1, neg (mayReach_mono hp d) h2⟩
+  | branch m l hb hc hr =>
+    have e1 : th'.dyn = (branchTo th.dyn m th.stack l).1 := by rw [← hb]
+    have e2 : th'.stack = (branchTo th.dyn m th.stack l).2 := by rw [← hb]
+    rw [e1, e2, hc]
+    refine ⟨fun hd => ?_, h1, neg (mayReach_of_branchTo _ _ _ _ _ _ d) h2⟩
+    have := branchTo_mayReach th.dyn th.pc m th.stack l
+    rw [hd, h2] at this
+    cases this
+  | enter l c hd hp hs hc cd cs cp hr =>
+    rw [hd, hp, hs, hc]
+    refine ⟨fun e => ?_, fun x hx => ?_, neg (mayReach_of_enter d) h2⟩
+    · rw [← e] at h2; simp [mayReach] at h2
+    · rcases List.mem_cons.mp hx with rfl | hx
+      · rw [cd, cs]; exact ⟨hne, neg (mayReach_mono cp d) h2⟩
+      · exact h1 x hx
+  | leave c hc hd hs hp hr =>
+    rw [hc] at h1
+    have := h1 c (by simp)
+    rw [hd, hs, hp]
+    exact ⟨this.1, fun x hx => h1 x (by simp [hx]), this.2⟩
 
 theorem Res.bind_eq_ok {α β : Type} {x : Res α} {f : α → Res β} {b : β} :
     (x >>= f) = .ok b ↔ ∃ a, x = .ok a ∧ f a = .ok b := by
@@ -424,87 +495,123 @@ theorem Res.bind_eq_ok {α β : Type} {x : Res α} {f : α → Res β} {b : β} 
   | ok a => simp
   | ub r => simp
 
-theorem execInstr_follows {mode : MemMode} {rv : BitVec 64} {th : Thread} {mem : Mem} {i : Instr}
-    {r : Thread × Mem × Option Proto} (h : execInstr mode rv th mem i = .ok r) :
+theorem enter_follows {th th' : Thread} {r : Option Id} {f : Callee} {args : List Id}
+    (h : th.enter r f args = .ok th') : th.follows th' := by
+  simp only [Thread.enter, Res.bind_eq_ok] at h
+  obtain ⟨_, -, h⟩ := h
+  split at h
+  · cases h
+  · cases h
+    exact .enter f.entry _ rfl rfl rfl rfl rfl rfl (Nat.le_succ _) id
+
+theorem leave_follows {th th' : Thread} {v : Option Value} (h : th.leave v = .ok th') :
+    th.follows th' := by
+  unfold Thread.leave at h
+  split at h
+  · split at h
+    · cases h; exact .stay rfl rfl rfl (Nat.le_refl _) fun h => by cases h
+    · cases h
+  · rename_i c cs hc
+    dsimp only at h
+    split at h
+    · cases h; exact .leave c hc rfl rfl rfl id
+    · cases h; exact .leave c hc rfl rfl rfl id
+    · cases h
+
+theorem execInstr_follows {mode : MemMode} {rv : Oracle} {th : Thread} {mem : Mem} {i : Instr}
+    {r : Thread × Mem × List Proto} (h : execInstr mode rv th mem i = .ok r) :
     th.follows r.1 := by
-  left
   cases i <;> simp only [execInstr, Res.bind_eq_ok] at h
   case atomicCompareExchange =>
     obtain ⟨_, -, _, -, _, -, _, -, _, -, _, -, _, -, h⟩ := h
     split at h
     · simp only [Res.bind_eq_ok] at h
       obtain ⟨_, -, h⟩ := h
-      cases h; exact ⟨rfl, rfl, id⟩
-    · cases h; exact ⟨rfl, rfl, id⟩
+      cases h; exact follows_next rfl rfl rfl rfl rfl
+    · cases h; exact follows_next rfl rfl rfl rfl rfl
   case compositeExtract =>
     obtain ⟨v, -, h⟩ := h
     split at h
     · simp only [Res.bind_eq_ok] at h
       obtain ⟨_, -, h⟩ := h
-      cases h; exact ⟨rfl, rfl, id⟩
+      cases h; exact follows_next rfl rfl rfl rfl rfl
     · cases h
   case «variable» =>
     split at h
-    · cases h; exact ⟨rfl, rfl, id⟩
+    · cases h; exact follows_next rfl rfl rfl rfl rfl
     · cases h
+  case convertPtrToU =>
+    obtain ⟨_, -, _, -, h⟩ := h
+    split at h
+    · cases h; exact follows_next rfl rfl rfl rfl rfl
+    · cases h
+  case call =>
+    obtain ⟨_, h1, h⟩ := h
+    cases h; exact enter_follows h1
   all_goals first
     | (cases h; done)
-    | (cases h; exact ⟨rfl, rfl, id⟩)
-    | (obtain ⟨_, -, h⟩ := h; cases h; exact ⟨rfl, rfl, id⟩)
-    | (obtain ⟨_, -, _, -, h⟩ := h; cases h; exact ⟨rfl, rfl, id⟩)
-    | (obtain ⟨_, -, _, -, _, -, h⟩ := h; cases h; exact ⟨rfl, rfl, id⟩)
-    | (obtain ⟨_, -, _, -, _, -, _, -, h⟩ := h; cases h; exact ⟨rfl, rfl, id⟩)
-    | (obtain ⟨_, -, _, -, _, -, _, -, _, -, h⟩ := h; cases h; exact ⟨rfl, rfl, id⟩)
-    | (obtain ⟨_, -, _, -, _, -, _, -, _, -, _, -, h⟩ := h; cases h; exact ⟨rfl, rfl, id⟩)
+    | (cases h; exact follows_next rfl rfl rfl rfl rfl)
+    | (obtain ⟨_, -, h⟩ := h; cases h; exact follows_next rfl rfl rfl rfl rfl)
+    | (obtain ⟨_, -, _, -, h⟩ := h; cases h; exact follows_next rfl rfl rfl rfl rfl)
+    | (obtain ⟨_, -, _, -, _, -, h⟩ := h; cases h; exact follows_next rfl rfl rfl rfl rfl)
+    | (obtain ⟨_, -, _, -, _, -, _, -, h⟩ := h; cases h; exact follows_next rfl rfl rfl rfl rfl)
+    | (obtain ⟨_, -, _, -, _, -, _, -, _, -, h⟩ := h; cases h; exact follows_next rfl rfl rfl rfl rfl)
+    | (obtain ⟨_, -, _, -, _, -, _, -, _, -, _, -, h⟩ := h; cases h; exact follows_next rfl rfl rfl rfl rfl)
 
 theorem execTerm_follows {th th' : Thread} {b : Block Instr} (h : execTerm th b = .ok th') :
     th.follows th' := by
   unfold execTerm at h
   split at h
-  · cases h; exact .inr ⟨b.merge, _, rfl, id⟩
+  · cases h; exact .branch b.merge _ rfl rfl id
   · simp only [Res.bind_eq_ok] at h
     obtain ⟨_, -, _, -, h⟩ := h
-    cases h; exact .inr ⟨b.merge, _, rfl, id⟩
+    cases h; exact .branch b.merge _ rfl rfl id
   · simp only [Res.bind_eq_ok] at h
     obtain ⟨_, -, _, -, h⟩ := h
-    cases h; exact .inr ⟨b.merge, _, rfl, id⟩
-  · cases h; exact .inl ⟨rfl, rfl, fun h => by cases h⟩
+    cases h; exact .branch b.merge _ rfl rfl id
+  · exact leave_follows h
+  · simp only [Res.bind_eq_ok] at h
+    obtain ⟨_, -, h⟩ := h
+    exact leave_follows h
   · cases h
 
-theorem laneExec_follows {prog : Prog} {mode : MemMode} {rv : BitVec 64} {th : Thread} {mem : Mem}
-    {r : Thread × Mem × Option Proto} (h : laneExec prog mode rv th mem = .ok r) :
+theorem laneExec_follows {prog : Prog} {mode : MemMode} {rv : Oracle} {th : Thread} {mem : Mem}
+    {r : Thread × Mem × List Proto} (h : laneExec prog mode rv th mem = .ok r) :
     th.follows r.1 := by
   unfold laneExec at h
   split at h
   · simp only [Res.bind_eq_ok] at h
     obtain ⟨_, -, h⟩ := h
-    cases h; exact .inl ⟨rfl, rfl, id⟩
+    cases h; exact follows_next rfl rfl rfl rfl rfl
   · exact execInstr_follows h
   · simp only [Res.bind_eq_ok] at h
     obtain ⟨_, h1, h⟩ := h
     cases h; exact execTerm_follows h1
   · cases h
 
-theorem follows_refl (th : Thread) : th.follows th := .inl ⟨rfl, rfl, id⟩
+theorem follows_refl (th : Thread) : th.follows th := .stay rfl rfl rfl (Nat.le_refl _) id
 
-theorem laneStep_follows (env : Env) (prog : Prog) (t : Fin n) (rv : BitVec 64) (c : Core n)
+/-- The number of events does not matter. -/
+theorem follows_po {th th' : Thread} (h : th.follows th') (k : Nat) :
+    th.follows { th' with po := k } := by
+  cases h with
+  | stay h1 h2 h3 h4 h5 => exact .stay h1 h2 h3 h4 h5
+  | branch m l h1 h2 h3 => exact .branch m l h1 h2 h3
+  | enter l c h1 h2 h3 h4 h5 h6 h7 h8 => exact .enter l c h1 h2 h3 h4 h5 h6 h7 h8
+  | leave c h1 h2 h3 h4 h5 => exact .leave c h1 h2 h3 h4 h5
+
+theorem laneStep_follows (env : Env) (prog : Prog) (t : Fin n) (rv : Oracle) (c : Core n)
     (u : Fin n) : (c.threads u).follows ((laneStep env prog t rv c).1.threads u) := by
   unfold laneStep
   split
   · exact follows_refl _
   · rename_i h
     by_cases hu : u = t
-    · subst hu; simpa [setLane] using laneExec_follows h
-    · simpa [setLane, hu] using follows_refl _
-  · rename_i h
-    by_cases hu : u = t
-    · subst hu
-      have := laneExec_follows h
-      simpa [setLane, Thread.follows] using this
+    · subst hu; simpa [setLane] using follows_po (laneExec_follows h) _
     · simpa [setLane, hu] using follows_refl _
 
 theorem gone_runLanes {env : Env} {prog : Prog} {d : Dyn} {u : Fin n} :
-    ∀ (o : List (Fin n × BitVec 64)) (c : Core n), (c.threads u).gone d →
+    ∀ (o : List (Fin n × Oracle)) (c : Core n), (c.threads u).gone d →
       ((runLanes env prog o c).1.threads u).gone d
   | [], _, h => h
   | (t, rv) :: o, c, h => by
@@ -547,12 +654,15 @@ theorem gone_step {pol : SimtStepPolicy} {env : Env} {prog : Prog} {s s' : State
               · exact hg
               · dsimp only
                 split
-                · exact hg
+                · exact gone_of_follows (th := s.core.threads u) (follows_next rfl rfl rfl rfl rfl) hg
                 · exact hg
           · dsimp only
             split
             · exact hg
-            · exact hg
+            · dsimp only
+              split
+              · exact gone_of_follows (th := s.core.threads u) (follows_next rfl rfl rfl rfl rfl) hg
+              · exact hg
           · exact hg
         · cases h
       · cases h

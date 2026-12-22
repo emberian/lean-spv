@@ -59,7 +59,8 @@ def regs (t : Fin 32) : List (Id × Value) :=
 def cell (v : UInt32) : Option (BitVec 64) := some (v.toBitVec.setWidth 64)
 
 def mem (x : Fin 32 → UInt32) (slot : Fin 32 → Option (BitVec 64)) : Mem :=
-  [⟨.workgroup, 0, .u32, List.ofFn slot⟩, ⟨.storageBuffer, 1, .u32, List.ofFn fun i => cell (x i)⟩]
+  [.ofWords .workgroup 0 .u32 (List.ofFn slot),
+    .ofWords .storageBuffer 1 .u32 (List.ofFn fun i => cell (x i))]
 
 /-- All 32 lanes at the entry block, the slots uninitialized. -/
 def start (p : Prog) (x : Fin 32 → UInt32) : State 32 :=
@@ -113,15 +114,15 @@ theorem read_x {slot : Fin 32 → Option (BitVec 64)} (t : Fin 32) :
     (mem x slot).read ⟨.storageBuffer, 1, 0 + 4 * (lane32 t).toNat, .u32⟩ =
       .ok ((x t).toBitVec.setWidth 64) :=
   read_ofFn (i := t) (f := fun i => cell (x i)) rfl
-    (by simp only [lane32_toNat, ElemTy.bytes, Nat.zero_add]) rfl
+    (by simp only [lane32_toNat, ElemTy.bytes, Nat.zero_add]) rfl (ElemTy.trunc_u32 _)
 
 theorem write_slot {slot slot' : Fin 32 → Option (BitVec 64)} {off : Nat} (i : Fin 32)
     (v : BitVec 64) (ho : off = 4 * i.val)
     (hs : (fun j => if j = i then some v else slot j) = slot') :
     (mem x slot).write ⟨.workgroup, 0, off, .u32⟩ v = .ok (mem x slot') := by
   rw [write_ofFn (i := i) (f := slot) rfl ho]
-  show Res.ok [(⟨.workgroup, 0, .u32, (List.ofFn slot).set i.val (some v)⟩ : Buffer), _] = _
-  rw [ofFn_set, hs]; rfl
+  show Res.ok [(Buffer.ofWords .workgroup 0 .u32 (List.ofFn slot)).store off .u32 v, _] = _
+  rw [store_ofFn (i := i) ho, hs]; rfl
 
 /-- Steps that do not store leave `slotAt` as it is. -/
 theorem slotAt_bump {k : Fin 32 → Nat} {t : Fin 32} (h1 : k t ≠ 4) (h2 : k t ≠ 11) :
@@ -187,7 +188,8 @@ def outline : Outline {} prog (start prog x) where
         (by simp only [lane32_toNat, Nat.zero_add]) (slotAt_fill x hk hg)), rfl, rfl⟩
     | 9, _, _ =>
       refine ⟨_, _, _, laneExec_load rfl rfl rfl (read_ofFn (i := next t) (f := slotAt x k) rfl
-        (by simp only [nx_toNat, ElemTy.bytes, Nat.zero_add]) (slotAt_ready x hk hg)), rfl,
+        (by simp only [nx_toNat, ElemTy.bytes, Nat.zero_add]) (slotAt_ready x hk hg)
+        (ElemTy.trunc_u32 _)), rfl,
         hmem (by omega) (by omega)⟩
     | 11, _, _ =>
       exact ⟨_, _, _, laneExec_store rfl rfl rfl rfl rfl (write_slot x (next t) _
@@ -199,9 +201,10 @@ def outline : Outline {} prog (start prog x) where
     simp only [List.mem_singleton] at hc
     subst hc
     cases hs
+    rw [groupStep_barrier]
     refine ⟨?_, hub, rfl⟩
     funext u
-    simp only [groupStep, hth]
+    simp only [hth]
     rfl
   mem_group := by
     intro c hc m hm
@@ -213,7 +216,7 @@ def outline : Outline {} prog (start prog x) where
     simp only [List.mem_singleton] at hc
     subst hc
     exact (by decide : ∀ j, j < 5 → (if (row j).dyn = (row 5).dyn then (row j).pc != (row 5).pc
-      else mayReach (row j).dyn (row j).stack (row 5).dyn) = true) j hj
+      else mayReach (row j).dyn (row j).pc (row j).stack (row 5).dyn) = true) j hj
 
 /-- No execution under any policy has undefined behaviour; in particular no lane reads a slot that
 its previous owner has not written. -/

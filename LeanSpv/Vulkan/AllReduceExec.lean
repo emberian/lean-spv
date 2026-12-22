@@ -28,8 +28,8 @@ def loaded (i : Nat) : Nat → Nat
   | r + 1 => partial_ r (i ^^^ 2 ^ r)
 
 /-- Step `j` of invocation `i`. The loads are steps 11, 21, 35 and 51. -/
-def oracle (i j : Nat) : BitVec 64 := match [11, 21, 35, 51].idxOf? j with
-  | some r => .ofNat 64 (loaded i r)
+def oracle (i j : Nat) : Oracle := match [11, 21, 35, 51].idxOf? j with
+  | some r => loaded i r
   | none => 0
 
 /-- Lanes one after another from barrier to barrier; the barriers are steps 17, 30 and 44. -/

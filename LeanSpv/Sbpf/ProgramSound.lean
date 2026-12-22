@@ -234,7 +234,7 @@ theorem block_finishes (hw : p.WellFormed) (hu : u < 32) (hg : (g + 1) * p.field
     have hR : R = runBody p b s := hexit (by unfold follow; split <;> rfl)
     refine ⟨1, { σ₁.th d (1 + pre.length + (mainCode (ctx p) n b).length) prev stack po₁ with
       running := false }, σ₁.cells, .head rfl (step_term hsite ?_) (.refl _ _), rfl, hR ▸ hpost⟩
-    simp only [execTerm, hterm, ht, SbpfTerm.lower]
+    simp only [execTerm, hterm, ht, SbpfTerm.lower, Thread.leave, LC.th]
   | jmp t =>
     rw [ht] at hpost
     refine go t (by rw [ht]; unfold follow; split <;> rfl) hpost ?_

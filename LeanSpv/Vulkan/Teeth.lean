@@ -35,13 +35,13 @@ def dispatch (b : List Instr) : Dispatch where
   regs _ g _ := [(1, .scalar (.u32 (BitVec.ofNat 32 g))), (2, .scalar (.ptr ⟨.storageBuffer, 0, 0, .u32⟩)),
     (3, .scalar (.ptr ⟨.storageBuffer, 1, 0, .u32⟩)), (4, .scalar (.ptr ⟨.workgroup, 0, 0, .u32⟩)),
     (5, .scalar (.u32 1))]
-  mem := [⟨.storageBuffer, 0, .u32, [cell 7, cell 9]⟩, ⟨.storageBuffer, 1, .u32, [cell 0, cell 0]⟩,
-    ⟨.workgroup, 0, .u32, [none, none]⟩]
+  mem := [.ofWords .storageBuffer 0 .u32 [cell 7, cell 9], .ofWords .storageBuffer 1 .u32 [cell 0, cell 0],
+    .ofWords .workgroup 0 .u32 [none, none]]
 
-def lane (vs : List (BitVec 64)) : List (Choice 1) := vs.map (.lane 0 ·)
+def lane (vs : List Oracle) : List (Choice 1) := vs.map (.lane 0 ·)
 
 /-- Invocation `g` loads its input, and then the other's word. -/
-def input (g : Nat) : BitVec 64 := if g = 0 then 7 else 9
+def input (g : Nat) : Oracle := if g = 0 then 7 else 9
 
 /-- The events: 0–3 host writes, 4 and 5 host operations; 6–10 and 11–15 the invocations (input, shared
 store, barrier, shared load, output); 16 and 17 host operations; 18–21 host reads. -/

@@ -18,8 +18,8 @@ variable {n : Nat} {env : Env} {prog : Prog}
 
 /-! ## Lane-local facts -/
 
-theorem execInstr_po {mode : MemMode} {rv : BitVec 64} {th : Thread} {mem : Mem} {i : Instr}
-    {r : Thread × Mem × Option Proto} (h : execInstr mode rv th mem i = .ok r) :
+theorem execInstr_po {mode : MemMode} {rv : Oracle} {th : Thread} {mem : Mem} {i : Instr}
+    {r : Thread × Mem × List Proto} (h : execInstr mode rv th mem i = .ok r) :
     r.1.po = th.po ∧ r.1.running = th.running := by
   cases i <;> simp only [execInstr, Res.bind_eq_ok] at h
   case atomicCompareExchange =>
@@ -37,6 +37,14 @@ theorem execInstr_po {mode : MemMode} {rv : BitVec 64} {th : Thread} {mem : Mem}
       cases h; exact ⟨rfl, rfl⟩
     · cases h
   case «variable» => split at h <;> cases h; exact ⟨rfl, rfl⟩
+  case convertPtrToU =>
+    obtain ⟨_, -, _, -, h⟩ := h
+    split at h <;> cases h; exact ⟨rfl, rfl⟩
+  case call =>
+    obtain ⟨_, h1, h⟩ := h
+    simp only [Thread.enter, Res.bind_eq_ok] at h1
+    obtain ⟨_, -, h1⟩ := h1
+    split at h1 <;> cases h1; cases h; exact ⟨rfl, rfl⟩
   all_goals first
     | (cases h; done)
     | (cases h; exact ⟨rfl, rfl⟩)
@@ -47,8 +55,16 @@ theorem execInstr_po {mode : MemMode} {rv : BitVec 64} {th : Thread} {mem : Mem}
     | (obtain ⟨_, -, _, -, _, -, _, -, _, -, h⟩ := h; cases h; exact ⟨rfl, rfl⟩)
     | (obtain ⟨_, -, _, -, _, -, _, -, _, -, _, -, h⟩ := h; cases h; exact ⟨rfl, rfl⟩)
 
-theorem laneExec_po {mode : MemMode} {rv : BitVec 64} {th : Thread} {mem : Mem}
-    {r : Thread × Mem × Option Proto} (h : laneExec prog mode rv th mem = .ok r) :
+theorem leave_po {th th' : Thread} {v : Option Value} (h : th.leave v = .ok th') :
+    th'.po = th.po ∧ (th'.running = true → th.running = true) := by
+  unfold Thread.leave at h
+  split at h
+  · split at h <;> cases h; exact ⟨rfl, fun h => (by cases h)⟩
+  · dsimp only at h
+    split at h <;> cases h <;> exact ⟨rfl, id⟩
+
+theorem laneExec_po {mode : MemMode} {rv : Oracle} {th : Thread} {mem : Mem}
+    {r : Thread × Mem × List Proto} (h : laneExec prog mode rv th mem = .ok r) :
     r.1.po = th.po ∧ (r.1.running = true → th.running = true) := by
   unfold laneExec at h
   split at h
@@ -62,7 +78,8 @@ theorem laneExec_po {mode : MemMode} {rv : BitVec 64} {th : Thread} {mem : Mem}
     · cases h1; exact ⟨rfl, id⟩
     · simp only [Res.bind_eq_ok] at h1; obtain ⟨_, -, _, -, h1⟩ := h1; cases h1; exact ⟨rfl, id⟩
     · simp only [Res.bind_eq_ok] at h1; obtain ⟨_, -, _, -, h1⟩ := h1; cases h1; exact ⟨rfl, id⟩
-    · cases h1; exact ⟨rfl, fun h => by cases h⟩
+    · exact leave_po h1
+    · simp only [Res.bind_eq_ok] at h1; obtain ⟨_, -, h1⟩ := h1; exact leave_po h1
     · cases h1
   · cases h
 
@@ -169,6 +186,25 @@ theorem lanes_filter_eq (act : Fin n → Bool) (t : Fin n) :
     simp only [beq_iff_eq] at hxt
     exact h (hxt ▸ mem_lanes.mp hx)
 
+theorem ofThread_emits (t u : Fin n) (po : Nat) (evs : List Proto) :
+    ofThread (emits env u po evs) (env.tid t) = if t = u then emits env u po evs else [] := by
+  unfold ofThread
+  split
+  · rename_i h; subst h
+    rw [List.filter_eq_self]
+    intro e he; simp [(emits_mem he).1]
+  · rename_i h
+    rw [List.filter_eq_nil_iff]
+    intro e he
+    rw [(emits_mem he).1]
+    simpa using fun e => h (Fin.ext (tid_inj e).symm)
+
+theorem emits_po (t : Fin n) (po : Nat) (evs : List Proto) :
+    (emits env t po evs).map (·.poIndex) = List.range' po evs.length := by
+  apply List.ext_getElem
+  · simp [emits]
+  · intro i h1 h2; simp [emits]
+
 /-- One step: event numbers continue, events are well-formed, and no lane starts running. -/
 theorem step_trace {s s' : State n} {ev : List Emit} {c : Choice n}
     (h : step SSO env prog s c = some (s', ev)) (t : Fin n) :
@@ -181,17 +217,14 @@ theorem step_trace {s s' : State n} {ev : List Emit} {c : Choice n}
     unfold laneStep
     split
     · simp [ofThread]
-    · rename_i th mem hx
+    · rename_i th mem evs hx
       have hp : th.po = _ ∧ (th.running = true → _) := laneExec_po hx
+      simp only [ofThread_emits]
       by_cases hu : t = u
-      · subst hu; simpa [setLane, ofThread, hp.1] using hp.2
-      · simp [setLane, ofThread, hu]
-    · rename_i th mem kind acc hx
-      have hp : th.po = _ ∧ (th.running = true → _) := laneExec_po hx
-      by_cases hu : t = u
-      · subst hu; simpa [setLane, ofThread, hp.1] using hp.2
-      · have : ¬ env.tid u = env.tid t := fun he => hu (Fin.ext (tid_inj he).symm)
-        simp [setLane, ofThread, hu, this]
+      · subst hu
+        simp only [setLane, ite_true, emits_po, hp.1, Nat.add_sub_cancel_left]
+        exact ⟨Nat.le_add_right .., trivial, hp.2⟩
+      · simp [setLane, hu]
   · rw [hc]
     cases i <;> try cases hcls
     · simp only [groupStep]
@@ -202,8 +235,11 @@ theorem step_trace {s s' : State n} {ev : List Emit} {c : Choice n}
         · simp only [ofThread, List.filter_nil, List.map_nil]
           split <;> simp [Thread.def_]
     · rename_i exec mem sem
-      simp only [groupStep, ofThread, List.filter_map]
+      simp only [groupStep]
       generalize hact : s.core.atSite _ _ = act
+      split
+      · simp [ofThread]
+      simp only [ofThread, List.filter_map]
       have hf : (lanes act).filter ((fun e : Emit => e.thread == env.tid t) ∘ fun (u : Fin n) =>
           { thread := env.tid u, poIndex := (s.core.threads u).po,
             kind := .controlBarrier s.core.barriers exec, memScope := mem, memSem := sem }) =
@@ -227,18 +263,18 @@ theorem step_events {s s' : State n} {ev : List Emit} {c : Choice n}
     unfold laneStep at he
     split at he
     · cases he
-    · cases he
     · rename_i hx
-      simp only [List.mem_singleton] at he
-      subst he
-      exact ⟨⟨u, rfl, hr⟩, fun d x hd => absurd hd (laneExec_kind hx _ rfl d x)⟩
+      obtain ⟨h1, a, ha⟩ := emits_mem he
+      exact ⟨⟨u, h1, hr⟩, fun d x hd => absurd hd (laneExec_kind hx _ ha d x)⟩
   · cases i <;> try cases hcls
     · simp only [groupStep] at he
       split at he
       · cases he
       · split at he <;> cases he
-    · simp only [groupStep, List.mem_map] at he
-      obtain ⟨u', hu', rfl⟩ := he
+    · simp only [groupStep] at he
+      split at he
+      · cases he
+      obtain ⟨u', hu', rfl⟩ := List.mem_map.mp he
       have hact := mem_lanes.mp hu'
       simp only [Core.atSite, Bool.and_eq_true] at hact
       refine ⟨⟨u', rfl, hact.1.1⟩, fun d x hd => ?_⟩

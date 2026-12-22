@@ -19,7 +19,7 @@ def u32Cell (k : Nat) : Option (BitVec 64) := some (BitVec.ofNat 64 k)
 
 /-- `g`, a storage buffer of `u32`. -/
 def g : Ptr := ⟨.storageBuffer, 0, 0, .u32⟩
-def gMem (xs : List Nat) : Mem := [⟨.storageBuffer, 0, .u32, xs.map u32Cell⟩]
+def gMem (xs : List Nat) : Mem := [.ofWords .storageBuffer 0 .u32 (xs.map u32Cell)]
 
 /-- Preloaded registers: `1` = lane index, `2` = 0, `3` = 1, `4` = `g`, `5` = (lane = 0). -/
 def regs {n : Nat} (t : Fin n) : List (Id × Value) :=
@@ -30,8 +30,6 @@ def start {n : Nat} (prog : Prog) (mem : List Nat) : State n :=
 
 def atomic : Access := { atomic := true }
 def env : Env := {}
-
-def cells {n : Nat} (s : State n) : List (List (Option (BitVec 64))) := s.core.mem.map (·.cells)
 
 /-- The final memory of `s` is `xs`. -/
 def memIs {n : Nat} (s : State n) (xs : List Nat) : Bool := s.core.mem == gMem xs

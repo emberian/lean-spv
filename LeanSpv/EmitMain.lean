@@ -140,7 +140,8 @@ def runCm (prog : Prog) : Nat → State 32 → Except String (State 32)
     | none => .error "no group can step"
 
 def cellsOf (s : State 32) : Cells := match s.core.mem with
-  | [b] => b.cells
+  | [b] => (List.range (b.bytes.length / 8)).map fun i =>
+    (initialized ((b.bytes.drop (8 * i)).take 8)).map ofLeBytes
   | _ => []
 
 /-- The first field in which a buffer and the expected one differ. -/

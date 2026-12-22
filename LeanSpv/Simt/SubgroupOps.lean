@@ -32,6 +32,12 @@ inductive GroupInstr where
   | ballotFindLSB
   | ballotFindMSB
   | broadcastFirst
+  /-- `OpGroupNonUniformBroadcast`; operands: value, invocation id. -/
+  | broadcast
+  /-- `OpGroupNonUniformQuadBroadcast`; operands: value, quad index. -/
+  | quadBroadcast
+  /-- `OpGroupNonUniformQuadSwap` in direction 0 (horizontal), 1 (vertical) or 2 (diagonal). -/
+  | quadSwap (direction : Nat)
   | shuffle
   | shuffleXor
   | shuffleUp
@@ -122,11 +128,15 @@ def ReduceOp.toBin : ReduceOp → Option BinOp
 
 def ReduceOp.eval (op : ReduceOp) (a b : Scalar) : Res Scalar := match op with
   | .uMin => match a, b with
+    | .u8 a, .u8 b => .ok (.u8 (if a ≤ b then a else b))
+    | .u16 a, .u16 b => .ok (.u16 (if a ≤ b then a else b))
     | .u32 a, .u32 b => .ok (.u32 (if a ≤ b then a else b))
     | .u64 a, .u64 b => .ok (.u64 (if a ≤ b then a else b))
     | .poison, _ | _, .poison => .ub .taintedPoison
     | _, _ => .ub .illTyped
   | .uMax => match a, b with
+    | .u8 a, .u8 b => .ok (.u8 (if a ≤ b then b else a))
+    | .u16 a, .u16 b => .ok (.u16 (if a ≤ b then b else a))
     | .u32 a, .u32 b => .ok (.u32 (if a ≤ b then b else a))
     | .u64 a, .u64 b => .ok (.u64 (if a ≤ b then b else a))
     | .poison, _ | _, .poison => .ub .taintedPoison
@@ -144,6 +154,8 @@ def ReduceOp.identity (op : ReduceOp) (like : Scalar) : Res Scalar :=
     | .iMul => 1
     | .uMin | .bitwiseAnd => BitVec.allOnes w))
   match like with
+  | .u8 _ => mk 8 .u8
+  | .u16 _ => mk 16 .u16
   | .u32 _ => mk 32 .u32
   | .u64 _ => mk 64 .u64
   | .poison => .ub .taintedPoison
@@ -186,6 +198,12 @@ def fromLane {n : Nat} (active : Fin n → Bool) (args : Fin n → List Value) (
     if active ⟨src, h⟩ then arg0 args ⟨src, h⟩ else .ok (.scalar .poison)
   else .ok (.scalar .poison)
 
+/-- The value of the second operand, which "must be dynamically uniform", in the lanes `ls`. -/
+def uniform1 {n : Nat} (args : Fin n → List Value) (ls : List (Fin n)) (i : Fin n) : Res Nat := do
+  let k ← (← scalar1 args i).asIndex
+  let ks ← collect (fun j => do (← scalar1 args j).asIndex) ls
+  if ks.all (· == k) then .ok k else .ub .nonUniformOperand
+
 /-- The result of lane `i`. -/
 def groupEval {n : Nat} (op : GroupInstr) (active : Fin n → Bool) (args : Fin n → List Value)
     (i : Fin n) : Res Value :=
@@ -224,6 +242,12 @@ def groupEval {n : Nat} (op : GroupInstr) (active : Fin n → Bool) (args : Fin 
   | .broadcastFirst => match ls.head? with
     | some j => arg0 args j
     | none => .ub .illTyped
+  | .broadcast => do fromLane active args (← uniform1 args ls i)
+  | .quadBroadcast => do
+    let k ← uniform1 args ls i
+    if k < 4 then fromLane active args (i.val / 4 * 4 + k) else .ok (.scalar .poison)
+  | .quadSwap d =>
+    if d < 3 then fromLane active args (i.val ^^^ (d + 1)) else .ub .illTyped
   | .shuffle => do fromLane active args (← (← scalar1 args i).asU32).toNat
   | .shuffleXor => do fromLane active args (i.val ^^^ (← (← scalar1 args i).asU32).toNat)
   | .shuffleUp => do
@@ -293,6 +317,31 @@ theorem ballots :
       .ok (.scalar .poison) := by
   decide +kernel
 
+/-- Broadcasting from an active lane, from an inactive one, and with an id that is not uniform. -/
+theorem broadcasts :
+    (lanes m).map (groupEval .broadcast m (args (10 * ·) fun _ => 3)) = [u 30, u 30, u 30] ∧
+    (lanes m).map (groupEval .broadcast m (args (10 * ·) fun _ => 2)) =
+      List.replicate 3 (.ok (.scalar .poison)) ∧
+    (lanes m).map (groupEval .broadcast m (args (10 * ·) id)) =
+      List.replicate 3 (.ub .nonUniformOperand) := by
+  decide +kernel
+
+/-- Lanes 1 and 3 share quad 0, lane 4 is alone in quad 1. -/
+theorem quads :
+    (lanes m).map (groupEval .quadBroadcast m (args (10 * ·) fun _ => 3)) =
+      [u 30, u 30, .ok (.scalar .poison)] ∧
+    (lanes m).map (groupEval .quadBroadcast m (args (10 * ·) fun _ => 0)) =
+      [.ok (.scalar .poison), .ok (.scalar .poison), u 40] ∧
+    (List.finRange 8).map (groupEval (.quadSwap 0) (fun _ : Fin 8 => true)
+      fun j => [.scalar (.u32 (BitVec.ofNat 32 j.val))]) = [1, 0, 3, 2, 5, 4, 7, 6].map u ∧
+    (List.finRange 8).map (groupEval (.quadSwap 1) (fun _ : Fin 8 => true)
+      fun j => [.scalar (.u32 (BitVec.ofNat 32 j.val))]) = [2, 3, 0, 1, 6, 7, 4, 5].map u ∧
+    (List.finRange 8).map (groupEval (.quadSwap 2) (fun _ : Fin 8 => true)
+      fun j => [.scalar (.u32 (BitVec.ofNat 32 j.val))]) = [3, 2, 1, 0, 7, 6, 5, 4].map u ∧
+    (lanes m).map (groupEval (.quadSwap 1) m (args (10 * ·) id)) =
+      [u 30, u 10, .ok (.scalar .poison)] := by
+  decide +kernel
+
 end Tests
 
 #leanspv_verify_axioms getLsbD_packBits
@@ -301,5 +350,7 @@ end Tests
 #leanspv_verify_axioms Tests.scans
 #leanspv_verify_axioms Tests.shuffle_inactive
 #leanspv_verify_axioms Tests.ballots
+#leanspv_verify_axioms Tests.broadcasts
+#leanspv_verify_axioms Tests.quads
 
 end LeanSpv.Simt

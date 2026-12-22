@@ -39,8 +39,11 @@ structure Phi where
 inductive Term where
   | branch (target : Id)
   | branchCond (cond ifTrue ifFalse : Id)
-  | switch (selector default : Id) (cases : List (UInt32 × Id))
+  /-- `OpSwitch`; selectors of up to 64 bits. -/
+  | switch (selector default : Id) (cases : List (UInt64 × Id))
   | return_
+  /-- `OpReturnValue`. -/
+  | returnVal (value : Id)
   | unreachable
   deriving DecidableEq, Repr, Inhabited
 
@@ -51,6 +54,7 @@ def Term.succs : Term → List Id
   | .branchCond _ t f => [t, f]
   | .switch _ d cs    => d :: cs.map (·.2)
   | .return_          => []
+  | .returnVal _      => []
   | .unreachable      => []
 
 /-- A basic block over an arbitrary body-instruction type `ι`. -/

@@ -23,9 +23,7 @@ open LeanSpv.Core LeanSpv.Cfg
 variable {n : Nat}
 
 /-- Attach the event count update of `laneStep`. -/
-def bumpPo (th : Thread) : Option Proto → Thread
-  | none => th
-  | some _ => { th with po := th.po + 1 }
+def bumpPo (th : Thread) (evs : List Proto) : Thread := { th with po := th.po + evs.length }
 
 def bump (k : Fin n → Nat) (t : Fin n) : Fin n → Nat := fun u => if u = t then k t + 1 else k u
 
@@ -35,7 +33,7 @@ def Together (colls : List Nat) (k : Fin n → Nat) : Prop :=
 
 /-- A lane in state `th` keeps the collective at `(d, pc)` from firing. -/
 def holdsUp (th : Thread) (d : Dyn) (pc : Nat) : Bool :=
-  if th.dyn = d then th.pc != pc else mayReach th.dyn th.stack d
+  if th.dyn = d then th.pc != pc else th.mayReach d
 
 theorem sum_lt {α : Type} {f g : α → Nat} : ∀ {l : List α}, (∀ a ∈ l, f a ≤ g a) →
     (∃ a ∈ l, f a < g a) → (l.map f).sum < (l.map g).sum
@@ -76,7 +74,7 @@ structure Outline (env : Env) (prog : Prog) (s₀ : State n) where
   coll_lt : ∀ c ∈ colls, ∀ t, c < len t
   cls : ∀ t k, k < len t →
     (classAt prog (tr t k).dyn.label (tr t k).pc = .subgroup ↔ k ∈ colls)
-  lane : ∀ (k : Fin n → Nat) (m : Mem) (t : Fin n) (rv : BitVec 64), (∀ u, k u ≤ len u) →
+  lane : ∀ (k : Fin n → Nat) (m : Mem) (t : Fin n) (rv : Oracle), (∀ u, k u ≤ len u) →
     Together colls k → MemInv k m → k t < len t → k t ∉ colls →
     ∃ th m' ev, laneExec prog env.memMode rv (tr t (k t)) m = .ok (th, m', ev) ∧
       bumpPo th ev = tr t (k t + 1) ∧ MemInv (bump k t) m'
@@ -108,7 +106,7 @@ theorem at_start : o.At (fun _ => 0) s₀ :=
 variable {o}
 
 theorem At.lane_step {k : Fin n → Nat} {s : State n} (h : o.At k s) {t : Fin n}
-    (hlt : k t < o.len t) (hc : k t ∉ o.colls) (rv : BitVec 64) :
+    (hlt : k t < o.len t) (hc : k t ∉ o.colls) (rv : Oracle) :
     o.At (bump k t) { s with core := (laneStep env prog t rv s.core).1 } := by
   obtain ⟨th, m', ev, hx, htr, hm⟩ :=
     o.lane k s.core.mem t rv h.le h.together h.mem hlt hc
@@ -122,11 +120,8 @@ theorem At.lane_step {k : Fin n → Nat} {s : State n} (h : o.At k s) {t : Fin n
       { s.core with threads := fun u => o.tr u (bump k t u), mem := m' } := by
     unfold laneStep
     rw [ht, hx]
-    cases ev with
-    | none => simp only [bumpPo] at htr; simp only [htr, hthreads]
-    | some e =>
-      simp only [bumpPo] at htr
-      simp only [htr, hthreads]
+    simp only [bumpPo] at htr
+    simp only [htr, hthreads]
   rw [hr]
   refine ⟨fun u => ?_, fun c hcm a b hab => ?_, rfl, hm, h.ub⟩
   · by_cases hu : u = t
@@ -407,13 +402,17 @@ def Row.thread (r : Row) (full : List (Id × Value)) : Thread :=
   { running := r.running, dyn := r.dyn, pc := r.pc, prev := r.prev, stack := r.stack,
     regs := full.drop (full.length - r.regs), po := r.po }
 
-/-- Does the instruction define a register? Does it emit an event (for shared-memory pointers)? -/
+/-- Number of registers the instruction defines, and of events it emits for shared-memory pointers. -/
 def Instr.effect : Instr → Nat × Nat
   | .store .. | .controlBarrier .. | .memoryBarrier .. => (0, 1)
   | .load .. | .atomicRmw .. | .atomicCompareExchange .. => (1, 1)
+  | .loadComposite _ _ l _ => (1, l.length)
+  | .storeComposite _ _ l _ => (0, l.length)
+  | .copyMemory _ _ l _ _ => (0, 2 * l.length)
   | _ => (1, 0)
 
-/-- The rows of a lane that takes the branch `dec b` out of each conditional block `b`. -/
+/-- The rows of a lane that takes the branch `dec b` out of each conditional block `b`, for programs
+without calls. -/
 def walk (prog : Prog) (dec : Id → Bool) : Nat → Row → List Row
   | 0, _ => []
   | fuel + 1, r => r :: match siteAt prog r.dyn.label r.pc with
@@ -431,32 +430,32 @@ def walk (prog : Prog) (dec : Id → Bool) : Nat → Row → List Row
       | _ => []
     | none => []
 
-theorem laneExec_load {prog : Prog} {rv : BitVec 64} {th : Thread} {m : Mem} {b : Block Instr}
+theorem laneExec_load {prog : Prog} {rv : Oracle} {th : Thread} {m : Mem} {b : Block Instr}
     {r p : Id} {acc : Access} {q : Ptr} {v : BitVec 64}
     (hs : siteAt prog th.dyn.label th.pc = some (.instr b (.load r p acc)))
     (hp : th.getS p = .ok (.ptr q)) (hq : q.isPrivate = false) (hr : m.read q = .ok v) :
     laneExec prog .sc rv th m = .ok (th.def_ r (.scalar (.ofCell q.ty v)), m,
-      some (.read q.loc q.ty.bytes ⟨v⟩ acc.atomic, acc)) := by
+      [(.read q.loc q.ty.bytes ⟨v⟩ acc.atomic, acc)]) := by
   unfold laneExec
   rw [hs]
   simp [execInstr, hp, Scalar.asPtr, loadCell, hq, hr, readEvent]
 
-theorem laneExec_store {prog : Prog} {rv : BitVec 64} {th : Thread} {m m' : Mem} {b : Block Instr}
+theorem laneExec_store {prog : Prog} {rv : Oracle} {th : Thread} {m m' : Mem} {b : Block Instr}
     {p v : Id} {acc : Access} {q : Ptr} {x : Scalar} {c : BitVec 64}
     (hs : siteAt prog th.dyn.label th.pc = some (.instr b (.store p v acc)))
     (hp : th.getS p = .ok (.ptr q)) (hq : q.isPrivate = false) (hv : th.getS v = .ok x)
     (hc : x.toCell q.ty = .ok c) (hw : m.write q c = .ok m') :
     laneExec prog .sc rv th m = .ok ({ th with pc := th.pc + 1 }, m',
-      some (.write q.loc q.ty.bytes ⟨c⟩ acc.atomic, acc)) := by
+      [(.write q.loc q.ty.bytes ⟨c⟩ acc.atomic, acc)]) := by
   unfold laneExec
   rw [hs]
   simp [execInstr, hp, Scalar.asPtr, storeCell, hq, hv, hc, hw, writeEvent]
 
-theorem laneExec_bin {prog : Prog} {mode : MemMode} {rv : BitVec 64} {th : Thread} {m : Mem}
+theorem laneExec_bin {prog : Prog} {mode : MemMode} {rv : Oracle} {th : Thread} {m : Mem}
     {b : Block Instr} {r x y : Id} {op : BinOp} {vx vy v : Value}
     (hs : siteAt prog th.dyn.label th.pc = some (.instr b (.bin r op x y)))
     (hx : th.get x = .ok vx) (hy : th.get y = .ok vy) (hv : Value.bin op vx vy = .ok v) :
-    laneExec prog mode rv th m = .ok (th.def_ r v, m, none) := by
+    laneExec prog mode rv th m = .ok (th.def_ r v, m, []) := by
   unfold laneExec
   rw [hs]
   simp [execInstr, hx, hy, hv]
@@ -478,29 +477,30 @@ theorem groupStep_ok {env : Env} {r : Id} {op : GroupInstr} {args : List Id} {c 
   funext u
   rw [ho u]; rfl
 
-/-! ### Arrays indexed by lane -/
+@[simp] theorem missing_all (c : Core n) : c.missing (fun _ => true) = false := by
+  simp [Core.missing]
 
-theorem resolve_ofFn {m : Mem} {p : Ptr} {sc : StorageClass} {bi : Nat}
-    {f : Fin n → Option (BitVec 64)} {i : Fin n}
-    (hf : m.find? (Mem.isAt p) = some ⟨sc, bi, p.ty, List.ofFn f⟩)
-    (ho : p.offset = p.ty.bytes * i.val) :
-    m.resolve p = .ok (⟨sc, bi, p.ty, List.ofFn f⟩, i.val) := by
-  have hb : 0 < p.ty.bytes := by cases p.ty <;> decide
-  unfold Mem.resolve
-  rw [hf]
-  simp [ho, Nat.mul_mod_right, Nat.mul_div_cancel_left _ hb]
+/-- A control barrier that every lane reaches. -/
+theorem groupStep_barrier {env : Env} {exec scope : Scope} {sem : MemSemMask} (c : Core n) :
+    (groupStep env (.controlBarrier exec scope sem) (fun _ => true) c).1 =
+      { c with threads := fun u => { c.threads u with pc := (c.threads u).pc + 1, po := (c.threads u).po + 1 },
+               barriers := c.barriers + 1 } := by
+  simp [groupStep]
+
+/-! ### Arrays indexed by lane -/
 
 theorem read_ofFn {m : Mem} {p : Ptr} {sc : StorageClass} {bi : Nat}
     {f : Fin n → Option (BitVec 64)} {i : Fin n} {v : BitVec 64}
-    (hf : m.find? (Mem.isAt p) = some ⟨sc, bi, p.ty, List.ofFn f⟩)
-    (ho : p.offset = p.ty.bytes * i.val) (hv : f i = some v) : m.read p = .ok v := by
-  simp [Mem.read, resolve_ofFn hf ho, hv]
+    (hf : m.at? p = some (.ofWords sc bi p.ty (List.ofFn f)))
+    (ho : p.offset = p.ty.bytes * i.val) (hv : f i = some v) (ht : p.ty.trunc v = v) :
+    m.read p = .ok v := by
+  rw [Mem.read_ofWords (v := v) hf ho (by simp [hv]), ht]
 
 theorem write_ofFn {m : Mem} {p : Ptr} {sc : StorageClass} {bi : Nat}
     {f : Fin n → Option (BitVec 64)} {i : Fin n} {v : BitVec 64}
-    (hf : m.find? (Mem.isAt p) = some ⟨sc, bi, p.ty, List.ofFn f⟩)
-    (ho : p.offset = p.ty.bytes * i.val) : m.write p v = .ok (m.set p i.val v) := by
-  simp [Mem.write, resolve_ofFn hf ho]
+    (hf : m.at? p = some (.ofWords sc bi p.ty (List.ofFn f)))
+    (ho : p.offset = p.ty.bytes * i.val) : m.write p v = .ok (m.set p v) :=
+  Mem.write_ofWords v hf ho (by simp)
 
 theorem ofFn_set {α : Type} (f : Fin n → α) (i : Fin n) (v : α) :
     (List.ofFn f).set i.val v = List.ofFn fun j => if j = i then v else f j := by
@@ -512,6 +512,13 @@ theorem ofFn_set {α : Type} (f : Fin n → α) (i : Fin n) (v : α) :
     · subst h; simp
     · have : (⟨k, h2⟩ : Fin n) ≠ i := fun e => h (by rw [← e])
       simp [h, this]
+
+theorem store_ofFn {sc : StorageClass} {bi off : Nat} {ty : ElemTy}
+    {f : Fin n → Option (BitVec 64)} {i : Fin n} {v : BitVec 64} (ho : off = ty.bytes * i.val) :
+    (Buffer.ofWords sc bi ty (List.ofFn f)).store off ty v =
+      .ofWords sc bi ty (List.ofFn fun j => if j = i then some v else f j) := by
+  subst ho
+  rw [Buffer.store_ofWords (by simp), ofFn_set]
 
 /-- Advancing lane `t` past step `k t` matters only to a threshold at `k t`. -/
 theorem lt_bump {k : Fin n → Nat} {t : Fin n} {c : Nat} (h : k t ≠ c) (i : Fin n) :
