@@ -1,0 +1,24 @@
+#version 460
+
+/* Every invocation of a workgroup of 8 computes the sum of all eight inputs, by exchanging partial sums
+   with one partner per round. With subgroups of 4 the last round crosses subgroups. Each shared word is
+   written once. Proved race-free and correct in LeanSpv/Vulkan/AllReduce.lean. */
+
+layout(local_size_x = 8) in;
+layout(std430, binding = 0) readonly buffer In { uint x[]; };
+layout(std430, binding = 1) writeonly buffer Out { uint sum[]; };
+shared uint slot[24];
+
+void main() {
+    uint i = gl_LocalInvocationIndex;
+    uint a = x[i];
+    slot[i] = a;
+    barrier();
+    a += slot[i ^ 1u];
+    slot[8u + i] = a;
+    barrier();
+    a += slot[8u + (i ^ 2u)];
+    slot[16u + i] = a;
+    barrier();
+    sum[i] = a + slot[16u + (i ^ 4u)];
+}

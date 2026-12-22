@@ -547,23 +547,23 @@ end Staged
 
 /-! ## The theorem -/
 
-/-- How the kernel uses shared memory, as seen in one execution. -/
-structure EpochDisjoint (D : Dispatch) (R : D.Runs) (ex : Memory.Exec) : Prop where
-  /-- Conflicting accesses of different invocations are non-private, and to memory of a class that the
-  semantics of every workgroup barrier include (`UniformMemory` for buffers, `WorkgroupMemory`). -/
-  shared : ∀ i j, D.IsShader R i → D.IsShader R j → ex.sloc i j → ex.W i ∨ ex.W j →
+/-- What an access needs to be handed to another invocation across a workgroup barrier. -/
+structure HandedOver (D : Dispatch) (ex : Memory.Exec) (i : Nat) : Prop where
+  nonpriv : ex.NONPRIV i
+  /-- The semantics of every workgroup barrier include the storage class (`UniformMemory` for buffers,
+  `WorkgroupMemory` for shared variables). -/
+  covered : ∃ c, ex.SC [c] i ∧ allInstrs D.prog (Instr.barrierHas c.flag) = true
+  /-- A write is made available by itself (`coherent`), or by every workgroup barrier. -/
+  avail : ex.W i → ex.AVWG i ∨ allInstrs D.prog (Instr.barrierHas .makeAvailable) = true
+  /-- A read is made visible by itself, or by every workgroup barrier. -/
+  visible : ex.R i → ex.VISWG i ∨ allInstrs D.prog (Instr.barrierHas .makeVisible) = true
+
+/-- In the execution `ex`, if one invocation writes a byte that another one accesses, then they belong to
+one workgroup, the accesses are in different epochs, and they are handed over by barriers. -/
+def EpochDisjoint (D : Dispatch) (R : D.Runs) (ex : Memory.Exec) : Prop :=
+  ∀ i j, D.IsShader R i → D.IsShader R j → ex.sloc i j → ex.W i ∨ ex.W j →
     (ex.ev i).thread ≠ (ex.ev j).thread →
-    ex.NONPRIV i ∧ ∃ c, ex.SC [c] i ∧ allInstrs D.prog (Instr.barrierHas c.flag) = true
-  /-- If an invocation writes a byte that another one accesses, they are in the same workgroup, in different
-  epochs. -/
-  disjoint : ∀ i j, D.IsShader R i → D.IsShader R j → ex.W i → ex.sloc i j →
-    (ex.ev i).thread ≠ (ex.ev j).thread → ex.swg i j ∧ D.stage R i ≠ D.stage R j
-  /-- Writes are made available by themselves (`coherent`), or by every workgroup barrier. -/
-  avail : (∀ i, D.IsShader R i → ex.W i → ex.NONPRIV i → ex.AVWG i) ∨
-    allInstrs D.prog (Instr.barrierHas .makeAvailable) = true
-  /-- Reads are made visible by themselves, or by every workgroup barrier. -/
-  visible : (∀ i, D.IsShader R i → ex.R i → ex.NONPRIV i → ex.VISWG i) ∨
-    allInstrs D.prog (Instr.barrierHas .makeVisible) = true
+      HandedOver D ex i ∧ ex.swg i j ∧ D.stage R i ≠ D.stage R j
 
 namespace Staged
 
@@ -572,11 +572,11 @@ include h hf hd
 
 theorem shader_locord {i j : Nat} (hi : D.IsShader R i) (hj : D.IsShader R j) (hs : ex.sloc i j)
     (hcf : ex.W i ∨ ex.W j)
-    (hwg : ex.swg i j) (ht : (ex.ev i).thread ≠ (ex.ev j).thread) (hlt : D.stage R i < D.stage R j) :
+    (ht : (ex.ev i).thread ≠ (ex.ev j).thread) (hlt : D.stage R i < D.stage R j) :
     ex.locord i j := by
   have hrw := sloc_rw hs
-  obtain ⟨hni, c, hsi, hc⟩ := hd.shared i j hi hj hs hcf ht
-  obtain ⟨hnj, -⟩ := hd.shared j i hj hi (sloc_symm hs) hcf.symm (Ne.symm ht)
+  obtain ⟨⟨hni, ⟨c, hsi, hc⟩, hav, -⟩, hwg, -⟩ := hd i j hi hj hs hcf ht
+  obtain ⟨⟨hnj, -, -, hvis⟩, -⟩ := hd j i hj hi (sloc_symm hs) hcf.symm (Ne.symm ht)
   have hsj : ex.SC [c] j := by
     obtain ⟨x, h1, h2⟩ := sloc_iff.1 hs
     have e1 := (touches_iff.1 h1.2).2.1
@@ -611,14 +611,14 @@ theorem shader_locord {i j : Nat} (hi : D.IsShader R i) (hj : D.IsShader R j) (h
     exact allInstrs_barrier hp h1 h2
   refine controlBarrier_locord hab hsi hsj hni hnj hs (sref_of_sloc h.events h.refs hs) (fun hW => ?_)
     (fun hR => ?_)
-  · rcases hd.avail with ha | ha
-    · exact .inl (ha i hi hW hni)
+  · rcases hav hW with ha | ha
+    · exact .inl ha
     · refine .inr ⟨hab.first.lt, ?_⟩
       have := hab.first.isREL.2
       simp only [MemEvent.isSEMAV, Bool.and_eq_true]
       exact ⟨this, has ha hab.first⟩
-  · rcases hd.visible with ha | ha
-    · exact .inl (ha j hj hR hnj)
+  · rcases hvis hR with ha | ha
+    · exact .inl ha
     · refine .inr ⟨hab.second.lt, ?_⟩
       have := hab.second.isACQ.2
       simp only [MemEvent.isSEMVIS, Bool.and_eq_true]
@@ -663,11 +663,7 @@ theorem locord_of_stage {i j : Nat} (hs : ex.sloc i j) (hc : ex.W i ∨ ex.W j)
     · exact absurd ((hostPre h.events (R := R) hi).thread.trans (hostPost h.events hb).thread.symm) ht
   · rcases event_cases h.events hrw.2.1 with hj | hj | ⟨b, hb, rfl⟩
     · rw [stage_pre hj] at hlt; omega
-    · have hwg : ex.swg i j := by
-        rcases hc with hc | hc
-        · exact (hd.disjoint i j hi hj hc hs ht).1
-        · exact swg_symm (hd.disjoint j i hj hi hc (sloc_symm hs) (Ne.symm ht)).1
-      exact h.shader_locord hf hd hi hj hs hc hwg ht hlt
+    · exact h.shader_locord hf hd hi hj hs hc ht hlt
     · refine h.post_locord hi hb hs (hc.resolve_right fun hx => ?_)
       have hk := (hostPost h.events hb).kind
       have hm := List.getElem_mem (l := [.deviceAvail, .deviceVis] ++
@@ -711,9 +707,7 @@ theorem raceFree : VulkanRaceFree ex := by
       · exact ht ((hostPre h.events (R := R) hi).thread.trans (hostPost h.events hb).thread.symm)
     · rcases event_cases h.events hrw.2.1 with hj | hj | ⟨b, hb, rfl⟩
       · have := (h.stage_shader hi).1; rw [stage_pre hj] at hx; omega
-      · rcases hc with hc | hc
-        · exact (hd.disjoint i j hi hj hc hs ht).2 hx
-        · exact (hd.disjoint j i hj hi hc (sloc_symm hs) (Ne.symm ht)).2 hx.symm
+      · exact (hd i j hi hj hs hc ht).2.2 hx
       · have := (h.stage_shader hi).2; rw [stage_post] at hx; omega
     · rcases event_cases h.events hrw.2.1 with hj | hj | ⟨b, hb, rfl⟩
       · exact ht ((hostPost h.events ha).thread.trans (hostPre h.events (R := R) hj).thread.symm)

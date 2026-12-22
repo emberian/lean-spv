@@ -35,3 +35,5 @@ import LeanSpv.Lift.Report
 import LeanSpv.Vulkan.Dispatch
 import LeanSpv.Vulkan.Trace
 import LeanSpv.Vulkan.Confluence
+import LeanSpv.Vulkan.LaneRun
+import LeanSpv.Vulkan.AllReduce
