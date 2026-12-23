@@ -124,6 +124,26 @@ litmus atomicAdd_10 : Allowed (run (add2 1 0) [frm 1, ini] [1, 0])
 #tooth atomicAdd_00 : Forbidden (run (add2 0 0))
 #tooth atomicAdd_11 : Forbidden (run (add2 1 1))
 
+/-! ## Polling a word that others update
+
+A search kernel lets every workgroup lower one word with `atomicMin`, and reads it now and then to see whether to go on. If the
+read is a plain load, it races with the updates of the other workgroups. Two shaders of dsig-vulkan do this. -/
+
+/-- One workgroup updates a word, another reads it with `read`. -/
+def poll (read : Instr) := [(P 0 0, [rmw .device (sc0 0) 0 one]), (P 0 1, [read])]
+
+#tooth poll_plain : AlwaysRacy (run (poll (ld .workgroup (sc0 0) 0)))
+#tooth poll_plain_new : AlwaysRacy (run (poll (ld .workgroup (sc0 0) one)))
+/-- `coherent` makes the read visible, but does not order it with the update. -/
+#tooth poll_coherent : AlwaysRacy (run (poll (ld .queueFamily (sc0 0) 0 (vis := true))))
+#tooth poll_coherent_new : AlwaysRacy (run (poll (ld .queueFamily (sc0 0) one (vis := true))))
+/-- Such executions exist. -/
+#tooth poll_coherent_racy : Racy (run (poll (ld .queueFamily (sc0 0) 0 (vis := true))) [ini, ini] [0])
+/-- An atomic read without any semantics is enough. -/
+litmus poll_atomic : NeverRacy (run (poll (ldAtom .device (sc0 0) 0)))
+litmus poll_atomic_new : NeverRacy (run (poll (ldAtom .device (sc0 0) one)))
+litmus poll_atomic_allowed : Allowed (run (poll (ldAtom .device (sc0 0) one)) [ini, frm 0] [0])
+
 /-! ## Footprints -/
 
 /-- A byte-wide plain access. -/

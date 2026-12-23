@@ -3,6 +3,8 @@ import LeanSpv.Verify.LtHashReduce
 import LeanSpv.Verify.FissionScan
 import LeanSpv.Verify.Gf2_64Clmul
 import LeanSpv.Verify.Blake3Compress
+import LeanSpv.Verify.KeccakGkrLut
+import LeanSpv.Verify.KeccakGkrReduce
 import LeanSpv.Verify.KernelTeeth
 import LeanSpv.Verify.FissionScanTeeth
 
@@ -18,7 +20,7 @@ opposite for binaries that lack a barrier or its semantics, or use a barrier or 
 
 namespace LeanSpv.Verify
 
-open LeanSpv.Core LeanSpv.Simt LeanSpv.Memory LeanSpv.Vulkan
+open LeanSpv.Core LeanSpv.Simt LeanSpv.Memory LeanSpv.Vulkan LeanSpv.Lift
 
 /-- **`tests/fixtures/subgroup_reduce.spv` adds up 64 words** with two Wave32 reductions and shared memory. -/
 theorem subgroupReduce_verified (x : Fin 64 → UInt32) :
@@ -96,6 +98,46 @@ theorem blake3Compress_verified (x : Fin 896 → UInt32) :
   ⟨Blake3Compress.binary, rfl, (Blake3Compress.sound x).1, fun he =>
     ⟨((Blake3Compress.sound x).2 he).1, ((Blake3Compress.sound x).2 he).2, Blake3Compress.correct he⟩⟩
 
+/-! ## Shipped shaders
+
+`keccak_gkr_lut.comp` and `keccak_gkr_reduce.comp` are shaders of the production prover dsig-vulkan, and these binaries are what its
+build makes of them. Each theorem is about any subgroup size `n` and any contents of the buffers. -/
+
+/-- **`tests/fixtures/dsig_keccak_gkr_lut_192.spv` builds the byte tables of a GKR layer over GF(2^192)**, in the dispatch that the
+prover makes: 768 workgroups of 64. Word `w` of entry `(d, v)` is the XOR of word `w` of the coefficients `8 d + t` over the bits `t`
+that are set in `v`. -/
+theorem keccakGkrLut192_verified {p coef : List (BitVec 32)} {y : List (Option (BitVec 32))} (h : KeccakGkrLut.Ready 6 coef y) (n : Nat) :
+    let D := KeccakGkrLut192.entry.dispatch 768 n (mapMem p coef y)
+    CompilesTo KeccakGkrLut192.words KeccakGkrLut192.entry ∧
+    (∀ pol (w : Fin D.numWg) (g : Fin D.sgPerWg), Safe pol (D.env w g) D.prog (D.start w g)) ∧
+    ∀ {pol : SimtStepPolicy} {R : D.Runs} {ex : Memory.Exec}, VulkanDispatchExec pol D R ex → VulkanRaceFree ex ∧ ¬ HasDataRace ex ∧
+      (0 < n → ∀ d v w, d < 32 → v < 256 → w < 6 →
+        R.out (outAt ((256 * d + v) * 6 + w)) = word (KeccakGkrLut.bits coef 6 d v w 8)) :=
+  KeccakGkrLut.verified KeccakGkrLut.kernel_192 KeccakGkrLut192.binary (by decide) (by decide) h n
+
+/-- **`tests/fixtures/dsig_keccak_gkr_lut.spv` builds the same tables over GF(2^320)**, in 1280 workgroups. -/
+theorem keccakGkrLut320_verified {p coef : List (BitVec 32)} {y : List (Option (BitVec 32))} (h : KeccakGkrLut.Ready 10 coef y) (n : Nat) :
+    let D := KeccakGkrLut320.entry.dispatch 1280 n (mapMem p coef y)
+    CompilesTo KeccakGkrLut320.words KeccakGkrLut320.entry ∧
+    (∀ pol (w : Fin D.numWg) (g : Fin D.sgPerWg), Safe pol (D.env w g) D.prog (D.start w g)) ∧
+    ∀ {pol : SimtStepPolicy} {R : D.Runs} {ex : Memory.Exec}, VulkanDispatchExec pol D R ex → VulkanRaceFree ex ∧ ¬ HasDataRace ex ∧
+      (0 < n → ∀ d v w, d < 32 → v < 256 → w < 10 →
+        R.out (outAt ((256 * d + v) * 10 + w)) = word (KeccakGkrLut.bits coef 10 d v w 8)) :=
+  KeccakGkrLut.verified KeccakGkrLut.kernel_320 KeccakGkrLut320.binary (by decide) (by decide) h n
+
+/-- **`tests/fixtures/dsig_keccak_gkr_reduce.spv` XORs the partial sums of a sumcheck round**: `ranges` rows of `m` words become one, for
+all `m` and `ranges` and any number of workgroups that covers the row. -/
+theorem keccakGkrReduce_verified {numWg : Nat} {m ranges : BitVec 32} {p x : List (BitVec 32)} {y : List (Option (BitVec 32))}
+    (h : KeccakGkrReduce.Ready numWg m ranges p x y) (n : Nat) :
+    let D := KeccakGkrReduce.entry.dispatch numWg n (mapMem p x y)
+    CompilesTo KeccakGkrReduce.words KeccakGkrReduce.entry ∧
+    (∀ pol (w : Fin D.numWg) (g : Fin D.sgPerWg), Safe pol (D.env w g) D.prog (D.start w g)) ∧
+    ∀ {pol : SimtStepPolicy} {R : D.Runs} {ex : Memory.Exec}, VulkanDispatchExec pol D R ex → VulkanRaceFree ex ∧ ¬ HasDataRace ex ∧
+      (0 < n → ∀ i < m.toNat, i < numWg * 64 → R.out (outAt i) = word (KeccakGkrReduce.rows x m.toNat i ranges.toNat)) :=
+  have hv := (KeccakGkrReduce.wordMap h).verified n
+  ⟨KeccakGkrReduce.binary, hv.1, fun he => ⟨(hv.2 he).1, (hv.2 he).2.1, fun hn i hi hg =>
+    (hv.2 he).2.2 hn i _ hg (by rw [KeccakGkrReduce.out, ite_eq_left hi])⟩⟩
+
 /-! ## None of this is vacuous
 
 Each dispatch has a consistent execution, for all inputs and under every subgroup model (`Certified.inhabited`). -/
@@ -115,6 +157,25 @@ theorem gf2_64Butterfly_inhabited (tw : Fin 32 → BitVec 64) (x : Fin 64 → Bi
 theorem blake3Compress_inhabited (x : Fin 896 → UInt32) (pol : SimtStepPolicy) :
     ∃ R ex, VulkanDispatchExec pol (Blake3Compress.dispatch x) R ex := Blake3Compress.inhabited x pol
 
+theorem keccakGkrLut192_inhabited {p coef : List (BitVec 32)} {y : List (Option (BitVec 32))} (h : KeccakGkrLut.Ready 6 coef y) (n : Nat)
+    (pol : SimtStepPolicy) : ∃ R ex, VulkanDispatchExec pol (KeccakGkrLut192.entry.dispatch 768 n (mapMem p coef y)) R ex :=
+  KeccakGkrLut.inhabited KeccakGkrLut.kernel_192 (by decide) (by decide) h n pol
+
+theorem keccakGkrLut320_inhabited {p coef : List (BitVec 32)} {y : List (Option (BitVec 32))} (h : KeccakGkrLut.Ready 10 coef y) (n : Nat)
+    (pol : SimtStepPolicy) : ∃ R ex, VulkanDispatchExec pol (KeccakGkrLut320.entry.dispatch 1280 n (mapMem p coef y)) R ex :=
+  KeccakGkrLut.inhabited KeccakGkrLut.kernel_320 (by decide) (by decide) h n pol
+
+theorem keccakGkrReduce_inhabited {numWg : Nat} {m ranges : BitVec 32} {p x : List (BitVec 32)} {y : List (Option (BitVec 32))}
+    (h : KeccakGkrReduce.Ready numWg m ranges p x y) (n : Nat) (pol : SimtStepPolicy) :
+    ∃ R ex, VulkanDispatchExec pol (KeccakGkrReduce.entry.dispatch numWg n (mapMem p x y)) R ex :=
+  (KeccakGkrReduce.wordMap h).inhabited n pol
+
+#leanspv_verify_axioms keccakGkrLut192_verified
+#leanspv_verify_axioms keccakGkrLut320_verified
+#leanspv_verify_axioms keccakGkrReduce_verified
+#leanspv_verify_axioms keccakGkrLut192_inhabited
+#leanspv_verify_axioms keccakGkrLut320_inhabited
+#leanspv_verify_axioms keccakGkrReduce_inhabited
 #leanspv_verify_axioms subgroupReduce_verified
 #leanspv_verify_axioms lthashReduce_verified
 #leanspv_verify_axioms fissionScan_verified

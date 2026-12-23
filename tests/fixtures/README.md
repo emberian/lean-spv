@@ -1,6 +1,6 @@
 # Fixtures
 
-Compute shaders, most of them from two production Vulkan projects by the same author, compiled with
+Compute shaders, most of them from three production Vulkan projects by the same author. Unless the table says otherwise they are compiled with
 `glslangValidator -V --target-env vulkan1.3 -S comp` (no optimizer):
 
 | module | source | flags |
@@ -15,6 +15,11 @@ Compute shaders, most of them from two production Vulkan projects by the same au
 | `fission_no_barrier`, `fission_buffer_barrier` | `tests/shaders/fission_scan.comp`, by `glslc -O`; wrong on purpose | `-DWAVES=2u -DWAVE=1u` with `-DNO_BARRIER` or `-DBUFFER_BARRIER` |
 | `mixed_widths` | `tests/shaders/mixed_widths.spvasm`, by `spirv-as --target-env spv1.5` | |
 | `emb_blake3_lthash` | emberdancer `src/ballet/gpu/blake3_lthash.comp`, proved valid (`LeanSpv/Verify/LtHashShader.lean`) | |
+| `dsig_*` | dregg-winter-workshop `dsig-v2/crates/dsig-vulkan/shaders/` at `3ca19d9d6`, by glslang 14.3.0 with `-V --target-env vulkan1.2 -I.` as the crate's `build.rs` has it | |
+| `dsig_keccak_gkr_lut`, `dsig_keccak_gkr_reduce` | `keccak_gkr_{lut,reduce}.comp`, proved correct (`LeanSpv/Verify/VerifiedKernels.lean`) | |
+| `dsig_keccak_gkr_lut_192` | `keccak_gkr_lut.comp`, proved correct | `-DBX_LIMBS=3` |
+| `dsig_keccak_gkr_grid_192`, `dsig_binpcs_sumcheck_192`, `dsig_binpcs_mobius_192` | `keccak_gkr_grid.comp`, `binpcs_{sumcheck,mobius}.comp`, proved valid | `-DBX_LIMBS=3` |
+| `dsig_bin_merkle_leaf_keccak`, `dsig_bin_merkle_node_keccak` | `bin_merkle_{leaf,node}.comp`, proved valid | `-DTREE_KECCAK=1` |
 | `emb_reedsol_turbine` | emberdancer `src/ballet/gpu/reedsol_turbine.comp` | |
 | `emb_reedsol_turbine_g` | same | `-g` |
 | `emb_reedsol_turbine_gVS` | same | `-gVS` |

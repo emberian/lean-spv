@@ -89,12 +89,12 @@ theorem CompilesTo.valid {ws : Array UInt32} {e : Entry} (h : CompilesTo ws e) :
   ⟨c.module, c.view, hc.decoded, hc.accepted, hc.valid⟩
 
 /-- Registers of an invocation of a dispatch of `numWg` workgroups in a row. -/
-def Entry.regs (e : Entry) (sgSize w g t : Nat) : List (Id × Value) :=
+def Entry.regs (e : Entry) (sgSize w g t : Nat) (numWg : Nat := 1) : List (Id × Value) :=
   e.builtIns.map (fun (r, v, c) => (r, .scalar (.u32 (BitVec.ofNat 32 (value v c))))) ++ e.consts
 where
   value (v : BuiltInVar) (c : Nat) : Nat :=
     let k : LiftedKernel := { (default : LiftedKernel) with localSize := e.localSize }
-    k.builtIn { groups := (1, 1, 1), sgSize } w g t v c
+    k.builtIn { groups := (numWg, 1, 1), sgSize } w g t v c
 
 /-! ## Dispatches -/
 

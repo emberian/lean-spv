@@ -4,7 +4,7 @@
 interpolation over GF(2^8); the shader uses an additive FFT. `blake3_lthash`: BLAKE3 with extended
 output, from its specification, and lane-wise sums modulo 2^16.
 """
-import struct
+import functools, operator, struct
 
 # ---------------------------------------------------------------- GF(2^8), x^8 + x^4 + x^3 + x^2 + 1
 
@@ -292,7 +292,110 @@ def blake3_blocks(x):
             {"1": struct.pack("<512I", *want).hex()})
 
 
+# ---------------------------------------------------------------- shipped shaders of dsig-vulkan
+
+
+def words32(n, seed):
+    return struct.unpack(f"<{n}I", noise(4 * n, seed))
+
+
+def gkr_byte_tables(limbs, groups):
+    """Entry (d, v) is the sum of the field elements 8 d + t over the bits t of v; here the entries below 64 `groups` words."""
+    coef, want = words32(256 * limbs, 90), []
+    for i in range(64 * groups):
+        d, v, w = i // limbs // 256, i // limbs % 256, i % limbs
+        x = 0
+        for t in range(8):
+            x ^= coef[(8 * d + t) * limbs + w] if v >> t & 1 else 0
+        want.append(x)
+    return (dict(groups=[groups, 1, 1], subgroupSize=32, buffers={"0": struct.pack(f"<{len(coef)}I", *coef).hex(), "1": "00" * 256 * groups}),
+            {"1": struct.pack(f"<{len(want)}I", *want).hex()})
+
+
+def gkr_reduce(n, ranges):
+    rows, want = words32(n * ranges, 91), [0] * n
+    for r in range(ranges):
+        want = [a ^ b for a, b in zip(want, rows[r * n:])]
+    return (dict(groups=[(n + 63) // 64, 1, 1], subgroupSize=64, push=struct.pack("<2I", n, ranges).hex(),
+                 buffers={"0": struct.pack(f"<{n * ranges}I", *rows).hex(), "1": "00" * 4 * n}), {"1": struct.pack(f"<{n}I", *want).hex()})
+
+
+def keccak256(msg):
+    """The original Keccak padding, from the specification of Keccak-f[1600]."""
+    mask, rot = 2**64 - 1, lambda v, r: (v << r | v >> 64 - r) & 2**64 - 1
+    constants, lfsr = [], 1
+    for _ in range(24):
+        c = 0
+        for j in range(7):
+            c |= (lfsr & 1) << (1 << j) - 1
+            lfsr = lfsr << 1 ^ (0x171 if lfsr >> 7 else 0)
+        constants.append(c)
+    msg += b"\x01" + bytes(-(len(msg) + 1) % 136)
+    msg = msg[:-1] + bytes([msg[-1] | 0x80])
+    a = [[0] * 5 for _ in range(5)]
+    for at in range(0, len(msg), 136):
+        for i, v in enumerate(struct.unpack("<17Q", msg[at:at + 136])):
+            a[i % 5][i // 5] ^= v
+        for rc in constants:
+            c = [a[x][0] ^ a[x][1] ^ a[x][2] ^ a[x][3] ^ a[x][4] for x in range(5)]
+            a = [[a[x][y] ^ c[x - 1] ^ rot(c[(x + 1) % 5], 1) for y in range(5)] for x in range(5)]
+            x, y, cur = 1, 0, a[1][0]
+            for t in range(24):
+                x, y = y, (2 * x + 3 * y) % 5
+                cur, a[x][y] = a[x][y], rot(cur, (t + 1) * (t + 2) // 2 % 64)
+            a = [[a[x][y] ^ ~a[(x + 1) % 5][y] & mask & a[(x + 2) % 5][y] for y in range(5)] for x in range(5)]
+            a[0][0] ^= rc
+    return struct.pack("<4Q", *(a[i][0] for i in range(4)))
+
+
+def tree_hash(domain, tree, level, index, data, width):
+    """Digest of `width` bytes in a slot of 48: one Keccak-256 call for 32 bytes, two joined above that."""
+    call = lambda branch: keccak256(struct.pack(">BQQQB", domain, tree, level, index, branch) + data)
+    return (call(0) + (call(1) if width > 32 else b""))[:width].ljust(48, b"\0")
+
+
+def merkle_node(first, width, tree, level, digest_words):
+    size = 8 * digest_words
+    nodes = [noise(size, 100 + i).ljust(48, b"\0") for i in range(2 * (first + width))]
+    want = list(nodes)
+    for k in range(width):
+        p = first + k
+        want[p] = tree_hash(0x1B, tree, level, k, nodes[2 * p][:size] + nodes[2 * p + 1][:size], size)
+    return (dict(groups=[1, 1, 1], subgroupSize=32, push=struct.pack("<5I", first, width, tree, level, digest_words).hex(),
+                 buffers={"0": b"".join(nodes).hex()}), {"0": b"".join(want).hex()})
+
+
+def merkle_leaf(leaves, leaf_words, tree, digest_words, by_column=False):
+    rows = noise(8 * leaves * leaf_words, 92)
+    want = b"".join(tree_hash(0x1A, tree, 0, j, rows[8 * leaf_words * j:8 * leaf_words * (j + 1)], 8 * digest_words) for j in range(leaves))
+    if by_column:
+        rows = b"".join(rows[8 * (leaf_words * j + k):][:8] for k in range(leaf_words) for j in range(leaves))
+    return (dict(groups=[(leaves + 63) // 64, 1, 1], subgroupSize=32,
+                 push=struct.pack("<7I", leaves, leaf_words, tree, leaves if by_column else 0, digest_words, 0, 1).hex(),
+                 buffers={"0": rows.hex(), "1": bytes(48 * leaves).hex()}), {"1": want.hex()})
+
+
+def mobius(rows, m):
+    """Every word becomes the sum over the subsets of its index."""
+    data = list(struct.unpack(f"<{rows << m}Q", noise(8 * rows << m, 93)))
+    want = []
+    for r in range(rows):
+        row = data[r << m:(r + 1) << m]
+        want += [functools.reduce(operator.xor, (row[j] for j in range(1 << m) if j & i == j)) for i in range(1 << m)]
+    return (dict(groups=[2, 1, 1], subgroupSize=32, push=struct.pack("<8I", 0, rows, m, 0, 0, 0, 0, 0).hex(),
+                 buffers={"0": struct.pack(f"<{rows << m}Q", *data).hex(), "1": bytes(8).hex(), "2": bytes(8).hex()}),
+            {"0": struct.pack(f"<{rows << m}Q", *want).hex()})
+
+
 KERNELS = {
+    "GKR byte tables over GF(2^192)": ("dsig_keccak_gkr_lut_192", lambda: gkr_byte_tables(6, 26)),
+    "GKR byte tables over GF(2^320)": ("dsig_keccak_gkr_lut", lambda: gkr_byte_tables(10, 5)),
+    "partial sums of a round": ("dsig_keccak_gkr_reduce", lambda: gkr_reduce(282, 5)),
+    "Merkle nodes of 32 bytes": ("dsig_bin_merkle_node_keccak", lambda: merkle_node(2, 2, 7, 2, 4)),
+    "Merkle nodes of 48 bytes": ("dsig_bin_merkle_node_keccak", lambda: merkle_node(1, 1, 1, 1, 6)),
+    "Merkle leaves through shared memory": ("dsig_bin_merkle_leaf_keccak", lambda: merkle_leaf(2, 5, 3, 4)),
+    "Merkle leaves of two blocks, by column": ("dsig_bin_merkle_leaf_keccak", lambda: merkle_leaf(2, 20, 3, 4, by_column=True)),
+    "subset sums": ("dsig_binpcs_mobius_192", lambda: mobius(2, 8)),
     "encode 32:32, 70-byte shreds": ("emb_reedsol_turbine", lambda: reedsol(32, 32, 70)),
     "recover 10:6 with 5 erasures": ("emb_reedsol_turbine", lambda: reedsol(10, 6, 41, erased={0, 3, 7, 11, 15})),
     "recover 6:5 and flag a corrupt shred": ("emb_reedsol_turbine", lambda: reedsol(6, 5, 32, erased={2, 9}, corrupt=8)),

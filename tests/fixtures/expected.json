@@ -183,6 +183,943 @@
   "valid": true,
   "validator": ""
  },
+ "dsig_bin_merkle_leaf_keccak.spv": {
+  "bytes": 21212,
+  "version": "1.5",
+  "bound": 914,
+  "instructions": 1413,
+  "opcodes": {
+   "OpAccessChain": 63,
+   "OpBitwiseAnd": 4,
+   "OpBitwiseOr": 6,
+   "OpBitwiseXor": 13,
+   "OpBranch": 104,
+   "OpBranchConditional": 40,
+   "OpCapability": 2,
+   "OpConstant": 71,
+   "OpConstantComposite": 3,
+   "OpControlBarrier": 2,
+   "OpDecorate": 15,
+   "OpEntryPoint": 1,
+   "OpExecutionMode": 1,
+   "OpExtInstImport": 1,
+   "OpFunction": 9,
+   "OpFunctionCall": 14,
+   "OpFunctionEnd": 9,
+   "OpFunctionParameter": 20,
+   "OpIAdd": 56,
+   "OpIEqual": 6,
+   "OpIMul": 16,
+   "OpINotEqual": 3,
+   "OpISub": 8,
+   "OpLabel": 159,
+   "OpLoad": 240,
+   "OpLoopMerge": 20,
+   "OpMemberDecorate": 10,
+   "OpMemberName": 9,
+   "OpMemoryModel": 1,
+   "OpName": 124,
+   "OpNot": 1,
+   "OpReturn": 6,
+   "OpReturnValue": 9,
+   "OpSelect": 2,
+   "OpSelectionMerge": 20,
+   "OpShiftLeftLogical": 6,
+   "OpShiftRightLogical": 6,
+   "OpSource": 1,
+   "OpSourceExtension": 4,
+   "OpStore": 139,
+   "OpTypeArray": 5,
+   "OpTypeBool": 1,
+   "OpTypeFunction": 8,
+   "OpTypeInt": 3,
+   "OpTypePointer": 16,
+   "OpTypeRuntimeArray": 2,
+   "OpTypeStruct": 3,
+   "OpTypeVector": 1,
+   "OpTypeVoid": 1,
+   "OpUConvert": 6,
+   "OpUDiv": 3,
+   "OpUGreaterThan": 1,
+   "OpUGreaterThanEqual": 2,
+   "OpULessThan": 29,
+   "OpUMod": 6,
+   "OpVariable": 102
+  },
+  "capabilities": [
+   "Shader",
+   "Int64"
+  ],
+  "entryPoints": [
+   {
+    "model": "GLCompute",
+    "id": 4,
+    "name": "main"
+   }
+  ],
+  "definedIds": 896,
+  "functions": [
+   {
+    "id": 4,
+    "params": 0,
+    "blocks": 81,
+    "edges": 100,
+    "merges": 21
+   },
+   {
+    "id": 13,
+    "params": 2,
+    "blocks": 4,
+    "edges": 4,
+    "merges": 1
+   },
+   {
+    "id": 21,
+    "params": 2,
+    "blocks": 31,
+    "edges": 36,
+    "merges": 6
+   },
+   {
+    "id": 26,
+    "params": 2,
+    "blocks": 6,
+    "edges": 6,
+    "merges": 1
+   },
+   {
+    "id": 35,
+    "params": 6,
+    "blocks": 9,
+    "edges": 8,
+    "merges": 4
+   },
+   {
+    "id": 38,
+    "params": 0,
+    "blocks": 1,
+    "edges": 0,
+    "merges": 0
+   },
+   {
+    "id": 40,
+    "params": 0,
+    "blocks": 1,
+    "edges": 0,
+    "merges": 0
+   },
+   {
+    "id": 48,
+    "params": 5,
+    "blocks": 4,
+    "edges": 4,
+    "merges": 1
+   },
+   {
+    "id": 54,
+    "params": 3,
+    "blocks": 22,
+    "edges": 26,
+    "merges": 6
+   }
+  ],
+  "valid": true,
+  "validator": ""
+ },
+ "dsig_bin_merkle_node_keccak.spv": {
+  "bytes": 21900,
+  "version": "1.5",
+  "bound": 961,
+  "instructions": 1464,
+  "opcodes": {
+   "OpAccessChain": 104,
+   "OpBitwiseAnd": 4,
+   "OpBitwiseOr": 5,
+   "OpBitwiseXor": 20,
+   "OpBranch": 125,
+   "OpBranchConditional": 42,
+   "OpCapability": 2,
+   "OpConstant": 69,
+   "OpConstantComposite": 3,
+   "OpConstantFalse": 1,
+   "OpConstantTrue": 1,
+   "OpDecorate": 10,
+   "OpEntryPoint": 1,
+   "OpExecutionMode": 1,
+   "OpExtInstImport": 1,
+   "OpFunction": 5,
+   "OpFunctionCall": 9,
+   "OpFunctionEnd": 5,
+   "OpFunctionParameter": 12,
+   "OpIAdd": 75,
+   "OpIEqual": 10,
+   "OpIMul": 23,
+   "OpISub": 2,
+   "OpLabel": 176,
+   "OpLoad": 252,
+   "OpLoopMerge": 26,
+   "OpMemberDecorate": 6,
+   "OpMemberName": 6,
+   "OpMemoryModel": 1,
+   "OpName": 104,
+   "OpNot": 1,
+   "OpReturn": 3,
+   "OpReturnValue": 6,
+   "OpSelectionMerge": 16,
+   "OpShiftLeftLogical": 8,
+   "OpShiftRightLogical": 7,
+   "OpSource": 1,
+   "OpSourceExtension": 4,
+   "OpStore": 153,
+   "OpTypeArray": 7,
+   "OpTypeBool": 1,
+   "OpTypeFunction": 5,
+   "OpTypeInt": 3,
+   "OpTypePointer": 15,
+   "OpTypeRuntimeArray": 1,
+   "OpTypeStruct": 2,
+   "OpTypeVector": 1,
+   "OpTypeVoid": 1,
+   "OpUConvert": 6,
+   "OpUDiv": 1,
+   "OpULessThan": 26,
+   "OpUMod": 6,
+   "OpVariable": 89
+  },
+  "capabilities": [
+   "Shader",
+   "Int64"
+  ],
+  "entryPoints": [
+   {
+    "model": "GLCompute",
+    "id": 4,
+    "name": "main"
+   }
+  ],
+  "definedIds": 952,
+  "functions": [
+   {
+    "id": 4,
+    "params": 0,
+    "blocks": 126,
+    "edges": 155,
+    "merges": 30
+   },
+   {
+    "id": 13,
+    "params": 2,
+    "blocks": 4,
+    "edges": 4,
+    "merges": 1
+   },
+   {
+    "id": 21,
+    "params": 2,
+    "blocks": 31,
+    "edges": 36,
+    "merges": 6
+   },
+   {
+    "id": 26,
+    "params": 2,
+    "blocks": 6,
+    "edges": 6,
+    "merges": 1
+   },
+   {
+    "id": 35,
+    "params": 6,
+    "blocks": 9,
+    "edges": 8,
+    "merges": 4
+   }
+  ],
+  "valid": true,
+  "validator": ""
+ },
+ "dsig_binpcs_mobius_192.spv": {
+  "bytes": 12028,
+  "version": "1.5",
+  "bound": 508,
+  "instructions": 804,
+  "opcodes": {
+   "OpAccessChain": 50,
+   "OpBitwiseAnd": 5,
+   "OpBitwiseOr": 2,
+   "OpBitwiseXor": 3,
+   "OpBranch": 62,
+   "OpBranchConditional": 21,
+   "OpCapability": 2,
+   "OpConstant": 15,
+   "OpConstantComposite": 1,
+   "OpControlBarrier": 3,
+   "OpDecorate": 18,
+   "OpEntryPoint": 1,
+   "OpExecutionMode": 1,
+   "OpExtInst": 1,
+   "OpExtInstImport": 1,
+   "OpFunction": 1,
+   "OpFunctionEnd": 1,
+   "OpIAdd": 25,
+   "OpIEqual": 5,
+   "OpIMul": 12,
+   "OpINotEqual": 1,
+   "OpISub": 6,
+   "OpLabel": 88,
+   "OpLoad": 164,
+   "OpLoopMerge": 15,
+   "OpMemberDecorate": 12,
+   "OpMemberName": 11,
+   "OpMemoryModel": 1,
+   "OpName": 64,
+   "OpNot": 1,
+   "OpReturn": 5,
+   "OpSelectionMerge": 6,
+   "OpShiftLeftLogical": 14,
+   "OpShiftRightLogical": 3,
+   "OpSource": 1,
+   "OpSourceExtension": 4,
+   "OpStore": 73,
+   "OpTypeArray": 2,
+   "OpTypeBool": 1,
+   "OpTypeFunction": 1,
+   "OpTypeInt": 3,
+   "OpTypePointer": 13,
+   "OpTypeRuntimeArray": 3,
+   "OpTypeStruct": 4,
+   "OpTypeVector": 1,
+   "OpTypeVoid": 1,
+   "OpUConvert": 1,
+   "OpUDiv": 1,
+   "OpULessThan": 15,
+   "OpVariable": 59
+  },
+  "capabilities": [
+   "Shader",
+   "Int64"
+  ],
+  "entryPoints": [
+   {
+    "model": "GLCompute",
+    "id": 4,
+    "name": "main"
+   }
+  ],
+  "definedIds": 503,
+  "functions": [
+   {
+    "id": 4,
+    "params": 0,
+    "blocks": 88,
+    "edges": 104,
+    "merges": 21
+   }
+  ],
+  "valid": true,
+  "validator": ""
+ },
+ "dsig_binpcs_sumcheck_192.spv": {
+  "bytes": 114652,
+  "version": "1.5",
+  "bound": 4540,
+  "instructions": 7559,
+  "opcodes": {
+   "OpAccessChain": 301,
+   "OpAtomicXor": 2,
+   "OpBitCount": 2,
+   "OpBitcast": 13,
+   "OpBitwiseAnd": 74,
+   "OpBitwiseOr": 10,
+   "OpBitwiseXor": 127,
+   "OpBranch": 329,
+   "OpBranchConditional": 133,
+   "OpCapability": 4,
+   "OpCompositeExtract": 2,
+   "OpConstant": 29,
+   "OpConstantComposite": 2,
+   "OpDecorate": 40,
+   "OpEntryPoint": 1,
+   "OpExecutionMode": 1,
+   "OpExtInst": 3,
+   "OpExtInstImport": 1,
+   "OpFunction": 24,
+   "OpFunctionCall": 162,
+   "OpFunctionEnd": 24,
+   "OpFunctionParameter": 108,
+   "OpGroupNonUniformBallot": 2,
+   "OpGroupNonUniformShuffle": 22,
+   "OpGroupNonUniformShuffleXor": 5,
+   "OpIAdd": 147,
+   "OpIEqual": 19,
+   "OpIMul": 103,
+   "OpINotEqual": 22,
+   "OpISub": 22,
+   "OpLabel": 493,
+   "OpLoad": 1675,
+   "OpLogicalAnd": 2,
+   "OpLogicalOr": 1,
+   "OpLoopMerge": 46,
+   "OpMemberDecorate": 17,
+   "OpMemberName": 14,
+   "OpMemoryModel": 1,
+   "OpName": 1095,
+   "OpNot": 5,
+   "OpPhi": 1,
+   "OpReturn": 30,
+   "OpReturnValue": 1,
+   "OpSelectionMerge": 87,
+   "OpShiftLeftLogical": 15,
+   "OpShiftRightArithmetic": 5,
+   "OpShiftRightLogical": 15,
+   "OpSource": 1,
+   "OpSourceExtension": 7,
+   "OpStore": 1198,
+   "OpTypeArray": 1,
+   "OpTypeBool": 1,
+   "OpTypeFunction": 16,
+   "OpTypeInt": 2,
+   "OpTypePointer": 14,
+   "OpTypeRuntimeArray": 6,
+   "OpTypeStruct": 7,
+   "OpTypeVector": 2,
+   "OpTypeVoid": 1,
+   "OpUGreaterThanEqual": 6,
+   "OpULessThan": 54,
+   "OpVariable": 1006
+  },
+  "capabilities": [
+   "Shader",
+   "GroupNonUniform",
+   "GroupNonUniformBallot",
+   "GroupNonUniformShuffle"
+  ],
+  "entryPoints": [
+   {
+    "model": "GLCompute",
+    "id": 4,
+    "name": "main"
+   }
+  ],
+  "definedIds": 4530,
+  "functions": [
+   {
+    "id": 4,
+    "params": 0,
+    "blocks": 267,
+    "edges": 338,
+    "merges": 79
+   },
+   {
+    "id": 10,
+    "params": 1,
+    "blocks": 31,
+    "edges": 40,
+    "merges": 10
+   },
+   {
+    "id": 18,
+    "params": 2,
+    "blocks": 6,
+    "edges": 6,
+    "merges": 1
+   },
+   {
+    "id": 24,
+    "params": 3,
+    "blocks": 1,
+    "edges": 0,
+    "merges": 0
+   },
+   {
+    "id": 36,
+    "params": 9,
+    "blocks": 11,
+    "edges": 12,
+    "merges": 2
+   },
+   {
+    "id": 47,
+    "params": 8,
+    "blocks": 11,
+    "edges": 12,
+    "merges": 2
+   },
+   {
+    "id": 57,
+    "params": 8,
+    "blocks": 11,
+    "edges": 12,
+    "merges": 2
+   },
+   {
+    "id": 64,
+    "params": 4,
+    "blocks": 19,
+    "edges": 24,
+    "merges": 6
+   },
+   {
+    "id": 73,
+    "params": 6,
+    "blocks": 6,
+    "edges": 6,
+    "merges": 1
+   },
+   {
+    "id": 81,
+    "params": 6,
+    "blocks": 1,
+    "edges": 0,
+    "merges": 0
+   },
+   {
+    "id": 88,
+    "params": 4,
+    "blocks": 6,
+    "edges": 6,
+    "merges": 1
+   },
+   {
+    "id": 97,
+    "params": 6,
+    "blocks": 6,
+    "edges": 6,
+    "merges": 1
+   },
+   {
+    "id": 108,
+    "params": 8,
+    "blocks": 11,
+    "edges": 12,
+    "merges": 2
+   },
+   {
+    "id": 117,
+    "params": 6,
+    "blocks": 1,
+    "edges": 0,
+    "merges": 0
+   },
+   {
+    "id": 125,
+    "params": 6,
+    "blocks": 11,
+    "edges": 12,
+    "merges": 2
+   },
+   {
+    "id": 131,
+    "params": 3,
+    "blocks": 6,
+    "edges": 6,
+    "merges": 1
+   },
+   {
+    "id": 136,
+    "params": 3,
+    "blocks": 6,
+    "edges": 6,
+    "merges": 1
+   },
+   {
+    "id": 141,
+    "params": 3,
+    "blocks": 6,
+    "edges": 6,
+    "merges": 1
+   },
+   {
+    "id": 146,
+    "params": 3,
+    "blocks": 6,
+    "edges": 6,
+    "merges": 1
+   },
+   {
+    "id": 150,
+    "params": 2,
+    "blocks": 6,
+    "edges": 6,
+    "merges": 1
+   },
+   {
+    "id": 156,
+    "params": 4,
+    "blocks": 6,
+    "edges": 6,
+    "merges": 1
+   },
+   {
+    "id": 164,
+    "params": 5,
+    "blocks": 12,
+    "edges": 15,
+    "merges": 4
+   },
+   {
+    "id": 173,
+    "params": 4,
+    "blocks": 22,
+    "edges": 28,
+    "merges": 7
+   },
+   {
+    "id": 180,
+    "params": 4,
+    "blocks": 24,
+    "edges": 30,
+    "merges": 7
+   }
+  ],
+  "valid": true,
+  "validator": ""
+ },
+ "dsig_keccak_gkr_grid_192.spv": {
+  "bytes": 22260,
+  "version": "1.5",
+  "bound": 969,
+  "instructions": 1474,
+  "opcodes": {
+   "OpAccessChain": 49,
+   "OpBitwiseAnd": 20,
+   "OpBitwiseOr": 4,
+   "OpBitwiseXor": 18,
+   "OpBranch": 87,
+   "OpBranchConditional": 36,
+   "OpCapability": 2,
+   "OpCompositeConstruct": 2,
+   "OpConstant": 40,
+   "OpConstantComposite": 1,
+   "OpControlBarrier": 3,
+   "OpDecorate": 20,
+   "OpEntryPoint": 1,
+   "OpExecutionMode": 1,
+   "OpExtInst": 1,
+   "OpExtInstImport": 1,
+   "OpFunction": 7,
+   "OpFunctionCall": 10,
+   "OpFunctionEnd": 7,
+   "OpFunctionParameter": 14,
+   "OpIAdd": 63,
+   "OpIEqual": 12,
+   "OpIMul": 44,
+   "OpINotEqual": 1,
+   "OpISub": 4,
+   "OpLabel": 130,
+   "OpLoad": 276,
+   "OpLogicalAnd": 3,
+   "OpLogicalNot": 2,
+   "OpLoopMerge": 14,
+   "OpMemberDecorate": 10,
+   "OpMemberName": 6,
+   "OpMemoryModel": 1,
+   "OpName": 140,
+   "OpPhi": 3,
+   "OpReturn": 1,
+   "OpReturnValue": 6,
+   "OpSelect": 2,
+   "OpSelectionMerge": 22,
+   "OpShiftLeftLogical": 3,
+   "OpShiftRightLogical": 18,
+   "OpSource": 1,
+   "OpSourceExtension": 4,
+   "OpStore": 156,
+   "OpTypeArray": 7,
+   "OpTypeBool": 1,
+   "OpTypeFunction": 7,
+   "OpTypeInt": 3,
+   "OpTypePointer": 24,
+   "OpTypeRuntimeArray": 4,
+   "OpTypeStruct": 5,
+   "OpTypeVector": 2,
+   "OpTypeVoid": 1,
+   "OpUConvert": 3,
+   "OpUDiv": 12,
+   "OpUGreaterThan": 1,
+   "OpULessThan": 27,
+   "OpUMod": 8,
+   "OpVariable": 123
+  },
+  "capabilities": [
+   "Shader",
+   "Int64"
+  ],
+  "entryPoints": [
+   {
+    "model": "GLCompute",
+    "id": 4,
+    "name": "main"
+   }
+  ],
+  "definedIds": 956,
+  "functions": [
+   {
+    "id": 4,
+    "params": 0,
+    "blocks": 89,
+    "edges": 113,
+    "merges": 25
+   },
+   {
+    "id": 10,
+    "params": 1,
+    "blocks": 1,
+    "edges": 0,
+    "merges": 0
+   },
+   {
+    "id": 16,
+    "params": 2,
+    "blocks": 14,
+    "edges": 17,
+    "merges": 4
+   },
+   {
+    "id": 24,
+    "params": 3,
+    "blocks": 13,
+    "edges": 16,
+    "merges": 4
+   },
+   {
+    "id": 29,
+    "params": 2,
+    "blocks": 1,
+    "edges": 0,
+    "merges": 0
+   },
+   {
+    "id": 35,
+    "params": 3,
+    "blocks": 4,
+    "edges": 4,
+    "merges": 1
+   },
+   {
+    "id": 41,
+    "params": 3,
+    "blocks": 8,
+    "edges": 9,
+    "merges": 2
+   }
+  ],
+  "valid": true,
+  "validator": ""
+ },
+ "dsig_keccak_gkr_lut_192.spv": {
+  "bytes": 2260,
+  "version": "1.5",
+  "bound": 87,
+  "instructions": 146,
+  "opcodes": {
+   "OpAccessChain": 3,
+   "OpBitwiseAnd": 2,
+   "OpBitwiseXor": 1,
+   "OpBranch": 5,
+   "OpBranchConditional": 3,
+   "OpCapability": 1,
+   "OpConstant": 9,
+   "OpConstantComposite": 1,
+   "OpDecorate": 10,
+   "OpEntryPoint": 1,
+   "OpExecutionMode": 1,
+   "OpExtInstImport": 1,
+   "OpFunction": 1,
+   "OpFunctionEnd": 1,
+   "OpIAdd": 3,
+   "OpIMul": 3,
+   "OpINotEqual": 1,
+   "OpISub": 1,
+   "OpLabel": 10,
+   "OpLoad": 18,
+   "OpLoopMerge": 1,
+   "OpMemberDecorate": 4,
+   "OpMemberName": 2,
+   "OpMemoryModel": 1,
+   "OpName": 13,
+   "OpReturn": 2,
+   "OpSelectionMerge": 2,
+   "OpShiftRightLogical": 2,
+   "OpSource": 1,
+   "OpSourceExtension": 3,
+   "OpStore": 10,
+   "OpTypeBool": 1,
+   "OpTypeFunction": 1,
+   "OpTypeInt": 2,
+   "OpTypePointer": 6,
+   "OpTypeRuntimeArray": 2,
+   "OpTypeStruct": 2,
+   "OpTypeVector": 1,
+   "OpTypeVoid": 1,
+   "OpUDiv": 1,
+   "OpUGreaterThanEqual": 1,
+   "OpULessThan": 1,
+   "OpVariable": 10
+  },
+  "capabilities": [
+   "Shader"
+  ],
+  "entryPoints": [
+   {
+    "model": "GLCompute",
+    "id": 4,
+    "name": "main"
+   }
+  ],
+  "definedIds": 85,
+  "functions": [
+   {
+    "id": 4,
+    "params": 0,
+    "blocks": 10,
+    "edges": 11,
+    "merges": 3
+   }
+  ],
+  "valid": true,
+  "validator": ""
+ },
+ "dsig_keccak_gkr_lut.spv": {
+  "bytes": 2260,
+  "version": "1.5",
+  "bound": 87,
+  "instructions": 146,
+  "opcodes": {
+   "OpAccessChain": 3,
+   "OpBitwiseAnd": 2,
+   "OpBitwiseXor": 1,
+   "OpBranch": 5,
+   "OpBranchConditional": 3,
+   "OpCapability": 1,
+   "OpConstant": 9,
+   "OpConstantComposite": 1,
+   "OpDecorate": 10,
+   "OpEntryPoint": 1,
+   "OpExecutionMode": 1,
+   "OpExtInstImport": 1,
+   "OpFunction": 1,
+   "OpFunctionEnd": 1,
+   "OpIAdd": 3,
+   "OpIMul": 3,
+   "OpINotEqual": 1,
+   "OpISub": 1,
+   "OpLabel": 10,
+   "OpLoad": 18,
+   "OpLoopMerge": 1,
+   "OpMemberDecorate": 4,
+   "OpMemberName": 2,
+   "OpMemoryModel": 1,
+   "OpName": 13,
+   "OpReturn": 2,
+   "OpSelectionMerge": 2,
+   "OpShiftRightLogical": 2,
+   "OpSource": 1,
+   "OpSourceExtension": 3,
+   "OpStore": 10,
+   "OpTypeBool": 1,
+   "OpTypeFunction": 1,
+   "OpTypeInt": 2,
+   "OpTypePointer": 6,
+   "OpTypeRuntimeArray": 2,
+   "OpTypeStruct": 2,
+   "OpTypeVector": 1,
+   "OpTypeVoid": 1,
+   "OpUDiv": 1,
+   "OpUGreaterThanEqual": 1,
+   "OpULessThan": 1,
+   "OpVariable": 10
+  },
+  "capabilities": [
+   "Shader"
+  ],
+  "entryPoints": [
+   {
+    "model": "GLCompute",
+    "id": 4,
+    "name": "main"
+   }
+  ],
+  "definedIds": 85,
+  "functions": [
+   {
+    "id": 4,
+    "params": 0,
+    "blocks": 10,
+    "edges": 11,
+    "merges": 3
+   }
+  ],
+  "valid": true,
+  "validator": ""
+ },
+ "dsig_keccak_gkr_reduce.spv": {
+  "bytes": 1852,
+  "version": "1.5",
+  "bound": 69,
+  "instructions": 121,
+  "opcodes": {
+   "OpAccessChain": 6,
+   "OpBitwiseXor": 1,
+   "OpBranch": 4,
+   "OpBranchConditional": 2,
+   "OpCapability": 1,
+   "OpConstant": 5,
+   "OpConstantComposite": 1,
+   "OpDecorate": 11,
+   "OpEntryPoint": 1,
+   "OpExecutionMode": 1,
+   "OpExtInstImport": 1,
+   "OpFunction": 1,
+   "OpFunctionEnd": 1,
+   "OpIAdd": 2,
+   "OpIMul": 1,
+   "OpLabel": 8,
+   "OpLoad": 13,
+   "OpLoopMerge": 1,
+   "OpMemberDecorate": 6,
+   "OpMemberName": 4,
+   "OpMemoryModel": 1,
+   "OpName": 11,
+   "OpReturn": 2,
+   "OpSelectionMerge": 1,
+   "OpSource": 1,
+   "OpStore": 6,
+   "OpTypeBool": 1,
+   "OpTypeFunction": 1,
+   "OpTypeInt": 2,
+   "OpTypePointer": 8,
+   "OpTypeRuntimeArray": 2,
+   "OpTypeStruct": 3,
+   "OpTypeVector": 1,
+   "OpTypeVoid": 1,
+   "OpUGreaterThanEqual": 1,
+   "OpULessThan": 1,
+   "OpVariable": 7
+  },
+  "capabilities": [
+   "Shader"
+  ],
+  "entryPoints": [
+   {
+    "model": "GLCompute",
+    "id": 4,
+    "name": "main"
+   }
+  ],
+  "definedIds": 67,
+  "functions": [
+   {
+    "id": 4,
+    "params": 0,
+    "blocks": 8,
+    "edges": 8,
+    "merges": 2
+   }
+  ],
+  "valid": true,
+  "validator": ""
+ },
  "emb_blake3_lthash.spv": {
   "bytes": 152860,
   "version": "1.6",

@@ -10,7 +10,7 @@
 5. **`LeanSpv.Lift`** — Types, decorations and std430 layouts of binary modules, SSA dominance, structured control flow and typing (`checkSsaAndCfg_sound`), and a lifter from `GLCompute` entry points to `Simt` programs with an executor that is proved to follow the semantics (`run_sound`). The tests run lifted production shaders (a Reed-Solomon coder and a BLAKE3 lattice hash) and compare every output byte with independent implementations.
 6. **`LeanSpv.Vulkan`** — Whole dispatches: every subgroup runs under a SIMT-Step policy, and the union of their events with the host's is a consistent execution of the memory model. Kernels that conflict only across barrier epochs are race-free and deterministic (`epoch_disjoint_dispatch_raceFree_and_deterministic`). `AllReduce` proves a compiled shader that sums across subgroups correct in all executions (`allReduce_correct`); `Teeth` shows the races that appear without the right barrier.
 
-7. **`LeanSpv.Verify`** — Theorems about `.spv` files. `compile` decodes the words of a binary, runs the complete validator on them and lifts them, all inside the Lean kernel, so the program a theorem runs is known to be the binary's. `kernel_sound` reduces the safety of a whole dispatch to conditions on one invocation at a time: its run finishes, it meets the other lanes at the same collectives and barriers, and it writes only words it owns in the current barrier epoch. Then, under every subgroup model, no execution is undefined, no consistent execution has a data race, and reads return the last write of an earlier epoch. `VerifiedKernels` applies this to the five shaders below, and in every execution the host reads the specified values. `Segments` cuts long runs into pieces that are evaluated once for all lanes and all values. `embed_view` writes the parsed form of a binary down as a definition that the kernel checks against the words, so that each part of the validation has a proof of its own. `KernelTeeth` and `FissionScanTeeth` show data races in shaders compiled without their barrier or with a barrier that lacks `WorkgroupMemory` semantics, and undefined behaviour in shaders that use a barrier or a shuffle in divergent control flow.
+7. **`LeanSpv.Verify`** — Theorems about `.spv` files. `compile` decodes the words of a binary, runs the complete validator on them and lifts them, all inside the Lean kernel, so the program a theorem runs is known to be the binary's. `kernel_sound` reduces the safety of a whole dispatch to conditions on one invocation at a time: its run finishes, it meets the other lanes at the same collectives and barriers, and it writes only words it owns in the current barrier epoch. Then, under every subgroup model, no execution is undefined, no consistent execution has a data race, and reads return the last write of an earlier epoch. `VerifiedKernels` applies this to the shaders below, and in every execution the host reads the specified values. `Segments` cuts long runs into pieces that are evaluated once for all lanes and all values. `embed_view` writes the parsed form of a binary down as a definition that the kernel checks against the words, so that each part of the validation has a proof of its own. `KernelTeeth` and `FissionScanTeeth` show data races in shaders compiled without their barrier or with a barrier that lacks `WorkgroupMemory` semantics, and undefined behaviour in shaders that use a barrier or a shuffle in divergent control flow.
 
 - **`LeanSpv.Emit`** — A module builder that writes SPIR-V 1.5 and 1.6 binaries without a GLSL front end. Every module it returns decodes back to itself and numbers its results `1 … bound - 1`, each once (`buildRawModule_decodeBytes`, `buildRawModule_ids_unique_and_bounded`). `emitSimtProg` writes a `Simt` program as a compute shader.
 - **`LeanSpv.Sbpf`** — A compiler from flat sBPF programs, with arbitrary jumps, calls and byte-addressed memory, to 32-lane Vulkan compute shaders, proved down to the bytes of the `.spv` file.
@@ -40,9 +40,9 @@ Scopes and memory semantics that the memory model has no meaning for are refused
 
 ## Verified kernels
 
-Each theorem of `LeanSpv/Verify/VerifiedKernels.lean` speaks about the words of a `.spv` file: they pass the complete validator, no execution is undefined under any subgroup model, no execution that the Vulkan memory model allows has a data race, and the host reads the specified result, for all inputs. Workgroup and subgroup sizes are fixed.
+Each theorem of `LeanSpv/Verify/VerifiedKernels.lean` speaks about the words of a `.spv` file: they pass the complete validator, no execution is undefined under any subgroup model, no execution that the Vulkan memory model allows has a data race, and the host reads the specified result, for all inputs. In the first table, workgroup and subgroup sizes are fixed.
 
-Such executions exist. `subgroupReduce_inhabited` and its four siblings prove it for all inputs and every subgroup model, from a general theorem: `Certified.inhabited` (`LeanSpv/Verify/Inhabited.lean`) runs any dispatch that `kernel_sound` covers, with all lanes in lockstep, and turns the run into a consistent execution. The program may not have calls, and no invocation may come to an atomic, an access to a whole composite, an `OpMemoryBarrier` or a subgroup-scope control barrier. `compileFlatSbpfBytes_inhabited` is the same for compiled sBPF.
+Such executions exist. `subgroupReduce_inhabited` and its siblings prove it for all inputs and every subgroup model, from a general theorem: `Certified.inhabited` (`LeanSpv/Verify/Inhabited.lean`) runs any dispatch that `kernel_sound` covers, with all lanes in lockstep, and turns the run into a consistent execution. The program may not have calls, and no invocation may come to an atomic, an access to a whole composite, an `OpMemoryBarrier` or a subgroup-scope control barrier. `compileFlatSbpfBytes_inhabited` is the same for compiled sBPF.
 
 | theorem | shader | result |
 |---|---|---|
@@ -54,7 +54,32 @@ Such executions exist. `subgroupReduce_inhabited` and its four siblings prove it
 
 The shaders are in `tests/shaders`. The arithmetic of the butterflies and of BLAKE3 is copied from production shaders, and the shaders around it are written for these proofs. `scripts/embed_kernel.py` writes the Lean file for a binary.
 
-`LeanSpv/Verify/LtHashShader.lean` takes a whole shipped shader, 38,215 words with 662 blocks, compiled without changes: `valid` proves that it satisfies every rule of the complete validator. What it computes is not proved. The lifter inlines it to 8,561 blocks, and evaluating that in the kernel takes more than 36 GB.
+### Shipped shaders
+
+These binaries are what the build of a production prover, `dsig-vulkan` (binary-field commitments, sumchecks and Merkle trees), makes of its shaders, unchanged. The first three are verified as above, for any subgroup size and any contents of the buffers.
+
+| theorem | shader | result |
+|---|---|---|
+| `keccakGkrLut192_verified` | `keccak_gkr_lut.comp`, 768 workgroups of 64, as the prover dispatches it | the byte tables of a GKR layer over GF(2^192): entry `(d, v)` is the sum of the coefficients `8 d + t` over the bits `t` set in `v` |
+| `keccakGkrLut320_verified` | the same for GF(2^320), 1280 workgroups | the same |
+| `keccakGkrReduce_verified` | `keccak_gkr_reduce.comp`, any number of workgroups | the XOR of `ranges` rows of `n` words, for all push constants `n` and `ranges` |
+
+They have the shape that `WordMap` (`LeanSpv/Verify/WordMap.lean`) covers: invocation `i` reads inputs and push constants and stores at most word `i` of the output. What remains to be shown is the run of one invocation, whatever it loads, in the logic of `LaneWp`. `WordMap.verified` and `WordMap.inhabited` give safety, race freedom, the result and the existence of executions for every size of dispatch.
+
+Reading the other shaders of that prover turned up a data race: `turboshake_pow_grind.comp` and `wiring_entries.comp` poll a word with a plain load while other workgroups update it atomically. The `poll_*` litmus tests (`LeanSpv/Memory/Litmus/Compute.lean`) prove that the pattern races, `coherent` or not, and that an atomic load does not.
+
+Six larger binaries are proved valid, by `valid` in a file of their own: they satisfy every rule of the complete validator. What they compute is not proved.
+
+| file in `LeanSpv/Verify` | shader | words | blocks |
+|---|---|---|---|
+| `BinPcsSumcheckShader` | sumcheck rounds over GF(2^192) | 28,663 | 493 |
+| `KeccakGkrGridShader` | sums of a GKR round | 5,565 | 130 |
+| `BinPcsMobiusShader` | Möbius transform and changes of layout | 3,007 | 88 |
+| `BinMerkleLeafShader` | Merkle leaves, Keccak-256 | 5,303 | 159 |
+| `BinMerkleNodeShader` | Merkle nodes, Keccak-256 | 5,475 | 176 |
+| `LtHashShader` | BLAKE3 lattice hash of a validator | 38,215 | 662 |
+
+The tests run the lifted Merkle, Möbius and GKR shaders and compare the results with independent implementations. For the LtHash shader, lifting inlines 8,561 blocks, and evaluating that in the kernel takes more than 36 GB.
 
 ## Building and testing
 

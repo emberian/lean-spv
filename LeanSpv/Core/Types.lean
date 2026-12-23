@@ -1,20 +1,10 @@
 import LeanSpv.Core.AxiomGate
 
 /-!
-# Shared Core Interface Types for `LeanSpv` (`LeanSpv.Core.Types`)
+# Types that every part of the library uses (`LeanSpv.Core.Types`)
 
-Single-source foundational types shared across all four `LeanSpv` subsystems:
-1. **`LeanSpv.Grammar` & `LeanSpv.Binary`**: Machine-generated Khronos SPIR-V 1.6 instruction/operand
-   tables (`vendor/khronos/spirv.core.grammar.json`) and binary `.spv` (`Array UInt32`) codec.
-2. **`LeanSpv.Cfg`**: SPIR-V §3.11 structured control-flow & dominance/merge validation
-   (`OpSelectionMerge`, `OpLoopMerge`, `OpPhi`), porting Klimis, Wickerson & Donaldson (POPL 2023,
-   `vendor/imperial-popl23/StructuredDominanceCFG.als`).
-3. **`LeanSpv.Simt`**: Multi-wave / subgroup operational semantics with Dynamic Basic Blocks,
-   subgroup collectives (`OpGroupNonUniform*`), and true SPIR-V undefined-behavior trapping, porting
-   Chen, Rehman, Martínez & Sorensen (`SIMT-Step`, PLDI 2026, `vendor/simt-step-pldi26/`).
-4. **`LeanSpv.Memory`**: Official Khronos Vulkan + SPIR-V scoped weak memory consistency model
-   (availability/visibility domain chains, scopes, storage classes, control barriers, atomics, and DRF),
-   porting `vendor/khronos/spirv.als` (CC-BY 4.0) and `vendor/dat3m/vulkan*.cat` (MIT).
+Ids, storage classes, scopes, memory semantics and events. `LeanSpv.Grammar.CoreAgreement` ties the enumerations written here
+to the ones generated from the Khronos grammar.
 -/
 
 namespace LeanSpv.Core
