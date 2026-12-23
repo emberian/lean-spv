@@ -86,3 +86,24 @@ pnueli98:
   page-range: 151-166
   serial-number: { doi: "10.1007/BFb0054170" }
   parent: { type: proceedings, title: "Tools and Algorithms for the Construction and Analysis of Systems (TACAS)" }
+kcert26:
+  type: article
+  title: "KCert: A Verified Optimizing Compiler for GPU Kernels"
+  author: ["Venkatesh, Aananth", "Agarwal, Saurabh", "Varadharajan, Yoga Sri Varshan", "Akella, Aditya"]
+  date: 2026
+  url: https://arxiv.org/abs/2612.18795
+  parent: { type: periodical, title: "arXiv:2612.18795" }
+warpdrf26:
+  type: article
+  title: "WarpDRF: The Unwritten Contract of GPU Warp Programming"
+  author: ["Chen, Zheyuan", "Kagle, Simon", "Cogumbreiro, Tiago", "Sorensen, Tyler"]
+  date: 2026
+  url: https://arxiv.org/abs/2610.07541
+  parent: { type: periodical, title: "arXiv:2610.07541" }
+resolve26:
+  type: article
+  title: "RESOLVE: Language-Agnostic Validation of GPU Kernels Through Testing, Reduction, and Proof"
+  author: ["Vedadi Gargary, Ashkan", "Martínez, Guido", "Burckhardt, Sebastian", "Ebner, Gabriel", "Jangda, Abhinav", "Musuvathi, Madan", "Sorensen, Tyler"]
+  date: 2026
+  url: https://arxiv.org/abs/2610.05683
+  parent: { type: periodical, title: "arXiv:2610.05683" }

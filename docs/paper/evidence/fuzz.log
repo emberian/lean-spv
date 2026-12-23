@@ -1,14 +1,14 @@
-tests/fuzz_against_spirv_val.py --vulkan-full --count 2500 at f0aab71, over the modules of tests/fixtures, spirv-val v2026.4
-The script stops when spirv-val prints bytes that are not UTF-8. These runs used it with errors="replace" in its two subprocess calls where that happened (seeds 11 and 12).
+tests/fuzz_against_spirv_val.py --vulkan-full --count 2500 at 05fa8a6, over the modules of tests/fixtures, spirv-val v2026.4
+The script stops when spirv-val prints bytes that are not UTF-8. These runs used it with errors="replace" in its two subprocess calls.
 Exit status 1 means that some mutant was refused here and accepted by spirv-val; those are the MISMATCH lines.
 
 == seed 11
-MISMATCH 2476-delete.spv: variable 8 of storage class some (LeanSpv.Core.StorageClass.input) is not one that Vulkan allows, or lacks decorations; round trip True
-here accept, spirv-val accept: 325
-here accept, spirv-val refuse: 17
+MISMATCH 2481-delete.spv: variable 8 of storage class some (LeanSpv.Core.StorageClass.input) is not one that Vulkan allows, or lacks decorations; round trip True
+here accept, spirv-val accept: 324
+here accept, spirv-val refuse: 16
 here refuse, spirv-val accept: 1
-here refuse, spirv-val refuse: 2157
-capability mutants: 63 accepted by both, 277 refused by both, 0 refused only by spirv-val, 0 only here
+here refuse, spirv-val refuse: 2159
+capability mutants: 65 accepted by both, 269 refused by both, 0 refused only by spirv-val, 0 only here
 refused only by spirv-val, most frequent reasons:
      3 error: line _ Array stride _ must satisfy alignment _ Instantiated via _ in the StorageBuffer storage class us
      2 error: line _ Invalid extended instruction import _
@@ -16,67 +16,70 @@ refused only by spirv-val, most frequent reasons:
      2 error: line _ RelaxPrecision decoration cannot be applied to a type
      1 error: line _ Structure member _ at offset _ overlaps previous member ending at offset _ Instantiated via _ in
      1 error: line _ ID _ decorated with DescriptorSet multiple times is not allowed.
+     1 error: line _ ID _ decorated with ArrayStride multiple times is not allowed.
      1 error: line _ ID _ decorated with NonReadable multiple times is not allowed.
      1 error: line _ All OpVariable instructions in a function must be the first instructions in the first block.
      1 error: line _ ID _ decorated with RelaxedPrecision multiple times is not allowed.
      1 error: line _ NonReadable decoration on target <id> _ must be a memory object declaration
-     1 error: line _ Restrict decoration on target <id> _ must be a memory object declaration
-     1 error: line _ OpMemberName Member <id> _ index is larger than Type <id> _s member count.
+rc=1
 
 == seed 12
-MISMATCH 652-delete.spv: variable 34 of storage class some (LeanSpv.Core.StorageClass.input) is not one that Vulkan allows, or lacks decorations; round trip True
-MISMATCH 1261-delete.spv: variable 13 of storage class some (LeanSpv.Core.StorageClass.input) is not one that Vulkan allows, or lacks decorations; round trip True
-MISMATCH 2081-delete.spv: variable 23 of storage class some (LeanSpv.Core.StorageClass.input) is not one that Vulkan allows, or lacks decorations; round trip True
+MISMATCH 645-delete.spv: variable 34 of storage class some (LeanSpv.Core.StorageClass.input) is not one that Vulkan allows, or lacks decorations; round trip True
+MISMATCH 1243-delete.spv: variable 13 of storage class some (LeanSpv.Core.StorageClass.input) is not one that Vulkan allows, or lacks decorations; round trip True
+MISMATCH 2066-delete.spv: variable 23 of storage class some (LeanSpv.Core.StorageClass.input) is not one that Vulkan allows, or lacks decorations; round trip True
 here accept, spirv-val accept: 300
-here accept, spirv-val refuse: 23
+here accept, spirv-val refuse: 22
 here refuse, spirv-val accept: 3
-here refuse, spirv-val refuse: 2174
-capability mutants: 55 accepted by both, 239 refused by both, 0 refused only by spirv-val, 0 only here
+here refuse, spirv-val refuse: 2175
+capability mutants: 53 accepted by both, 235 refused by both, 0 refused only by spirv-val, 0 only here
 refused only by spirv-val, most frequent reasons:
      2 error: line _ ID _ decorated with Block multiple times is not allowed.
      2 error: line _ Invalid extended instruction import _
      2 error: line _ ID _, member _ decorated with Offset multiple times is not allowed.
-     2 error: line _ [VUID-StandaloneSpirv-GLSLShared-_ OpDecorate decoration _ is not valid for the Vulkan execution
      2 error: line _ NonReadable decoration on target <id> _ must be a memory object declaration
      1 error: line _ NonWritable decoration on target <id> _ must be a memory object declaration
      1 error: line _ ID _, member _ decorated with NonReadable multiple times is not allowed.
-     1 error: line _ All OpVariable instructions in a function must be the first instructions in the first block.
      1 error: line _ [VUID-LocalInvocationId-LocalInvocationId-_ According to the Vulkan spec BuiltIn LocalInvocation
      1 error: line _ [VUID-StandaloneSpirv-OpTypeRuntimeArray-_ Structure has a runtime array at offset _ but other m
      1 error: line _ OpMemberName Member <id> _ index is larger than Type <id> _s member count.
      1 error: line _ ID _ decorated with DescriptorSet multiple times is not allowed.
      1 error: line _ Array stride _ must satisfy alignment _ Instantiated via _ in the StorageBuffer storage class us
      1 error: line _ [VUID-ClipDistance-ClipDistance-_ Vulkan spec allows BuiltIn ClipDistance to be used only with F
+     1 error: line _ [VUID-StandaloneSpirv-GLSLShared-_ OpDecorate decoration _ is not valid for the Vulkan execution
+     1 error: line _ Invalid extended instruction import 'GLSL.std._
      1 error: line _ Block decoration on target <id> _ must be a structure type
      1 error: line _ RelaxPrecision decoration cannot be applied to a type
      1 error: line _ ID _ decorated with ArrayStride multiple times is not allowed.
      1 error: line _ [VUID-NumWorkgroups-NumWorkgroups-_ According to the Vulkan spec BuiltIn NumWorkgroups variable 
+rc=1
 
 == seed 13
 MISMATCH 750-delete.spv: variable 2 of storage class some (LeanSpv.Core.StorageClass.input) is not one that Vulkan allows, or lacks decorations; round trip True
-MISMATCH 1327-delete.spv: variable 23 of storage class some (LeanSpv.Core.StorageClass.input) is not one that Vulkan allows, or lacks decorations; round trip True
-MISMATCH 1793-delete.spv: variable 23 of storage class some (LeanSpv.Core.StorageClass.input) is not one that Vulkan allows, or lacks decorations; round trip True
-here accept, spirv-val accept: 320
-here accept, spirv-val refuse: 17
-here refuse, spirv-val accept: 3
-here refuse, spirv-val refuse: 2160
-capability mutants: 53 accepted by both, 247 refused by both, 0 refused only by spirv-val, 0 only here
+MISMATCH 1326-delete.spv: variable 23 of storage class some (LeanSpv.Core.StorageClass.input) is not one that Vulkan allows, or lacks decorations; round trip True
+MISMATCH 1521-delete.spv: variable 34 of storage class some (LeanSpv.Core.StorageClass.input) is not one that Vulkan allows, or lacks decorations; round trip True
+MISMATCH 1784-delete.spv: variable 23 of storage class some (LeanSpv.Core.StorageClass.input) is not one that Vulkan allows, or lacks decorations; round trip True
+here accept, spirv-val accept: 336
+here accept, spirv-val refuse: 20
+here refuse, spirv-val accept: 4
+here refuse, spirv-val refuse: 2140
+capability mutants: 54 accepted by both, 246 refused by both, 0 refused only by spirv-val, 0 only here
 refused only by spirv-val, most frequent reasons:
-     3 error: line _ Structure member _ at offset _ is not aligned to _ Instantiated via _ in the StorageBuffer stora
-     3 error: line _ NonWritable decoration on target <id> _ must be a memory object declaration
+     4 error: line _ Structure member _ at offset _ is not aligned to _ Instantiated via _ in the StorageBuffer stora
+     4 error: line _ NonWritable decoration on target <id> _ must be a memory object declaration
+     2 error: line _ Array stride _ must satisfy alignment _ Instantiated via _ in the StorageBuffer storage class us
      2 error: line _ ID _, member _ decorated with Offset multiple times is not allowed.
      1 error: line _ Block decoration on target <id> _ must be a structure type
      1 error: line _ ID _ decorated with RelaxedPrecision multiple times is not allowed.
      1 error: line _ ID _ decorated with DescriptorSet multiple times is not allowed.
+     1 error: line _ All OpVariable instructions in a function must be the first instructions in the first block.
      1 error: line _ [VUID-Position-Position-_ Vulkan spec allows BuiltIn Position to be used only with Vertex, Tesse
      1 error: line _ OpLine Target <id> _ is not an OpString.
-     1 error: line _ ID _ decorated with Binding multiple times is not allowed.
-     1 error: line _ OpMemberName Member <id> _ index is larger than Type <id> _s member count.
+     1 error: line _ Invalid extended instruction import _
      1 error: line _ ID _, member _ decorated with NonReadable multiple times is not allowed.
-     1 error: line _ Array stride _ must satisfy alignment _ Instantiated via _ in the StorageBuffer storage class us
+rc=1
 
 == sum
-here accept, spirv-val accept: 945
-here accept, spirv-val refuse: 57
-here refuse, spirv-val accept: 7
-here refuse, spirv-val refuse: 6491
+here accept, spirv-val accept: 960
+here accept, spirv-val refuse: 58
+here refuse, spirv-val accept: 8
+here refuse, spirv-val refuse: 6474

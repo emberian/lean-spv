@@ -5,7 +5,7 @@ paper = "lean-spv-preprint.typ"
 
 [repo.lean-spv]
 path = "."
-rev = "f0aab71"
+rev = "05fa8a6"
 
 # Numbers that are not findings.
 [allow]
@@ -13,205 +13,733 @@ rev = "f0aab71"
 "2.0" = "licence version"
 "5.6" = "model name"
 "2026" = "date of the searches"
-"64" = "word size, exponent of the field polynomial"
+"64" = "word size, exponent of the field polynomial, shift distance"
 "31" = "exponent in the stated bound"
 "16" = "word size; the 16 remaining verdicts are checked as a difference"
+"32" = "word size, lanes of a subgroup"
+"05" = "first digits of the name of the commit"
 
 [[count]]
 files = ["*.lean"]
-what = "files"
-expect = 148
-text = ["148 Lean files"]
+what = 'files'
+expect = 162
+text = ["162 Lean files"]
+
 [[count]]
 files = ["*.lean"]
 except = ["*Generated*"]
-what = "lines"
+what = 'lines'
 round = 3
-expect = 41000
-text = ["about 41,000 lines outside the generated tables"]
+expect = 50000
+text = ["about 50,000 lines outside the generated tables"]
+
 [[count]]
 files = ["*.lean"]
 what = '^(?:private |protected |@\[[^\]]*\] *)*(?:theorem|lemma) '
-expect = 1906
-text = ["1,906 theorems and lemmas"]
+expect = 2232
+text = ["2,232 theorems and lemmas"]
+
 [[count]]
 files = ["LeanSpv/Memory/*.lean"]
 what = '^(?:litmus|#tooth) '
 expect = 149
 text = ["149 checked litmus verdicts"]
+
+[[count]]
+files = ["LeanSpv/Memory/Litmus/Khronos.lean"]
+what = '^litmus '
+expect = 15
+text = ["[`Khronos`], [15], [23]"]
+
+[[count]]
+files = ["LeanSpv/Memory/Litmus/Khronos.lean"]
+what = '^#tooth '
+expect = 23
+text = ["[`Khronos`], [15], [23]"]
+
+[[count]]
+files = ["LeanSpv/Memory/Litmus/Compute.lean"]
+what = '^litmus '
+expect = 14
+text = ["[`Compute`], [14], [23]"]
+
+[[count]]
+files = ["LeanSpv/Memory/Litmus/Compute.lean"]
+what = '^#tooth '
+expect = 23
+text = ["[`Compute`], [14], [23]"]
+
+[[count]]
+files = ["LeanSpv/Memory/Litmus/Dat3MAtomic.lean"]
+what = '^litmus '
+expect = 17
+text = ["[`Dat3MAtomic`], [17], [16]"]
+
+[[count]]
+files = ["LeanSpv/Memory/Litmus/Dat3MAtomic.lean"]
+what = '^#tooth '
+expect = 16
+text = ["[`Dat3MAtomic`], [17], [16]"]
+
+[[count]]
+files = ["LeanSpv/Memory/Litmus/Dat3MBarrier.lean"]
+what = '^litmus '
+expect = 9
+text = ["[`Dat3MBarrier`], [9], [13]"]
+
+[[count]]
+files = ["LeanSpv/Memory/Litmus/Dat3MBarrier.lean"]
+what = '^#tooth '
+expect = 13
+text = ["[`Dat3MBarrier`], [9], [13]"]
+
+[[count]]
+files = ["LeanSpv/Memory/Litmus/Aliasing.lean"]
+what = '^litmus '
+expect = 6
+text = ["[`Aliasing`], [6], [11]"]
+
+[[count]]
+files = ["LeanSpv/Memory/Litmus/Aliasing.lean"]
+what = '^#tooth '
+expect = 11
+text = ["[`Aliasing`], [6], [11]"]
+
+[[count]]
+files = ["LeanSpv/Memory/Litmus/Instances.lean"]
+what = '^litmus '
+expect = 2
+text = ["[`Instances`], [2], [0]"]
+
+[[count]]
+files = ["LeanSpv/Memory/Litmus/Instances.lean"]
+what = '^#tooth '
+expect = 0
+text = ["[`Instances`], [2], [0]"]
+
 [[count]]
 files = ["LeanSpv/Binary/ValidateTeeth.lean"]
 what = '^theorem \w+_refused : acceptedBefore '
-expect = 5
-text = ["gives five malformed binaries"]
+expect = 8
+text = ["gives eight malformed binaries"]
+
 [[count]]
 files = ["LeanSpv/Verify/VerifiedKernels.lean"]
 what = '^theorem \w+_verified '
 expect = 5
 text = ["Five kernels, compiled from GLSL"]
 
+[[count]]
+files = ["vendor/khronos/spirv.core.grammar.json"]
+what = '"opname" *:'
+expect = 899
+text = ["899 instructions with their operands"]
+
+[[count]]
+files = ["LeanSpv/Cfg/FastFacts.lean", "LeanSpv/Cfg/FastSig.lean", "LeanSpv/Cfg/FastRules.lean", "LeanSpv/Cfg/FastSound.lean"]
+what = 'lines'
+round = 2
+expect = 2700
+text = ["about 2,700 lines, more than three times"]
+
+[[decl]]
+name = "decodeBytes_encodeBytes"
+file = "LeanSpv/Binary/RoundTrip.lean"
+contains = ["(e : ByteOrder)", "decodeBytes (encodeBytes e m) = .ok (e, m)"]
+
 [[decl]]
 name = "decodeWords_encodeWords"
 file = "LeanSpv/Binary/RoundTrip.lean"
 contains = ["RawModuleWf m", "decodeWords (encodeWords m) = .ok m"]
+
+[[decl]]
+name = "decodeWords_isOk_iff"
+file = "LeanSpv/Binary/RoundTrip.lean"
+contains = ["(∃ m, decodeWords ws = .ok m) ↔ ∃ m, RawModuleWf m ∧ encodeWords m = ws"]
+
+[[decl]]
+name = "decodeWords_sound"
+file = "LeanSpv/Binary/RoundTrip.lean"
+contains = ["decodeWords ws = .ok m", "encodeWords m = ws ∧ RawModuleWf m"]
+
 [[decl]]
 name = "encodeWords_injective"
 file = "LeanSpv/Binary/RoundTrip.lean"
 contains = ["encodeWords a = encodeWords b", "a = b"]
+
 [[decl]]
-name = "checkStructuredCfg_sound"
-file = "LeanSpv/Cfg/StructuredCfg.lean"
-contains = ["StructurallyValid g"]
+name = "validate_sound"
+file = "LeanSpv/Binary/Validate.lean"
+
 [[decl]]
-name = "checkStructuredCfg_iff"
-file = "LeanSpv/Cfg/StructuredCfg.lean"
-contains = ["certified g = true", "checkStructuredCfg g = true ↔ StructurallyValid g"]
+name = "ValidVulkanComplete"
+file = "LeanSpv/Binary/ValidateComplete.lean"
+contains = ["vulkan : ValidVulkanView m v", "ordered : GlobalsOrdered v", "structured : ∀ f ∈ v.functions, f.blocks ≠ [] → StructurallyValid (ofFunction f)", "ssa : ∀ f ∈ v.functions, f.blocks ≠ [] → SsaValid v f", "phis : ∀ f ∈ v.functions, f.blocks ≠ [] → phisComplete (ofFunction f)", "∀ i ∈ b.body ++ [b.terminator], InstTyped", "recursion : NoRecursion v", "locals : ∀ f ∈ v.functions, ∀ b ∈ f.blocks.drop 1, ∀ i ∈ b.body, i.op ≠ .OpVariable"]
+
 [[decl]]
 name = "validateVulkanComplete_sound"
 file = "LeanSpv/Binary/ValidateComplete.lean"
 contains = ["validateVulkanComplete m = .ok r", "ValidVulkanComplete m r.view"]
+
 [[decl]]
-name = "ValidVulkanComplete"
-file = "LeanSpv/Binary/ValidateComplete.lean"
-contains = ["StructurallyValid", "SsaValid", "phisComplete", "InstTyped", "NoRecursion"]
+name = "acquireMakeAvailable_refused"
+file = "LeanSpv/Binary/ValidateTeeth.lean"
+contains = ["acceptedBefore acquireMakeAvailable = true", ".OpControlBarrier"]
+
 [[decl]]
-name = "exec_mono"
-file = "LeanSpv/Simt/Hierarchy.lean"
-contains = ["p.weakensTo q = true", "s''.core = s'.core"]
+name = "atomicInvocationScope_refused"
+file = "LeanSpv/Binary/ValidateTeeth.lean"
+contains = ["acceptedBefore atomicInvocationScope = true", ".OpAtomicIAdd"]
+
 [[decl]]
-name = "safe_of_safe_sso"
-file = "LeanSpv/Simt/Hierarchy.lean"
-contains = ["Safe SSO env prog s", "Safe p env prog s"]
+name = "crossBranch_refused"
+file = "LeanSpv/Binary/ValidateTeeth.lean"
+contains = ["acceptedBefore crossBranch = true", "BranchToContinue"]
+
 [[decl]]
-name = "hierarchy_strict"
-file = "LeanSpv/Simt/Litmus.lean"
-contains = ["NotSub SM CM ∧ NotSub SCF SM ∧ NotSub SSO SCF"]
+name = "phiMissingPredecessor_refused"
+file = "LeanSpv/Binary/ValidateTeeth.lean"
+contains = ["acceptedBefore phiMissingPredecessor = true", "WellFormed"]
+
 [[decl]]
-name = "coherence_iff_eventLevel"
-file = "LeanSpv/Memory/DrfTheorems.lean"
-contains = ["Uniform ex", "↔"]
+name = "phiType_refused"
+file = "LeanSpv/Binary/ValidateTeeth.lean"
+contains = ["acceptedBefore phiType = true", ".int 64 false", ".int 32 false"]
+
+[[decl]]
+name = "useNotDominated_refused"
+file = "LeanSpv/Binary/ValidateTeeth.lean"
+contains = ["acceptedBefore useNotDominated = true", "notDominated"]
+
+[[decl]]
+name = "variableInLoop_refused"
+file = "LeanSpv/Binary/ValidateTeeth.lean"
+contains = ["acceptedBefore variableInLoop = true", ".localVariable"]
+
+[[decl]]
+name = "wrongStorageClass_refused"
+file = "LeanSpv/Binary/ValidateTeeth.lean"
+contains = ["acceptedBefore wrongStorageClass = true", ".accessChain"]
+
+[[decl]]
+name = "DomRel.Correct.unique"
+file = "LeanSpv/Cfg/Dominance.lean"
+contains = ["d = e"]
+
+[[decl]]
+name = "checkStructuredCfgFast_iff"
+file = "LeanSpv/Cfg/FastSound.lean"
+contains = ["(g : Fn ι) : checkStructuredCfgFast g = true ↔ StructurallyValid g"]
+
+[[decl]]
+name = "violations_eq_nil_iff"
+file = "LeanSpv/Cfg/FastSound.lean"
+contains = ["violations g = [] ↔ StructurallyValid g"]
+
+[[decl]]
+name = "solve_spec"
+file = "LeanSpv/Cfg/Solve.lean"
+contains = ["testBit i = true ↔ ¬ Leaves es i e.key"]
+
+[[decl]]
+name = "StructurallyValid"
+file = "LeanSpv/Cfg/StructuredCfg.lean"
+contains = ["WellFormed g ∧ ∃ d : DomRel, d.Correct g ∧ Rules.All g d ∧ Rules.StructurallyAcyclic g d"]
+
+[[decl]]
+name = "bypassMerge_violations"
+file = "LeanSpv/Cfg/Teeth.lean"
+contains = ["violations bypassMerge = [\"BranchesBetweenConstructs\"]"]
+
+[[decl]]
+name = "irreducible_violations"
+file = "LeanSpv/Cfg/Teeth.lean"
+contains = ["violations irreducible = [\"StructurallyAcyclic\"]"]
+
+[[decl]]
+name = "emitSimtBytes_sound"
+file = "LeanSpv/Emit/EmitLiftSound.lean"
+contains = ["emitSimtBytes i g opts = .ok bs", "decodeBytes bs = .ok (.little, m)"]
+
+[[decl]]
+name = "welded_ends"
+file = "LeanSpv/Emit/WeldSound.lean"
+contains = ["welded order i g k = true", "Ends"]
+
+[[decl]]
+name = "welded_finishes"
+file = "LeanSpv/Emit/WeldSound.lean"
+contains = ["welded order i g k = true", "Finishes"]
+
+[[decl]]
+name = "u32_scan_misses_depletion"
+file = "LeanSpv/Examples/Wave32BinPrefix.lean"
+
+[[decl]]
+name = "memorySemantics_agrees"
+file = "LeanSpv/Grammar/CoreAgreement.lean"
+contains = ["\"UniformMemory\"", "\"MakeAvailable\", \"MakeVisible\""]
+
+[[decl]]
+name = "run_sound"
+file = "LeanSpv/Lift/RunSound.lean"
+contains = ["Simt.Exec SSO", "s'.core.mem = mem'"]
+
+[[decl]]
+name = "atomic_semantics_ok"
+file = "LeanSpv/Lift/SemanticsOk.lean"
+contains = ["semanticsOk (atomicEvent k s", "= true"]
+
+[[decl]]
+name = "barrier_semantics_ok"
+file = "LeanSpv/Lift/SemanticsOk.lean"
+contains = ["semanticsOk (atomicEvent (.controlBarrier d x) s", "= true"]
+
+[[decl]]
+name = "Dominates.of_sdom"
+file = "LeanSpv/Lift/SsaValidate.lean"
+contains = ["SDom g a b", "Reachable g b", "Dominates g a b"]
+
 [[decl]]
 name = "checkVulkanExec_iff"
 file = "LeanSpv/Memory/Decide.lean"
 contains = ["checkVulkanExec ex = true ↔ VulkanConsistent ex ∧ VulkanRaceFree ex"]
+
 [[decl]]
-name = "epoch_disjoint_dispatch_raceFree_and_deterministic"
-file = "LeanSpv/Vulkan/Confluence.lean"
-contains = ["Instr.fullBarrier", "EpochDisjoint D R ex", "¬ HasDataRace ex"]
+name = "aliased_read_races"
+file = "LeanSpv/Memory/DrfTheorems.lean"
+contains = ["¬ ex.sref w r", "ex.AVDEVICE a → ¬ ex.hb w a", "ex.dr w r"]
+
 [[decl]]
-name = "kernel_sound"
-file = "LeanSpv/Verify/KernelSound.lean"
-contains = ["CompilesTo ws en", "Certified D M dec part O", "∀ pol", "¬ HasDataRace ex"]
+name = "atomicAdd_tickets"
+file = "LeanSpv/Memory/DrfTheorems.lean"
+contains = ["AtomicCounter ex S", "→ m = m'"]
+
 [[decl]]
-name = "subgroupReduce_verified"
-file = "LeanSpv/Verify/VerifiedKernels.lean"
-contains = ["Fin 64 → UInt32", "Validates", "¬ HasDataRace ex"]
+name = "atomic_rmw_chain_total_unique"
+file = "LeanSpv/Memory/DrfTheorems.lean"
+contains = ["AtomicCounter ex S", "l.Nodup"]
+
 [[decl]]
-name = "lthashReduce_verified"
-file = "LeanSpv/Verify/VerifiedKernels.lean"
-contains = ["Validates", "¬ HasDataRace ex"]
+name = "coherence_iff_eventLevel"
+file = "LeanSpv/Memory/DrfTheorems.lean"
+contains = ["Uniform ex", "↔ Rel.Acyclic (ex.locord ∪ ex.rf' ∪ ex.frEvent ∪ ex.asmo)"]
+
 [[decl]]
-name = "fissionScan_verified"
-file = "LeanSpv/Verify/VerifiedKernels.lean"
-contains = ["Fin 128 → UInt32", "Validates", "¬ HasDataRace ex", "word (FissionScan.umin (start.toBitVec + FissionScan.feesBefore fee i) cap.toBitVec)", "(start.toNat + (FissionScan.feeList fee i).sum < 2 ^ 32 →"]
+name = "controlBarrier_noRace"
+file = "LeanSpv/Memory/DrfTheorems.lean"
+contains = ["MadeAvailable ex e₁ b₁", "MadeVisible ex e₂ b₂", "¬ ex.dr e₁ e₂ ∧ ¬ ex.dr e₂ e₁"]
+
 [[decl]]
-name = "gf2_64Butterfly_verified"
-file = "LeanSpv/Verify/VerifiedKernels.lean"
-contains = ["Fin 32 → BitVec 64", "Validates", "¬ HasDataRace ex", "Gf2_64.gfMul"]
+name = "controlBarrier_synchronizes_workgroup"
+file = "LeanSpv/Memory/DrfTheorems.lean"
+contains = ["AcrossBarrier ex c e₁ b₁ b₂ e₂", "ex.hb e₁ e₂"]
+
 [[decl]]
-name = "blake3Compress_verified"
-file = "LeanSpv/Verify/VerifiedKernels.lean"
-contains = ["Validates", "¬ HasDataRace ex", "Blake3.compress"]
+name = "read_from_last_write"
+file = "LeanSpv/Memory/DrfTheorems.lean"
+contains = ["ex.locord w' w ∨ ex.locord r w'", "ex.rfAt c w r"]
+
 [[decl]]
-name = "u32_scan_misses_depletion"
-file = "LeanSpv/Examples/Wave32BinPrefix.lean"
+name = "rmw_atomicity"
+file = "LeanSpv/Memory/DrfTheorems.lean"
+contains = ["ex.asmo w w'", "ex.asmo w' m", "False"]
+
+[[decl]]
+name = "FlatSbpfProg"
+file = "LeanSpv/Sbpf/Flat.lean"
+
+[[decl]]
+name = "FinalRecord"
+file = "LeanSpv/Sbpf/FlatBinary.lean"
+contains = ["status", "Status.outOfCu", "s.regs", "s.mem i"]
+
+[[decl]]
+name = "compileFlatSbpfBytes_vulkan_refines_flat"
+file = "LeanSpv/Sbpf/FlatBinary.lean"
+contains = ["(hv : p.Verified)", "compileFlatSbpfBytes p opts = .ok bs", "decodeBytes bs = .ok (.little, m) ∧ validateVulkanComplete m = .ok ⟨m, v, .ofView v⟩ ∧ ValidVulkanComplete m v ∧ Lift.lift v = .ok k", "0 < n →", "Safe pol", "(∀ pol, ∃ R ex, VulkanDispatchExec pol D R ex)", "¬ Memory.HasDataRace ex", "∀ w, w < numWg → ∀ u, u < 32 →", "(p.eval (inputs w u))"]
+
+[[decl]]
+name = "Fits"
+file = "LeanSpv/Sbpf/Inline.lean"
+contains = ["p.insts.size * p.code.size ≤ maxCode", "p.memWords + spills p.insts ≤ maxMem"]
+
+[[decl]]
+name = "fits_of_bounds"
+file = "LeanSpv/Sbpf/InlineSound.lean"
+contains = ["p.callFree = true", "p.Fits"]
+
+[[decl]]
+name = "inline_refines"
+file = "LeanSpv/Sbpf/InlineSound.lean"
+contains = ["p.Verified", "p.Fits", "Same p (p.eval s) (p.inline.eval s)"]
+
+[[decl]]
+name = "structurizeSbpf_ids"
+file = "LeanSpv/Sbpf/Size.lean"
+contains = ["≤ 1740 * p.code.size + 2000"]
+
+[[decl]]
+name = "compileSbpf_refines_sbpf"
+file = "LeanSpv/Sbpf/Soundness.lean"
+contains = ["Exec pol env (compileSbpfWave32 p)", "eval p (inputs u)"]
+
+[[decl]]
+name = "structurize_refines"
+file = "LeanSpv/Sbpf/StructurizeSound.lean"
+contains = ["(hu : ∀ i ∈ p.code.toList, i.user = true)", "(hs : p.code.size < 2 ^ 31)", "(s : SbpfInit) : Agree (p.eval s) (eval (structurizeSbpf p) s)"]
+
+[[decl]]
+name = "fallThrough_reconverges"
+file = "LeanSpv/Simt/ControlLitmus.lean"
+contains = ["Exec SSO env fallThrough", "Exec SSO env fallToDefault", "bothCounted s = true"]
+
+[[decl]]
+name = "exec_mono"
+file = "LeanSpv/Simt/Hierarchy.lean"
+contains = ["p.weakensTo q = true", "s''.core = s'.core"]
+
+[[decl]]
+name = "participants_stable"
+file = "LeanSpv/Simt/Hierarchy.lean"
+contains = ["s.core.aligned d k = true", "s'.core.atSite d k' u = false"]
+
+[[decl]]
+name = "safe_of_safe_sso"
+file = "LeanSpv/Simt/Hierarchy.lean"
+contains = ["Safe SSO env prog s", "Safe p env prog s"]
+
+[[decl]]
+name = "fig1Flat_all"
+file = "LeanSpv/Simt/Litmus.lean"
+contains = ["Exec SSO env fig1Flat", "fig1Outcome 2 s = true"]
+
+[[decl]]
+name = "fig1_all"
+file = "LeanSpv/Simt/Litmus.lean"
+contains = ["Exec SSO env fig1", "fig1Outcome 1 s = true"]
+
+[[decl]]
+name = "hierarchy_strict"
+file = "LeanSpv/Simt/Litmus.lean"
+contains = ["NotSub SM CM ∧ NotSub SCF SM ∧ NotSub SSO SCF"]
+
+[[decl]]
+name = "signed_index_teeth"
+file = "LeanSpv/Simt/MemoryLitmus.lean"
+contains = ["element false (.u8 0xFF) = some (.ok (.scalar (.ptr ⟨.storageBuffer, 0, 255, .u8⟩)))", "element true (.u8 0xFF) = some (.ub .outOfBoundsAccess)"]
+
+[[decl]]
+name = "Exec"
+file = "LeanSpv/Simt/SimtStep.lean"
+
+[[decl]]
+name = "Safe"
+file = "LeanSpv/Simt/SimtStep.lean"
+contains = ["Exec pol env prog s tr s' → s'.core.ub = none"]
+
+[[decl]]
+name = "mayReach"
+file = "LeanSpv/Simt/SimtStep.lean"
+
+[[decl]]
+name = "empty_hash"
+file = "LeanSpv/Verify/Blake3.lean"
+contains = ["compress iv"]
+
+[[decl]]
+name = "Ownership"
+file = "LeanSpv/Verify/Epochs.lean"
+
+[[decl]]
+name = "bufferBarrier_races"
+file = "LeanSpv/Verify/FissionScanTeeth.lean"
+contains = ["CompilesTo FissionBufferBarrier.words", "HasDataRace", "= 0"]
+
+[[decl]]
+name = "noBarrier_races"
+file = "LeanSpv/Verify/FissionScanTeeth.lean"
+contains = ["CompilesTo FissionNoBarrier.words", "HasDataRace", "= 0"]
+
 [[decl]]
 name = "gfMul_unique"
 file = "LeanSpv/Verify/Gf2_64.lean"
 contains = ["IsProduct a b r", "r = gfMul a b"]
+
+[[decl]]
+name = "Certified.inhabited"
+file = "LeanSpv/Verify/Inhabited.lean"
+contains = ["(h : Certified D M dec part O)", "(hs : Scheduled D M dec σ) (pol : SimtStepPolicy) : ∃ R ex, VulkanDispatchExec pol D R ex"]
+
+[[decl]]
+name = "Certified"
+file = "LeanSpv/Verify/KernelSound.lean"
+contains = ["meets", "owned", "Meets"]
+
+[[decl]]
+name = "kernel_sound"
+file = "LeanSpv/Verify/KernelSound.lean"
+contains = ["CompilesTo ws en", "D.prog = en.prog", "Certified D M dec part O", "decodeWords ws = .ok m ∧ ValidVulkanComplete m v", "∀ pol", "¬ HasDataRace ex"]
+
+[[decl]]
+name = "Separate"
+file = "LeanSpv/Verify/Separate.lean"
+contains = ["disjoint", "ends", "solo"]
+
+[[decl]]
+name = "blake3Compress_inhabited"
+file = "LeanSpv/Verify/VerifiedKernels.lean"
+contains = ["(pol : SimtStepPolicy)", "VulkanDispatchExec pol"]
+
+[[decl]]
+name = "blake3Compress_verified"
+file = "LeanSpv/Verify/VerifiedKernels.lean"
+contains = ["CompilesTo", "¬ HasDataRace ex", "Blake3.compress"]
+
+[[decl]]
+name = "fissionScan_inhabited"
+file = "LeanSpv/Verify/VerifiedKernels.lean"
+contains = ["(pol : SimtStepPolicy)", "VulkanDispatchExec pol"]
+
+[[decl]]
+name = "fissionScan_verified"
+file = "LeanSpv/Verify/VerifiedKernels.lean"
+contains = ["Fin 128 → UInt32", "CompilesTo", "¬ HasDataRace ex", "word (FissionScan.umin (start.toBitVec + FissionScan.feesBefore fee i) cap.toBitVec)", "(start.toNat + (FissionScan.feeList fee i).sum < 2 ^ 32 →"]
+
+[[decl]]
+name = "gf2_64Butterfly_inhabited"
+file = "LeanSpv/Verify/VerifiedKernels.lean"
+contains = ["(pol : SimtStepPolicy)", "VulkanDispatchExec pol"]
+
+[[decl]]
+name = "gf2_64Butterfly_verified"
+file = "LeanSpv/Verify/VerifiedKernels.lean"
+contains = ["Fin 32 → BitVec 64", "CompilesTo", "¬ HasDataRace ex", "Gf2_64.gfMul"]
+
+[[decl]]
+name = "lthashReduce_inhabited"
+file = "LeanSpv/Verify/VerifiedKernels.lean"
+contains = ["(pol : SimtStepPolicy)", "VulkanDispatchExec pol"]
+
+[[decl]]
+name = "lthashReduce_verified"
+file = "LeanSpv/Verify/VerifiedKernels.lean"
+contains = ["CompilesTo", "¬ HasDataRace ex", "LtHashReduce.low v =", "LtHashReduce.high v ="]
+
+[[decl]]
+name = "subgroupReduce_inhabited"
+file = "LeanSpv/Verify/VerifiedKernels.lean"
+contains = ["(pol : SimtStepPolicy)", "VulkanDispatchExec pol"]
+
+[[decl]]
+name = "subgroupReduce_verified"
+file = "LeanSpv/Verify/VerifiedKernels.lean"
+contains = ["(x : Fin 64 → UInt32)", "CompilesTo SubgroupReduce.words SubgroupReduce.entry", "¬ HasDataRace ex", "R.out SubgroupReduce.sumAt = ((List.finRange 64).map x).sum.toUInt64"]
+
 [[decl]]
 name = "allReduce_exec"
 file = "LeanSpv/Vulkan/AllReduceExec.lean"
-contains = ["VulkanDispatchExec SSO"]
+contains = ["(pol : SimtStepPolicy)", "VulkanDispatchExec pol (dispatch x) R plan.exec"]
+
 [[decl]]
-name = "noBarrier_races"
-file = "LeanSpv/Verify/FissionScanTeeth.lean"
-contains = ["CompilesTo", "HasDataRace"]
+name = "epoch_disjoint_dispatch_raceFree_and_deterministic"
+file = "LeanSpv/Vulkan/Confluence.lean"
+contains = ["Instr.fullBarrier", "EpochDisjoint D R ex", "¬ HasDataRace ex", "(ex.ev r).readVal = (ex.ev w).writtenVal"]
+
 [[decl]]
-name = "bufferBarrier_races"
-file = "LeanSpv/Verify/FissionScanTeeth.lean"
-contains = ["CompilesTo", "HasDataRace"]
+name = "tickets"
+file = "LeanSpv/Vulkan/Counter.lean"
+contains = ["(pol : SimtStepPolicy)", "→ m = m'"]
+
 [[decl]]
-name = "structurize_refines"
-file = "LeanSpv/Sbpf/StructurizeSound.lean"
-contains = ["i.user = true", "p.code.size < 2 ^ 31", "≤ 2 ^ 32", "Agree (p.eval s) (eval (structurizeSbpf p) s)"]
+name = "VulkanDispatchExec"
+file = "LeanSpv/Vulkan/Dispatch.lean"
+contains = ["SiteExec pol (D.env w g) D.prog (D.start w g) (R.trace w g) (R.sites w g) (R.final w g)", "aligned : ∀ w g g', R.sites w g = R.sites w g'", "ex.events = toGraph (D.graph R)", "ex.layout = .distinct", "consistent : VulkanConsistent ex"]
+
 [[decl]]
-name = "compileFlatSbpfBytes_vulkan_refines_flat"
-file = "LeanSpv/Sbpf/FlatBinary.lean"
-contains = ["p.Verified", "p.Fits", "compileFlatSbpfBytes p opts = .ok bs", "decodeBytes bs = .ok (.little, m)", "validateVulkan m = .ok v", "Safe pol", "¬ Memory.HasDataRace ex", "∀ w, w < numWg → ∀ u, u < 32 →", "(p.eval (inputs w u))"]
+name = "read_justified"
+file = "LeanSpv/Vulkan/Dispatch.lean"
+contains = ["ex.init", "writtenByte"]
+
+[[decl]]
+name = "vulkanDispatch_mono"
+file = "LeanSpv/Vulkan/Dispatch.lean"
+contains = ["p.weakensTo q = true", "R'.out = R.out", "VulkanDispatchExec q D R' ex"]
+
+[[decl]]
+name = "Meets"
+file = "LeanSpv/Vulkan/LaneRun.lean"
+contains = ["finish", "joins", "reaches", "once", "full"]
+
+[[decl]]
+name = "Lock.progress"
+file = "LeanSpv/Vulkan/Lockstep.lean"
+contains = ["∃ t, (c.threads t).running = true ∧ c.aligned (c.threads t).dyn (c.threads t).pc = true"]
+
+[[decl]]
+name = "failed_cas_exec"
+file = "LeanSpv/Vulkan/Teeth.lean"
+contains = ["(pol : SimtStepPolicy)", "VulkanDispatchExec pol (casDispatch relaxed) R (cas relaxed).exec"]
+
+[[decl]]
+name = "failed_cas_release"
+file = "LeanSpv/Vulkan/Teeth.lean"
+contains = ["¬ VulkanConsistent (cas release).exec"]
+
+[[decl]]
+name = "timed_consistent"
+file = "LeanSpv/Vulkan/Timed.lean"
+contains = ["Timed ex τ", "VulkanConsistent ex"]
 
 [[source]]
 file = "README.md"
-match = ["functions of up to 350 blocks take seconds", "Time grows with the cube of the number of blocks", "An instruction without a typing rule (images, matrices, ray queries, cooperative matrices) is refused", "The alignment and overlap of block members and the limits of a device are not checked"]
-text = ["Functions of up to 350 blocks take seconds", "excludes images, matrices, ray queries and cooperative matrices", "alignment and overlap of block members, and the limits of a device"]
+match = ["An instruction without a typing rule (images, matrices, ray queries, cooperative matrices) is refused", "The alignment and overlap of block members and the limits of a device are not checked"]
+text = ["excludes images, matrices, ray queries and cooperative matrices", "the alignment and overlap of block members, and the limits of a device"]
+
 [[source]]
 file = "README.md"
-match = ["| subgroupReduce_verified | 2 waves of 32, subgroupAdd and shared memory | the sum of 64 words |", "| lthashReduce_verified | 4 waves of 32 | the sum of four partial LtHashes, as 16-bit integers |", "| fissionScan_verified | 4 waves of 32, exclusive scan, shared totals, barrier, reduction | the saturating fee accumulator each of 128 transactions starts from; the same as in-order processing if the sum fits 32 bits |", "| gf2_64Butterfly_verified | 32 lanes", "| blake3Compress_verified | 32 lanes, 7 unrolled rounds |"]
+match = ["| subgroupReduce_verified | 2 waves of 32, subgroupAdd and shared memory | the sum of 64 words |", "| lthashReduce_verified | 4 waves of 32 | the sum of four partial LtHashes, as 16-bit integers |", "| fissionScan_verified | 4 waves of 32, exclusive scan, shared totals, barrier, reduction | the saturating fee accumulator each of 128 transactions starts from; the same as in-order processing if the sum fits 32 bits |", "| gf2_64Butterfly_verified | 32 lanes", "| blake3Compress_verified | 32 lanes, 7 "]
 text = ["[2 subgroups of 32], [the sum of 64 words", "[4 subgroups of 32], [the sum of four partial lattice hashes, as vectors of 16-bit integers]", "for each of 128 transactions", "if the sum fits in 32 bits", "[32 lanes], [32 butterflies"]
+
+[[source]]
+file = "LeanSpv/Binary/Encode.lean"
+match = ["structure RawModuleWf (m : RawModule) : Prop where", "bound_pos : 0 < m.header.bound", "schema_eq : m.header.schema = 0", "inst_size : ∀ i ∈ m.insts, i.operands.size + 1 < 65536"]
+text = ["bound_pos : 0 < m.header.bound schema_eq : m.header.schema = 0 inst_size : ∀ i ∈ m.insts, i.operands.size + 1 < 65536"]
+
+[[source]]
+file = "LeanSpv/Simt/SimtStep.lean"
+match = ["| entry (label : Id)", "| step (parent : Dyn) (label : Id)", "| merge (header : Dyn) (label : Id)", "| cont (iter : Dyn) (label : Id)", "| call (caller : Dyn) (pc : Nat) (label : Id)"]
+text = ["| entry (label : Id) | step (parent : Dyn) (label : Id) | merge (header : Dyn) (label : Id) | cont (iter : Dyn) (label : Id) | call (caller : Dyn) (pc : Nat) (label : Id)"]
+
 [[source]]
 file = "LeanSpv/Simt/SubgroupOps.lean"
 match = ["subgroups of up to 128 lanes are"]
-text = ["threads of up to 128 lanes"]
+text = ["a set of up to 128 lanes", "subgroups of up to 128 lanes are covered"]
+
+[[source]]
+file = "LeanSpv/Simt/MemoryLitmus.lean"
+match = ["the bits 0xFF are element 255 for an unsigned index and out of bounds for a signed one, in an array of any length"]
+text = ["is element 255 of an array if the index is an unsigned"]
+
+[[source]]
+file = "README.md"
+match = ["a function of 1,742 blocks takes about a second, one of 6,127 blocks about 20"]
+text = ["A function of 1,742 blocks now takes about a second, and one of 6,127 blocks about 20"]
+
+[[source]]
+file = "README.md"
+match = ["It needs a program without atomics, accesses to whole composites, OpMemoryBarrier and subgroup-scope control barriers"]
+text = ["A steady program has no atomics, no accesses to whole composites, no memory barriers apart from control barriers, and no control barriers of subgroup scope"]
+
+[[source]]
+file = "LeanSpv/Lift/LiftModule.lean"
+match = ["Otherwise accesses are non-private, Coherent ones are made available and visible at queue-family scope, and Workgroup ones at workgroup scope", "| .workgroup => return { scope := .workgroup, sem := flag }", "| _ => return if info.coherent then { scope := .queueFamily, sem := flag } else {}"]
+text = ["[`GLSL450`], [`Workgroup` variable], [available or visible at workgroup scope]", "[`GLSL450`], [buffer declared `Coherent`], [available or visible at queue-family scope]", "[`GLSL450`], [any other buffer], [none]"]
+
+[[source]]
+file = "LeanSpv/Memory/Litmus/Compute.lean"
+match = ["#tooth shared_barrier_unavailable : AlwaysRacy", "litmus shared_barrier_avvis : Allowed", "#tooth shared_barrier_avOnly : AlwaysRacy", "litmus mixed_size_read : Allowed", "#tooth mixed_size_atomics : Racy"]
+text = ["every consistent execution in which the message arrives has a data race (#thm(\"shared_barrier_unavailable\"))", "it is allowed and race-free (#thm(\"shared_barrier_avvis\"))", "the race is back (#thm(\"shared_barrier_avOnly\"))", "is allowed (#thm(\"mixed_size_read\"))", "and race (#thm(\"mixed_size_atomics\"))"]
+
+[[source]]
+file = "LeanSpv/Verify/KernelTeeth.lean"
+match = ["namespace DivergentBarrier", "theorem undefined : CompilesTo words entry", "∀ p ∈ [CM, SM, SCF, SSO], ¬ Safe p (dispatch.env 0 g)", "namespace InactiveShuffle", ".taintedPoison"]
+text = ["#thm(\"DivergentBarrier.undefined\") is about a shader", "undefined under all four policies", "#thm(\"InactiveShuffle.undefined\") is about one"]
+
+[[source]]
+file = "LeanSpv/Verify/Separate.lean"
+match = ["theorem sound (h : Separate D c q G)"]
+text = ["what the solo runs left (#thm(\"Separate.sound\"))"]
+
 [[source]]
 file = "LeanSpv/Vulkan/Dispatch.lean"
 match = ["No two bindings of the dispatch alias", "Every subgroup executes the program to its end", "every invocation takes part in each"]
 text = ["Bindings are assumed not to alias"]
+
+[[source]]
+file = "LeanSpv/Verify/Blake3Compress.lean"
+match = ["so the binary has 134 blocks", "(K := fun _ => 1653)"]
+text = ["shader of @kernels has 134 blocks: seven rounds", "Its binary has 134 blocks", "makes 1,653 steps"]
+
 [[source]]
 file = "README.md"
-match = ["Not proved: that the check accepts every compiled program", "64-bit loads and stores of one memory window; no calls, syscalls or narrower accesses"]
-text = ["That the checker accepts every compiled program", "no calls, no system calls and no narrower accesses"]
+match = ["Not proved: that the check accepts every compiled program", "SPIR-V allows 4,194,303 ids in a module, and one instruction can take 34", "at most 2^20 instructions together and its memory at most 2^26 words", "loads and stores of 1, 2, 4 and 8 bytes, little endian", "There are no syscalls and no ELF loader", "at most 1740 * n + 2000 ids"]
+text = ["That the comparison accepts every compiled program", "SPIR-V allows 4,194,303 ids in a module, and a single instruction can take 34", "at most 2#super[20] instructions, and the memory at most 2#super[26] words", "loads and stores of 1, 2, 4 and 8 bytes, little endian", "no system calls and no loader for the ELF files", "at most $1740 n + 2000$ ids"]
+
+[[source]]
+repo = "here"
+file = "evidence/fixtures.log"
+match = ["subgroup_reduce: 329 words, 86 instructions, 5 blocks, GLSL450, 1 barriers, scopes and semantics 2/2/264", "lthash_reduce: 508 words, 130 instructions, 15 blocks, GLSL450, 1 barriers, scopes and semantics 2/2/264", "fission_scan: 404 words, 102 instructions, 6 blocks, GLSL450, 1 barriers, scopes and semantics 2/2/264"]
+text = ["$ \"264\" = \"0x108\"", "So the three verified shaders that use a barrier are race-free with the semantics word 264"]
+
+[[source]]
+repo = "here"
+file = "evidence/fixtures.log"
+match = ["blake3_compress: 10437 words, 2120 instructions, 134 blocks, GLSL450"]
+text = ["a literal of 10,437 words"]
+
 [[source]]
 repo = "here"
 file = "evidence/run_tests.log"
-match = ["539/539 checks passed, 174 modules", "19 modules against SPIRV-Tools", "5238/5238 checks pass"]
-text = ["makes 5,238 checks, all of which pass", "SPIRV-Tools on 19 modules", "539 concern the module builder and the compiler, with 174 emitted modules"]
+match = ["19 modules against SPIRV-Tools", "5285/5285 checks pass"]
+text = ["makes 5,285 checks, all of which pass", "SPIRV-Tools on 19 modules"]
+
+[[source]]
+repo = "here"
+file = "evidence/emit.log"
+match = ["437 modules", "AMD Radeon RX 6750 XT", "RADV, Mesa", "sum: 123 of 123 shaders", "llvmpipe, Mesa"]
+text = ["It emits 437 modules", "We ran 123 compiled sBPF shaders", "AMD Radeon RX 6750 XT"]
+
 [[source]]
 repo = "here"
 file = "evidence/recorded-measurements.md"
-match = ["39 of 39 shaders", "AMD Radeon RX 6750 XT with RADV"]
-text = ["39 compiled sBPF shaders", "AMD Radeon RX 6750 XT"]
+match = ["on 168 modules compiled from production shaders and 19 fixtures", "187 modules: 182 accepted, 5 refused (4 use cooperative matrices, 1 is a deliberately invalid fixture), none unfinished; 25 s of CPU in all"]
+text = ["On 187 modules, 168 compiled from production shaders and 19 fixtures, the complete validator accepts 182 and refuses 5", "in 25 seconds of processor time"]
+
+[[source]]
+repo = "here"
+file = "evidence/recorded-measurements.md"
+match = ["104 s, 16 GB"]
+text = ["takes 104 seconds and 16 GB of memory"]
+
+[[source]]
+repo = "here"
+file = "evidence/recorded-measurements.md"
+match = ["on 210 modules, 8 s each", "17 not finished"]
+text = ["17 of 210 such modules had not finished"]
+
+[[derived]]
+expr = "168 + 19"
+format = "d"
+value = "187"
+text = ["On 187 modules, 168 compiled from production shaders and 19 fixtures"]
+
+[[derived]]
+expr = "182 + 5"
+format = "d"
+value = "187"
+text = ["On 187 modules"]
+
 [[source]]
 repo = "here"
 file = "evidence/recorded-measurements.md"
 match = ["9,984 of 10,000 verdicts agree. In 14 of the 16 others", "in 2 the checker is stricter", "173 of 173 verdicts agree"]
-text = ["10,000 random and mutated graphs, 9,984 verdicts agreed", "Of the 16 others, 14 concern", "all 173 verdicts"]
-[[source]]
-repo = "here"
-file = "evidence/recorded-measurements.md"
-match = ["on 210 modules", "188 accepted; 17 not finished", "4 refused for cooperative matrices; 1 refused by spirv-val as well"]
-text = ["On 210 production modules and fixtures the complete validator accepted 188 and refused 5", "The other 17 did not finish"]
-[[derived]]
-expr = "210 - 188 - 17"
-format = "d"
-value = "5"
-text = ["refused 5"]
+text = ["10,000 random and mutated graphs, 9,984 verdicts agreed", "Of the 16 others, 14 concern", "The verdicts of all 173 Khronos Alloy tests"]
+
 [[derived]]
 expr = "10000 - 9984"
 format = "d"
 value = "16"
 text = ["Of the 16 others"]
+
 [[source]]
 repo = "here"
 file = "evidence/fuzz.log"
-match = ["here accept, spirv-val accept: 945 here accept, spirv-val refuse: 57 here refuse, spirv-val accept: 7 here refuse, spirv-val refuse: 6491"]
-text = ["Both accept 945 and both refuse 6,491. Seven are refused only here", "The other 57 are accepted only here"]
+match = ["here accept, spirv-val accept: 960 here accept, spirv-val refuse: 58 here refuse, spirv-val accept: 8 here refuse, spirv-val refuse: 6474"]
+text = ["[*accepted here*], [960], [58]", "[*refused here*], [8], [6,474]", "The other 58 are accepted only here"]
+
 [[derived]]
-expr = "945 + 6491 + 7 + 57"
+expr = "960 + 6474 + 8 + 58"
 format = "d"
 value = "7500"
-text = ["on 7,500 mutants"]
-[[source]]
-repo = "here"
-file = "evidence/recorded-measurements.md"
-match = ["the BLAKE3 kernel has 135 blocks"]
-text = ["produces 135 blocks"]
+text = ["on 7,500 mutants", "Verdicts on 7,500 random mutants"]

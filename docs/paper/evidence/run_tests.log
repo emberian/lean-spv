@@ -1,4 +1,6 @@
+python3 tests/run_tests.py at 05fa8a6, on Linux
+
 18 modules fully checked and lifted, 13 invalid variants, 13 kernel runs
-test_emit_sbpf: 539/539 checks passed, 174 modules; NOT RUN for want of: Vulkan device : no Vulkan loader: dlopen(libvulkan.so.1, 0x0006): no such library on this machine)
-19 modules against SPIRV-Tools, 60 rule cases, 33 complete-validator cases, 34 malformed variants, grammar tables: 5238/5238 checks pass
+test_emit_sbpf: 1350/1350 checks passed, 437 modules
+19 modules against SPIRV-Tools, 60 rule cases, 41 complete-validator cases, 8 lifter cases, 34 malformed variants, grammar tables: 5285/5285 checks pass
 rc=0

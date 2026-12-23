@@ -1,0 +1,75 @@
+python3 tests/test_emit_sbpf.py --require-all --device NAME at 05fa8a6, on Linux, once for each driver (chosen with VK_DRIVER_FILES)
+The lines of the emitter are the same in all runs and are given once. "left the expected buffer" lines are per directory of shaders.
+
+seed 1: 12 programs, 106 blocks, 1152 lanes: 456 exited, 314 out of units, 4 divided by zero, 306 left the window, 72 started stopped; 0 failures
+seed 2: 12 programs, 108 blocks, 1152 lanes: 552 exited, 326 out of units, 2 divided by zero, 207 left the window, 65 started stopped; 0 failures
+seed 3: 12 programs, 102 blocks, 1152 lanes: 461 exited, 277 out of units, 6 divided by zero, 328 left the window, 80 started stopped; 0 failures
+seed 4: 12 programs, 118 blocks, 1152 lanes: 413 exited, 309 out of units, 4 divided by zero, 357 left the window, 69 started stopped; 0 failures
+seed 5: 12 programs, 97 blocks, 1152 lanes: 586 exited, 252 out of units, 1 divided by zero, 232 left the window, 81 started stopped; 0 failures
+seed 6: 12 programs, 115 blocks, 1152 lanes: 465 exited, 403 out of units, 2 divided by zero, 220 left the window, 62 started stopped; 0 failures
+flat 0: 15 flat programs, 0 of 0 random ones dispatched, 196 blocks, 1440 lanes: 770 exited, 497 out of units, 1 divided by zero, 69 left the window, 20 called too deep; 0 failures
+flat 1: 6 flat programs, 4 of 6 random ones dispatched, 804 blocks, 576 lanes: 120 exited, 240 out of units, 0 divided by zero, 5 left the window, 166 called too deep; 0 failures
+flat 2: 6 flat programs, 4 of 6 random ones dispatched, 262 blocks, 576 lanes: 123 exited, 169 out of units, 0 divided by zero, 201 left the window, 44 called too deep; 0 failures
+flat 3: 6 flat programs, 5 of 6 random ones dispatched, 423 blocks, 576 lanes: 92 exited, 146 out of units, 0 divided by zero, 222 left the window, 78 called too deep; 0 failures
+flat 4: 6 flat programs, 4 of 6 random ones dispatched, 856 blocks, 576 lanes: 186 exited, 122 out of units, 0 divided by zero, 195 left the window, 41 called too deep; 0 failures
+flat 5: 6 flat programs, 6 of 6 random ones dispatched, 618 blocks, 576 lanes: 16 exited, 246 out of units, 0 divided by zero, 138 left the window, 136 called too deep; 0 failures
+flat 6: 6 flat programs, 2 of 6 random ones dispatched, 600 blocks, 576 lanes: 130 exited, 63 out of units, 0 divided by zero, 177 left the window, 169 called too deep; 0 failures
+compile 1: 40 flat programs compiled, 1388 instructions with calls inlined, 36 dispatched, 0 too large, 0 refused
+compile 2: 40 flat programs compiled, 1264 instructions with calls inlined, 29 dispatched, 0 too large, 0 refused
+compile 3: 40 flat programs compiled, 1257 instructions with calls inlined, 27 dispatched, 0 too large, 0 refused
+compile 4: 40 flat programs compiled, 1103 instructions with calls inlined, 26 dispatched, 0 too large, 0 refused
+compile 5: 40 flat programs compiled, 1286 instructions with calls inlined, 29 dispatched, 0 too large, 0 refused
+compile 6: 40 flat programs compiled, 1302 instructions with calls inlined, 29 dispatched, 0 too large, 0 refused
+
+== RADV, Mesa 24.2.8
+AMD Radeon RX 6750 XT (RADV NAVI22): 12 of 12 shaders left the expected buffer (12 change it)
+AMD Radeon RX 6750 XT (RADV NAVI22): 12 of 12 shaders left the expected buffer (12 change it)
+AMD Radeon RX 6750 XT (RADV NAVI22): 12 of 12 shaders left the expected buffer (12 change it)
+AMD Radeon RX 6750 XT (RADV NAVI22): 12 of 12 shaders left the expected buffer (12 change it)
+AMD Radeon RX 6750 XT (RADV NAVI22): 12 of 12 shaders left the expected buffer (12 change it)
+AMD Radeon RX 6750 XT (RADV NAVI22): 12 of 12 shaders left the expected buffer (12 change it)
+AMD Radeon RX 6750 XT (RADV NAVI22): 15 of 15 shaders left the expected buffer (15 change it)
+AMD Radeon RX 6750 XT (RADV NAVI22): 6 of 6 shaders left the expected buffer (6 change it)
+AMD Radeon RX 6750 XT (RADV NAVI22): 6 of 6 shaders left the expected buffer (6 change it)
+AMD Radeon RX 6750 XT (RADV NAVI22): 6 of 6 shaders left the expected buffer (6 change it)
+AMD Radeon RX 6750 XT (RADV NAVI22): 6 of 6 shaders left the expected buffer (6 change it)
+AMD Radeon RX 6750 XT (RADV NAVI22): 6 of 6 shaders left the expected buffer (6 change it)
+AMD Radeon RX 6750 XT (RADV NAVI22): 6 of 6 shaders left the expected buffer (6 change it)
+sum: 123 of 123 shaders
+test_emit_sbpf: 1350/1350 checks passed, 437 modules
+
+== AMD open-source driver 2025.Q2.1 (LLPC)
+AMD Radeon RX 6750 XT: 12 of 12 shaders left the expected buffer (12 change it)
+AMD Radeon RX 6750 XT: 12 of 12 shaders left the expected buffer (12 change it)
+AMD Radeon RX 6750 XT: 12 of 12 shaders left the expected buffer (12 change it)
+AMD Radeon RX 6750 XT: 12 of 12 shaders left the expected buffer (12 change it)
+AMD Radeon RX 6750 XT: 12 of 12 shaders left the expected buffer (12 change it)
+AMD Radeon RX 6750 XT: 12 of 12 shaders left the expected buffer (12 change it)
+AMD Radeon RX 6750 XT: 15 of 15 shaders left the expected buffer (15 change it)
+AMD Radeon RX 6750 XT: 6 of 6 shaders left the expected buffer (6 change it)
+AMD Radeon RX 6750 XT: 6 of 6 shaders left the expected buffer (6 change it)
+AMD Radeon RX 6750 XT: 6 of 6 shaders left the expected buffer (6 change it)
+AMD Radeon RX 6750 XT: 6 of 6 shaders left the expected buffer (6 change it)
+AMD Radeon RX 6750 XT: 6 of 6 shaders left the expected buffer (6 change it)
+AMD Radeon RX 6750 XT: 6 of 6 shaders left the expected buffer (6 change it)
+sum: 123 of 123 shaders
+test_emit_sbpf: 1350/1351 checks passed, 437 modules; NOT RUN for want of: Vulkan device llvmpipe: no device with 64-bit integers and that name
+
+== llvmpipe, Mesa 24.2.8
+llvmpipe (LLVM 19.1.1, 256 bits): 12 of 12 shaders left the expected buffer (12 change it)
+llvmpipe (LLVM 19.1.1, 256 bits): 12 of 12 shaders left the expected buffer (12 change it)
+llvmpipe (LLVM 19.1.1, 256 bits): 12 of 12 shaders left the expected buffer (12 change it)
+llvmpipe (LLVM 19.1.1, 256 bits): 12 of 12 shaders left the expected buffer (12 change it)
+llvmpipe (LLVM 19.1.1, 256 bits): 12 of 12 shaders left the expected buffer (12 change it)
+llvmpipe (LLVM 19.1.1, 256 bits): 12 of 12 shaders left the expected buffer (12 change it)
+llvmpipe (LLVM 19.1.1, 256 bits): 15 of 15 shaders left the expected buffer (15 change it)
+llvmpipe (LLVM 19.1.1, 256 bits): 6 of 6 shaders left the expected buffer (6 change it)
+llvmpipe (LLVM 19.1.1, 256 bits): 6 of 6 shaders left the expected buffer (6 change it)
+llvmpipe (LLVM 19.1.1, 256 bits): 6 of 6 shaders left the expected buffer (6 change it)
+llvmpipe (LLVM 19.1.1, 256 bits): 6 of 6 shaders left the expected buffer (6 change it)
+llvmpipe (LLVM 19.1.1, 256 bits): 6 of 6 shaders left the expected buffer (6 change it)
+llvmpipe (LLVM 19.1.1, 256 bits): 6 of 6 shaders left the expected buffer (6 change it)
+sum: 123 of 123 shaders
+test_emit_sbpf: 1350/1350 checks passed, 437 modules
+
+In the second run llvmpipe was asked for as well and not found, because the loader did not offer it by default; that is its one failed check.
