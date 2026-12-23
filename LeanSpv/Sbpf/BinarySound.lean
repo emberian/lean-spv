@@ -158,8 +158,8 @@ theorem sbpf_buffers (p : SbpfCfgProg) : interfaceBuffers (sbpfInterface p) = [(
 
 /-- **The bytes of a compiled sBPF program compute what the sBPF machine computes, on Vulkan.**
 
-If `compileSbpfBytes` returns `bs` for a runnable program `p`, then `bs` decodes to a module that satisfies the rules of
-the Vulkan environment, with structured control flow and in SSA form, and lifts to a kernel `k` with one storage buffer.
+If `compileSbpfBytes` returns `bs` for a runnable program `p`, then `bs` decodes to a module that satisfies every rule of
+the complete validator, and lifts to a kernel `k` with one storage buffer.
 Dispatch `k` on any number of workgroups, in subgroups of any size `n`, over a buffer that holds the inputs. Then
 
 * no subgroup execution is undefined, under any SIMT-Step policy, even if loads return arbitrary values;
@@ -169,8 +169,8 @@ Dispatch `k` on any number of workgroups, in subgroups of any size `n`, over a b
   outside the records of the dispatch are as before. -/
 theorem compileSbpfBytes_vulkan_refines_sbpf {p : SbpfCfgProg} (hw : p.Runnable) {opts : Options} {bs : ByteArray}
     (h : compileSbpfBytes p opts = .ok bs) :
-    ∃ m v k, decodeBytes bs = .ok (.little, m) ∧ validateVulkan m = .ok v ∧ ValidVulkanView m v ∧
-      (∀ f ∈ v.functions, f.blocks ≠ [] → StructurallyValid (ofFunction f) ∧ Lift.SsaValid v f) ∧ Lift.lift v = .ok k ∧
+    ∃ m v k, decodeBytes bs = .ok (.little, m) ∧ validateVulkanComplete m = .ok ⟨m, v, .ofView v⟩ ∧
+      ValidVulkanComplete m v ∧ Lift.lift v = .ok k ∧
       k.buffers.map (fun b => (b.sc, b.set, b.binding, b.index)) = [(.storageBuffer, 0, 0, 0)] ∧
       ∀ (numWg n : Nat) (inputs : Nat → Nat → SbpfInit) (c : Cells), 0 < n → Loads p numWg inputs c →
         let D := rowDispatch k numWg n c
@@ -183,7 +183,7 @@ theorem compileSbpfBytes_vulkan_refines_sbpf {p : SbpfCfgProg} (hw : p.Runnable)
           ∀ i x, numWg ≤ i / 32 / p.fields → c[i]? = some (some x) → R.out (wordLoc i) = ⟨x⟩ := by
   obtain ⟨m, co, h1, he, hm⟩ := emitSimtBytes_sound h
   have hok := he.ok
-  refine ⟨m, co.view, co.kernel, h1, hm ▸ hok.accepted, hm ▸ hok.valid, hok.shape, hok.lifted, he.buffers.trans (sbpf_buffers p), fun numWg n inputs c hn hi => ?_⟩
+  refine ⟨m, co.view, co.kernel, h1, hm ▸ hok.accepted, hm ▸ hok.valid, hok.lifted, he.buffers.trans (sbpf_buffers p), fun numWg n inputs c hn hi => ?_⟩
   · obtain ⟨G, hsep, hG⟩ := separate (k := co.kernel) (n := n) he rfl hw hi
     refine ⟨hsep.sound.1, hsep.inhabited (he.steady (compileSbpf_steady p)), fun {pol R ex} hex => ?_⟩
     obtain ⟨r1, r2, r3, r4⟩ := hsep.sound.2 hex

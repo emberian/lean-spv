@@ -7,7 +7,7 @@ import LeanSpv.Cfg.OfModule
 What `LeanSpv.Binary.validate` leaves open. `checkSsaAndCfg` accepts a module when
 
 * every id in the global section is defined before it is used;
-* every function body satisfies `Cfg.checkStructuredCfg`;
+* every function body satisfies `Cfg.checkStructuredCfgFast`;
 * in a reachable block, every operand is a module-level id, a parameter, a result of an earlier
   instruction of the block, or a result of a block that strictly dominates it;
 * every `OpPhi` operand is available at the end of its parent block.
@@ -21,7 +21,7 @@ loop may be used after the loop, though the edge from the header to the merge bl
 
 namespace LeanSpv.Lift
 
-open LeanSpv.Core LeanSpv.Grammar LeanSpv.Binary LeanSpv.Cfg
+open LeanSpv.Core LeanSpv.Core.Bits LeanSpv.Grammar LeanSpv.Binary LeanSpv.Cfg
 
 inductive SsaError where
   | globalOrder (op : Opcode) (id : Id)
@@ -58,75 +58,102 @@ theorem Dominates.of_sdom {g : Fn ι} {a b : Id} (h : SDom g a b) (hr : Reachabl
     | tail _ hn ho ih => exact .tail ih (by simp [Fn.structSucc, hn]) ho
   exact ⟨hr, fun hp => h.2.2 (mono b hp)⟩
 
-/-- Reachable blocks, and for each block `a` those reachable without passing `a`. -/
+/-- For each block the set of the blocks that dominate it, by number, and `n` if it is unreachable. -/
 structure DomTable where
-  reach : List Id
-  avoid : IdMap (List Id)
+  n   : Nat
+  pos : Id → Nat
+  dom : Trie Nat
 
 namespace DomTable
 
-def reachable (t : DomTable) (b : Id) : Bool := t.reach.contains b
-def dominates (t : DomTable) (a b : Id) : Bool := t.reachable b && match t.avoid[a]? with
-  | some l => !l.contains b
-  | none => false
+def reachable (t : DomTable) (b : Id) : Bool := Nat.blt (t.pos b) t.n && !(at0 t.dom (t.pos b)).testBit t.n
+def dominates (t : DomTable) (a b : Id) : Bool := t.reachable b && Nat.blt (t.pos a) t.n && (at0 t.dom (t.pos b)).testBit (t.pos a)
 
 /-- The table has the meaning its fields are given. -/
 structure Correct (g : Fn ι) (t : DomTable) : Prop where
   reachable : ∀ b, t.reachable b = true ↔ Reachable g b
   dominates : ∀ a b, t.dominates a b = true → Dominates g a b
 
-/-- Tabulate; `none` if a closure ran out of fuel, which it has enough of. -/
-def make (g : Fn ι) : Option DomTable :=
-  let next := DomInfo.viaTable (g.labels.map fun a => (a, g.succs a)) g.succs
-  let fuel := DomInfo.fuel g
-  let closed (ok : Id → Bool) (l : List Id) := closedFrom next ok g.entry l
-  let reach := reachList next anyNode fuel g.entry
-  let rec go : List Id → IdMap (List Id) → Option (IdMap (List Id))
-    | [], m => some m
-    | a :: as, m =>
-      let l := reachList next (except a) fuel g.entry
-      if closed (except a) l then go as (m.insert a l) else none
-  if closed anyNode reach then (go g.labels {}).map (⟨reach, ·⟩) else none
+/-- A block is dominated by itself and by what dominates all its predecessors. -/
+def eqns (w entry : Nat) (nodes : List Node) (preds : Trie Nat) : List Eqn :=
+  nodes.map fun x => { key := x.pos, nbrs := elems (at0 preds x.pos), keep := if x.pos = entry then bit x.pos else below w, hold := bit x.pos }
 
-theorem make_correct {g : Fn ι} {t : DomTable} (h : make g = some t) : t.Correct g := by
-  unfold make at h
-  simp only [DomInfo.viaTable_eq] at h
-  split at h
-  · rename_i hc
-    rw [Option.map_eq_some_iff] at h
-    obtain ⟨m, hm, rfl⟩ := h
-    have hr : ∀ b, (reachList g.succs anyNode (DomInfo.fuel g) g.entry).contains b = true ↔
-        Reachable g b := fun b => by
-      rw [List.contains_iff_mem]; exact mem_reachList_iff hc
-    have key : ∀ (as : List Id) (m₀ m : IdMap (List Id)),
-        make.go g g.succs (DomInfo.fuel g) (fun ok l => closedFrom g.succs ok g.entry l) as m₀ = some m →
-        (∀ (a : Id) (l : List Id), m₀[a]? = some l → ∀ b, b ∈ l ↔ PathIn g.succs (except a) g.entry b) →
-        ∀ (a : Id) (l : List Id), m[a]? = some l → ∀ b, b ∈ l ↔ PathIn g.succs (except a) g.entry b := by
-      intro as
-      induction as with
-      | nil => intro m₀ m h h0; simp only [make.go, Option.some.injEq] at h; exact h ▸ h0
-      | cons a as ih =>
-        intro m₀ m h h0
-        simp only [make.go] at h
+def make (g : Fn ι) : DomTable :=
+  let p := posOf g (positions g)
+  let n := g.blocks.length
+  let nodes := g.blocks.map (mkNode p)
+  ⟨n, p, Solve.solve n (n + 1) (eqns (n + 1) (p g.entry) nodes (Facts.inverse nodes (·.succ)))⟩
+
+theorem make_correct {g : Fn ι} (h : WellFormed g) : (make g).Correct g := by
+  have H := numbered_of ⟨h.nonempty, h.nodup, h.targets⟩
+  have honto := fun x => (posOf_spec g x).2
+  let p := posOf g (positions g)
+  let es := eqns (g.blocks.length + 1) (p g.entry) (g.labels.map (nodeOf g p)) (factsOf g p).preds
+  have hdom : (make g).dom = Solve.solve g.blocks.length (g.blocks.length + 1) es := by simp only [make, nodes_eq h.nodup]; rfl
+  have hsucc : ∀ a ∈ g.labels, ∀ b ∈ g.succs a, b ∈ g.labels := fun a ha b hb => H.succ_mem ha hb
+  have hkeys : ∀ e ∈ es, ∃ x ∈ g.labels, e = ⟨p x, elems (at0 (factsOf g p).preds (p x)),
+      if p x = p g.entry then bit (p x) else below (g.blocks.length + 1), bit (p x)⟩ := by
+    intro e he
+    simp only [es, eqns, List.map_map, List.mem_map] at he
+    obtain ⟨x, hx, rfl⟩ := he
+    exact ⟨x, hx, rfl⟩
+  have hmem : ∀ x ∈ g.labels, ∃ e ∈ es, e.key = p x := by
+    intro x hx
+    simp only [es, eqns, List.map_map]
+    exact ⟨_, List.mem_map_of_mem hx, rfl⟩
+  -- `i` is in the set of `b` when no path that avoids the block `i` leads to `b`
+  have key : ∀ i < g.blocks.length + 1, ∀ ok : Id → Bool, (∀ x ∈ g.labels, ok x = !decide (p x = i)) → ∀ b ∈ g.labels,
+      (at0 (make g).dom (p b)).testBit i = true ↔ ¬ PathIn g.succs ok g.entry b := by
+    intro i hi ok hok b hb
+    obtain ⟨e, he, hk⟩ := hmem b hb
+    have hs := Solve.solve_spec (n := g.blocks.length) (w := g.blocks.length + 1) (fun e he => by
+        obtain ⟨x, hx, rfl⟩ := hkeys e he; exact H.lt x hx) (fun e he y hy => by
+        obtain ⟨x, hx, rfl⟩ := hkeys e he
+        obtain ⟨z, hz, rfl, -⟩ := (H.preds_rep hx y).mp (mem_elems.mp hy)
+        exact hmem z hz) he hi
+    rw [hk] at hs
+    rw [hdom]
+    refine hs.trans (not_congr (leaves_forward (L := (· ∈ g.labels)) H.inj hsucc H.entry_mem (fun e he => ?_) (fun x hx ho => ?_) hb))
+    · obtain ⟨x, hx, rfl⟩ := hkeys e he
+      refine ⟨x, hx, rfl, fun h => ?_, fun h => ?_, fun y hy => ?_⟩
+      · dsimp only at h
         split at h
-        · rename_i hca
-          refine ih _ _ h fun a' l hl b => ?_
-          rw [IdMap.getElem?_eq, IdMap.get?_insert] at hl
-          split at hl
-          · rename_i he
-            cases hl; rw [he]; exact mem_reachList_iff hca
-          · exact h0 a' l hl b
-        · cases h
-    refine ⟨hr, fun a b hab => ?_⟩
-    simp only [dominates, Bool.and_eq_true] at hab
-    refine ⟨(hr b).mp hab.1, fun hp => ?_⟩
-    have h2 := hab.2
-    split at h2
-    · rename_i l hl
-      have := (key _ _ _ hm (by simp) a l hl b).mpr hp
-      simp [this] at h2
-    · cases h2
-  · cases h
+        · rename_i hx'; exact ⟨H.inj _ _ hx H.entry_mem hx', by rw [hok x hx, ← testBit_bit, h]; rfl⟩
+        · rw [testBit_below, decide_eq_false_iff_not] at h; exact absurd hi h
+      · dsimp only at h
+        rw [hok x hx, ← testBit_bit, h]; rfl
+      · obtain ⟨z, hz, rfl, h⟩ := (H.preds_rep hx y).mp (mem_elems.mp hy)
+        exact ⟨z, hz, rfl, h⟩
+    · obtain ⟨e, he, hk⟩ := hmem x hx
+      obtain ⟨y, hy, rfl⟩ := hkeys e he
+      obtain rfl := H.inj y x hy hx hk
+      rw [hok y hx, Bool.not_eq_true', ← testBit_bit] at ho
+      exact ⟨_, he, rfl, fun h => by dsimp only; rw [h, ite_eq_left rfl, ← h]; exact ho, ho,
+        fun z hz h => mem_elems.mpr ((H.preds_rep hx _).mpr ⟨z, hz, rfl, h⟩)⟩
+  have hreach : ∀ b, (make g).reachable b = true ↔ Reachable g b := by
+    intro b
+    show (Nat.blt (p b) g.blocks.length && !(at0 (make g).dom (p b)).testBit g.blocks.length) = true ↔ _
+    rw [Bool.and_eq_true, Nat.blt_eq, Bool.not_eq_true', ← Bool.not_eq_true]
+    constructor
+    · rintro ⟨h1, h2⟩
+      rw [key _ (Nat.lt_succ_self _) anyNode (fun x hx => by
+        rw [decide_eq_false (Nat.ne_of_lt (H.lt x hx))]; rfl) b (honto b h1)] at h2
+      exact Classical.not_not.mp h2
+    · intro hr
+      have hb := PathIn.last_mem (L := (· ∈ g.labels)) hsucc H.entry_mem hr
+      refine ⟨H.lt b hb, fun h2 => ?_⟩
+      exact (key _ (Nat.lt_succ_self _) anyNode (fun x hx => by
+        rw [decide_eq_false (Nat.ne_of_lt (H.lt x hx))]; rfl) b hb).mp h2 hr
+  refine ⟨hreach, fun a b hab => ?_⟩
+  change ((make g).reachable b && Nat.blt (p a) g.blocks.length && (at0 (make g).dom (p b)).testBit (p a)) = true at hab
+  rw [Bool.and_eq_true, Bool.and_eq_true, Nat.blt_eq] at hab
+  obtain ⟨⟨h1, h2⟩, h3⟩ := hab
+  have hr := (hreach b).mp h1
+  refine ⟨hr, (key (p a) (Nat.lt_succ_of_lt h2) (except a) (fun x hx => ?_) b (PathIn.last_mem (L := (· ∈ g.labels)) hsucc H.entry_mem hr)).mp h3⟩
+  rw [except, bne]
+  congr 1
+  rw [Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_eq]
+  exact (H.eq_iff hx (honto a h2)).symm
 
 end DomTable
 
@@ -221,65 +248,95 @@ theorem walkDefs_ok {ε : Type} {args : Inst → List Id} {ok : Id → Bool} {er
 /-- What the checks of one function look up. -/
 structure FnCtx where
   outer  : IdSet
-  /-- The block of each result. A hint: `fromBlock` checks every answer. -/
-  home   : IdMap BasicBlock
+  /-- The block of each result. -/
+  home   : IdMap Id
   dom    : DomTable
+  blocks : IdMap BasicBlock
+
+/-- Record the results of a block. -/
+def addHome (m : IdMap Id) (b : BasicBlock) : IdMap Id :=
+  b.body.foldl (fun m i => match i.resultId? with | some x => m.insert x b.id | none => m) m
 
 def FnCtx.make (v : ModuleView) (f : Function) (d : DomTable) : FnCtx where
   outer := IdSet.ofList (outerIds v f)
-  home := f.blocks.foldl (fun m b => b.body.foldl (fun m i =>
-    match i.resultId? with | some x => m.insert x b | none => m) m) {}
+  home := f.blocks.foldl addHome {}
   dom := d
+  blocks := .ofList (f.blocks.map fun b => (b.id, b))
 
 /-- `x` is defined in a block of `f` other than `b` that dominates `b`. -/
-def FnCtx.fromBlock (c : FnCtx) (labels : IdMap BasicBlock) (b : Id) (x : Id) : Bool :=
-  match c.home[x]? with
+def FnCtx.fromBlock (c : FnCtx) (b : Id) (x : Id) : Bool := match c.home.get? x with
   | none => false
-  | some h => match labels[h.id]? with
-    | none => false
-    | some d => d.id != b && c.dom.dominates d.id b && decide (defines d.body x)
+  | some h => h != b && c.dom.dominates h b
 
-/-- Blocks by label, as a hint table whose entries are blocks of the list. -/
-def labelMap (bs : List BasicBlock) : IdMap BasicBlock := .ofList (bs.map fun b => (b.id, b))
+theorem home_spec {bs : List BasicBlock} {x h : Id} (hh : (bs.foldl addHome {}).get? x = some h) :
+    ∃ b ∈ bs, b.id = h ∧ defines b.body x := by
+  have inner : ∀ (h' : Id) (l : List Inst) (m : IdMap Id),
+      (l.foldl (fun m i => match i.resultId? with | some x => m.insert x h' | none => m) m).get? x = some h →
+      (h' = h ∧ defines l x) ∨ m.get? x = some h := by
+    intro h' l
+    induction l with
+    | nil => intro m h; exact .inr h
+    | cons i l ih =>
+      intro m hm
+      rcases ih _ hm with ⟨h1, j, hj, h2⟩ | h1
+      · exact .inl ⟨h1, j, by simp [hj], h2⟩
+      · dsimp only at h1
+        cases hr : i.resultId? with
+        | none => rw [hr] at h1; exact .inr h1
+        | some y =>
+          rw [hr] at h1
+          simp only [IdMap.get?_insert] at h1
+          split at h1
+          · rename_i he; cases h1; exact .inl ⟨rfl, i, by simp, he ▸ hr⟩
+          · exact .inr h1
+  suffices ∀ (l : List BasicBlock) (m : IdMap Id), (l.foldl addHome m).get? x = some h →
+      (∃ b ∈ l, b.id = h ∧ defines b.body x) ∨ m.get? x = some h from (this bs {} hh).resolve_right (by simp)
+  intro l
+  induction l with
+  | nil => intro m h; exact .inr h
+  | cons b l ih =>
+    intro m hm
+    rcases ih _ hm with ⟨c, hc, h1⟩ | h1
+    · exact .inl ⟨c, by simp [hc], h1⟩
+    · rcases inner b.id b.body m h1 with ⟨h2, h3⟩ | h2
+      · exact .inl ⟨b, by simp, h2, h3⟩
+      · exact .inr h2
 
-theorem labelMap_mem {bs : List BasicBlock} {l : Id} {b : BasicBlock} (h : (labelMap bs)[l]? = some b) :
-    b ∈ bs := by
-  unfold labelMap IdMap.ofList IdMap.insertMany at h
-  suffices ∀ (l' : List (Id × BasicBlock)) (m : IdMap BasicBlock), (∀ p ∈ l', p.2 ∈ bs) →
-      (∀ (l : Id) (b : BasicBlock), m[l]? = some b → b ∈ bs) →
-      ∀ (l : Id) (b : BasicBlock), (l'.foldl (fun m p => m.insert p.1 p.2) m)[l]? = some b → b ∈ bs from
-    this _ {} (by simp) (by simp) l b h
-  intro l'
-  induction l' with
-  | nil => intro m _ hm l b h; exact hm l b h
-  | cons p l' ih =>
-    intro m hb hm l b h
-    refine ih _ (fun q hq => hb q (by simp [hq])) (fun l b h => ?_) l b h
-    rw [IdMap.getElem?_eq, IdMap.get?_insert] at h
-    split at h
-    · cases h; exact hb p (by simp)
-    · exact hm l b h
+theorem blocks_get {bs : List BasicBlock} (hn : (bs.map (·.id)).Nodup) {d : BasicBlock} (hd : d ∈ bs) :
+    (IdMap.ofList (bs.map fun b => (b.id, b))).get? d.id = some d := by
+  obtain ⟨h1, h2⟩ := get?_ofList (bs.map fun b => (b.id, b)) d.id
+  obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp (h2 (by simpa using ⟨d, hd, rfl⟩))
+  rw [he]
+  obtain ⟨c, hc, h3⟩ := List.mem_map.mp (h1 e he)
+  simp only [Prod.mk.injEq] at h3
+  obtain ⟨h3, rfl⟩ := h3
+  clear h1 h2 he
+  induction bs with
+  | nil => cases hd
+  | cons b bs ih =>
+    simp only [List.map_cons, List.nodup_cons] at hn
+    rcases List.mem_cons.mp hd with rfl | h4 <;> rcases List.mem_cons.mp hc with rfl | h5
+    · rfl
+    · exact absurd (h3 ▸ List.mem_map_of_mem h5) hn.1
+    · exact absurd (h3 ▸ List.mem_map_of_mem h4) hn.1
+    · exact ih hn.2 h4 h5
 
 def checkFnSsa (v : ModuleView) (f : Function) (d : DomTable) : Except SsaError Unit :=
   let c := FnCtx.make v f d
-  let labels := labelMap f.blocks
-  let avail (b : Id) (x : Id) : Bool := c.outer.contains x || c.fromBlock labels b x
+  let avail (b : Id) (x : Id) : Bool := c.outer.contains x || c.fromBlock b x
   checkAll (fun b => if !c.dom.reachable b.id then .ok () else do
     walkDefs needed (avail b.id) (fun i x => .notDominated f.id b.id i.op x)
       (b.body ++ [b.terminator]) {}
-    checkAll (fun i => checkAll (fun p => checkAll (fun d =>
-        if d.id = p.2 ∧ c.dom.reachable d.id = true ∧ ¬ (avail d.id p.1 = true ∨ defines d.body p.1)
-        then .error (.phiValue f.id b.id p.2 p.1) else .ok ()) f.blocks)
+    checkAll (fun i => checkAll (fun p => match c.blocks.get? p.2 with
+        | none => .ok ()
+        | some d => if !c.dom.reachable d.id || c.outer.contains p.1 || c.home.get? p.1 == some d.id || c.fromBlock d.id p.1 then .ok ()
+          else .error (.phiValue f.id b.id p.2 p.1))
       (pairUp i.argIds)) (b.body.filter (·.op == .OpPhi))) f.blocks
 
 def checkFn (v : ModuleView) (f : Function) : Except SsaError Unit :=
   if f.blocks.isEmpty then .ok () else
     let g := ofFunction f
-    let d := DomInfo.compute g
-    if checkWith g d then match DomTable.make g with
-      | some t => checkFnSsa v f t
-      | none => .error (.cfg f.id ["dominance not computed"])
-    else .error (.cfg f.id (violationsFor g d))
+    if checkStructuredCfgFast g then checkFnSsa v f (DomTable.make g) else .error (.cfg f.id (violations g))
 
 def checkGlobals (v : ModuleView) : Except SsaError Unit :=
   let early := v.extInstImports ++ v.sources
@@ -294,18 +351,17 @@ def checkSsaAndCfg (v : ModuleView) : Except SsaError Unit := do
 
 theorem fromBlock_sound {v : ModuleView} {f : Function} {d : DomTable}
     (hd : d.Correct (ofFunction f)) {b x : Id}
-    (h : (FnCtx.make v f d).fromBlock (labelMap f.blocks) b x = true) :
+    (h : (FnCtx.make v f d).fromBlock b x = true) :
     ∃ e ∈ f.blocks, e.id ≠ b ∧ defines e.body x ∧ Dominates (ofFunction f) e.id b := by
   unfold FnCtx.fromBlock at h
   split at h
   · cases h
-  split at h
-  · cases h
   rename_i e he
-  simp only [Bool.and_eq_true, bne_iff_ne, decide_eq_true_eq] at h
-  exact ⟨e, labelMap_mem he, h.1.1, h.2, hd.dominates _ _ h.1.2⟩
+  simp only [Bool.and_eq_true, bne_iff_ne] at h
+  obtain ⟨c, hc, rfl, h1⟩ := home_spec he
+  exact ⟨c, hc, h.1, h1, hd.dominates _ _ h.2⟩
 
-theorem checkFnSsa_sound {v : ModuleView} {f : Function} {d : DomTable}
+theorem checkFnSsa_sound {v : ModuleView} {f : Function} {d : DomTable} (hn : (f.blocks.map (·.id)).Nodup)
     (hd : d.Correct (ofFunction f)) (h : checkFnSsa v f d = .ok ()) : SsaValid v f := by
   have hout : ∀ x, (FnCtx.make v f d).outer.contains x = true → x ∈ outerIds v f := by
     intro x hx
@@ -327,17 +383,20 @@ theorem checkFnSsa_sound {v : ModuleView} {f : Function} {d : DomTable}
   · intro b hbm hr i hi hop p hp e he hep her
     have h1 := hb b hbm
     simp only [hreach hr, Bool.not_true, Bool.false_eq_true, ite_false, seq_ok] at h1
-    have h2 := checkAll_ok (checkAll_ok (checkAll_ok h1.2 i (by simp [hi, hop])) p hp) e he
+    have h2 := checkAll_ok (checkAll_ok h1.2 i (by simp [hi, hop])) p hp
+    have h3 : (FnCtx.make v f d).blocks.get? p.2 = some e := hep ▸ blocks_get hn he
+    simp only [h3, hreach her, Bool.not_true, Bool.false_or] at h2
     split at h2
+    · rename_i h4
+      simp only [Bool.or_eq_true, beq_iff_eq] at h4
+      rcases h4 with (h4 | h4) | h4
+      · exact .inl (hout _ h4)
+      · obtain ⟨c, hc, h5, h6⟩ := home_spec h4
+        have := (blocks_get hn hc).symm.trans (h5 ▸ blocks_get hn he)
+        cases this
+        exact .inr (.inl h6)
+      · exact .inr (.inr (fromBlock_sound hd h4))
     · cases h2
-    rename_i hn
-    have h3 : _ ∨ _ := Classical.not_not.mp fun hx => hn ⟨hep, hreach her, hx⟩
-    rcases h3 with h3 | h3
-    · simp only [Bool.or_eq_true] at h3
-      rcases h3 with h3 | h3
-      · exact .inl (hout _ h3)
-      · exact .inr (.inr (fromBlock_sound hd h3))
-    · exact .inr (.inl h3)
 
 theorem checkFn_sound {v : ModuleView} {f : Function} (h : checkFn v f = .ok ()) (hne : f.blocks ≠ []) :
     StructurallyValid (ofFunction f) ∧ SsaValid v f := by
@@ -346,10 +405,11 @@ theorem checkFn_sound {v : ModuleView} {f : Function} (h : checkFn v f = .ok ())
   dsimp only at h
   split at h
   · rename_i hc
-    split at h
-    · rename_i ht
-      exact ⟨checkStructuredCfg_sound _ hc, checkFnSsa_sound (DomTable.make_correct ht) h⟩
-    · cases h
+    have hv := checkStructuredCfgFast_sound _ hc
+    have hn : (f.blocks.map (·.id)).Nodup := by
+      have := hv.1.nodup
+      simpa [Fn.labels, ofFunction, ofBasicBlock, Function.comp_def] using this
+    exact ⟨hv, checkFnSsa_sound hn (DomTable.make_correct hv.1) h⟩
   · cases h
 
 theorem checkGlobals_sound {v : ModuleView} (h : checkGlobals v = .ok ()) : GlobalsOrdered v := by

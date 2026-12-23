@@ -1,6 +1,6 @@
 import LeanSpv.Simt.Explore
 import LeanSpv.Simt.Outline
-import LeanSpv.Cfg.StructuredCfg
+import LeanSpv.Cfg.FastSound
 
 /-!
 # Round-ownership stage handoff on Wave32 (`LeanSpv.Examples.RoundHandoff`)
@@ -46,7 +46,7 @@ def prog : Prog := ⟨[
   { label := 200, term := .return_,
     body := fill ++ [.controlBarrier .subgroup .subgroup barrierSem] ++ takeOver }]⟩
 
-theorem prog_valid : StructurallyValid prog := checkStructuredCfg_sound _ (by decide +kernel)
+theorem prog_valid : StructurallyValid prog := checkStructuredCfgFast_sound _ (by decide +kernel)
 
 def slots : Ptr := ⟨.workgroup, 0, 0, .u32⟩
 def xs : Ptr := ⟨.storageBuffer, 1, 0, .u32⟩

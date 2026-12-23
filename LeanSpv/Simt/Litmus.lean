@@ -1,5 +1,5 @@
 import LeanSpv.Simt.Explore
-import LeanSpv.Cfg.StructuredCfg
+import LeanSpv.Cfg.FastSound
 
 /-!
 # Litmus tests separating the models (`LeanSpv.Simt.Litmus`)
@@ -60,7 +60,7 @@ def fig1Flat : Prog := ⟨[
     body := [.group 20 (.arith .iAdd .reduce) [3], .group 23 (.arith .iAdd .reduce) [3],
       .group 24 (.arith .iAdd .reduce) [3]] }]⟩
 
-theorem fig1_valid : StructurallyValid fig1 := checkStructuredCfg_sound _ (by decide +kernel)
+theorem fig1_valid : StructurallyValid fig1 := checkStructuredCfgFast_sound _ (by decide +kernel)
 
 /-- Both lanes see `a = 2`, `b = 1`, `c = 2`. -/
 def fig1Outcome (b : Nat) (s : State 2) : Bool := s.core.ub.isNone && (!isDone s ||
@@ -121,7 +121,7 @@ def fig9 (sg : Bool) : Prog :=
     { label := 13, term := .return_ }]⟩
 
 theorem fig9_valid (sg : Bool) : StructurallyValid (fig9 sg) :=
-  checkStructuredCfg_sound _ (by cases sg <;> decide +kernel)
+  checkStructuredCfgFast_sound _ (by cases sg <;> decide +kernel)
 
 /-- Under `SCF` both lanes finish the first store before either leaves the entry block. -/
 theorem fig9_scf {tr : List Emit} {s : State 2}

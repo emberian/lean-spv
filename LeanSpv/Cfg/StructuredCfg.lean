@@ -7,9 +7,8 @@ A port of the `Valid` predicate of `vendor/imperial-popl23/StructuredDominanceCF
 al., POPL 2023): construct definitions, exit rules, `OpSwitch` rules, and structural acyclicity,
 plus the well-formedness that Alloy's signatures give for free and `OpPhi` predecessor completeness.
 
-`StructurallyValid g` is stated over the path-defined relations of `Cfg.Dominance`.
-`checkStructuredCfg` computes; `checkStructuredCfg_sound` relates the two, and
-`checkStructuredCfg_iff` adds the converse, which is what makes a rejection meaningful.
+`StructurallyValid g` is stated over the path-defined relations of `Cfg.Dominance`. This file is the specification;
+`checkStructuredCfgFast` (`Cfg.FastCfg`) decides it (`checkStructuredCfgFast_iff` in `Cfg.FastSound`).
 
 Each rule keeps the name of its Alloy predicate. Two readings are made explicit:
 
@@ -139,10 +138,10 @@ def mkCtx : Ctx :=
 
 variable (c : Ctx)
 
-def Ctx.loopC (h b : Id) : Bool := DomInfo.lookup c.loopT h b
-def Ctx.selC (h b : Id) : Bool := DomInfo.lookup c.selT h b
-def Ctx.contC (h b : Id) : Bool := DomInfo.lookup c.contT h b
-def Ctx.caseC (h b : Id) : Bool := DomInfo.lookup c.caseT h b
+def Ctx.loopC (h b : Id) : Bool := lookup c.loopT h b
+def Ctx.selC (h b : Id) : Bool := lookup c.selT h b
+def Ctx.contC (h b : Id) : Bool := lookup c.contT h b
+def Ctx.caseC (h b : Id) : Bool := lookup c.caseT h b
 
 /-- The constructs headed by `a`, each as its list of blocks (a block can head several). -/
 def constructsAt (a : Id) : List (List Id) :=
@@ -337,7 +336,7 @@ def AvoidConditionalBranchOnLoopHeader : Prop :=
   ∀ l ∈ c.loops, (g.succs l).length = 2 →
     ∃ b ∈ g.succs l, isMergeOf g l b = true ∨ isContOf g l b = true
 
-/-- All decidable rules. `StructurallyAcyclic` is stated separately because it is about paths. -/
+/-- All rules but `StructurallyAcyclic`, which is about paths. -/
 structure AllIn : Prop where
   uniqueMerge : UniqueMergeBlock g c
   headerDomMerge : HeaderBlockStrictlyStructurallyDominatesItsMergeBlock g d c
@@ -366,91 +365,8 @@ structure AllIn : Prop where
   branchToCont : BranchToContinue g d c
   avoidCondLoop : AvoidConditionalBranchOnLoopHeader g c
 
-attribute [local instance 10000] List.decidableBAll List.decidableBEx in
-set_option synthInstance.maxSize 2000 in
-set_option synthInstance.maxHeartbeats 200000 in
-/-- Each rule with its Alloy name and verdict. The instance priorities matter: `Id` is `UInt32`,
-whose quantifiers are also decidable by enumerating all `2 ^ 32` values. -/
-def verdictsIn : List (String × Bool) := by
-  refine [("UniqueMergeBlock", @decide (UniqueMergeBlock g c) ?_),
-    ("HeaderBlockStrictlyStructurallyDominatesItsMergeBlock",
-      @decide (HeaderBlockStrictlyStructurallyDominatesItsMergeBlock g d c) ?_),
-    ("BackEdgesBranchToLoopHeader", @decide (BackEdgesBranchToLoopHeader g d c) ?_),
-    ("OneBackEdgeBranchingToLoopHeader", @decide (OneBackEdgeBranchingToLoopHeader g d c) ?_),
-    ("LoopHeaderStructurallyDominatesContinueTarget",
-      @decide (LoopHeaderStructurallyDominatesContinueTarget g d c) ?_),
-    ("ContinueTargetStructurallyDominatesBackEdge",
-      @decide (ContinueTargetStructurallyDominatesBackEdge g d c) ?_),
-    ("BackEdgeStructurallyPostDominatesContinueTarget",
-      @decide (BackEdgeStructurallyPostDominatesContinueTarget g d c) ?_),
-    ("ConstructContainsAnotherHeader", @decide (ConstructContainsAnotherHeader g c) ?_),
-    ("ValidBreakBlock", @decide (ValidBreakBlock g c) ?_),
-    ("ValidContinueBlock", @decide (ValidContinueBlock g c) ?_),
-    ("ValidBranchToOuterOpSwitchMerge", @decide (ValidBranchToOuterOpSwitchMerge g c) ?_),
-    ("InvalidBranchToOuterOpSwitchMerge", @decide (InvalidBranchToOuterOpSwitchMerge g c) ?_),
-    ("NobranchBetweenCaseConstructs", @decide (NobranchBetweenCaseConstructs g c) ?_),
-    ("BranchesBetweenConstructs", @decide (BranchesBetweenConstructs g c) ?_),
-    ("OpSwitchBlockDominatesAllItsCases", @decide (OpSwitchBlockDominatesAllItsCases g d c) ?_),
-    ("AtMostOneBranchToAnotherCaseConstruct",
-      @decide (AtMostOneBranchToAnotherCaseConstruct g c) ?_),
-    ("CaseConstructBranchedToByAtMostOneOther",
-      @decide (CaseConstructBranchedToByAtMostOneOther g c) ?_),
-    ("OrderOfOpSwitchTargetOperands", @decide (OrderOfOpSwitchTargetOperands g c) ?_),
-    ("EntryBlockIsNotTargeted", @decide (EntryBlockIsNotTargeted g) ?_),
-    ("OpLoopMergeSecondToLast", @decide (OpLoopMergeSecondToLast g c) ?_),
-    ("OpSelectionMergeSecondToLast", @decide (OpSelectionMergeSecondToLast g c) ?_),
-    ("SwitchIsSelectionHeader", @decide (SwitchIsSelectionHeader g c) ?_),
-    ("MultipleOutEdges", @decide (MultipleOutEdges g c) ?_),
-    ("ExitingTheConstruct", @decide (ExitingTheConstruct g d c) ?_),
-    ("BranchToContinue", @decide (BranchToContinue g d c) ?_),
-    ("AvoidConditionalBranchOnLoopHeader", @decide (AvoidConditionalBranchOnLoopHeader g c) ?_)]
-  all_goals first
-    | (unfold UniqueMergeBlock; infer_instance)
-    | (unfold HeaderBlockStrictlyStructurallyDominatesItsMergeBlock; infer_instance)
-    | (unfold BackEdgesBranchToLoopHeader; infer_instance)
-    | (unfold OneBackEdgeBranchingToLoopHeader; infer_instance)
-    | (unfold LoopHeaderStructurallyDominatesContinueTarget; infer_instance)
-    | (unfold ContinueTargetStructurallyDominatesBackEdge; infer_instance)
-    | (unfold BackEdgeStructurallyPostDominatesContinueTarget; infer_instance)
-    | (unfold ConstructContainsAnotherHeader; infer_instance)
-    | (unfold ValidBreakBlock; infer_instance)
-    | (unfold ValidContinueBlock; infer_instance)
-    | (unfold ValidBranchToOuterOpSwitchMerge; infer_instance)
-    | (unfold InvalidBranchToOuterOpSwitchMerge; infer_instance)
-    | (unfold NobranchBetweenCaseConstructs; infer_instance)
-    | (unfold BranchesBetweenConstructs; infer_instance)
-    | (unfold OpSwitchBlockDominatesAllItsCases; infer_instance)
-    | (unfold AtMostOneBranchToAnotherCaseConstruct; infer_instance)
-    | (unfold CaseConstructBranchedToByAtMostOneOther; infer_instance)
-    | (unfold OrderOfOpSwitchTargetOperands; infer_instance)
-    | (unfold EntryBlockIsNotTargeted; infer_instance)
-    | (unfold OpLoopMergeSecondToLast; infer_instance)
-    | (unfold OpSelectionMergeSecondToLast; infer_instance)
-    | (unfold SwitchIsSelectionHeader; infer_instance)
-    | (unfold MultipleOutEdges; infer_instance)
-    | (unfold ExitingTheConstruct; infer_instance)
-    | (unfold BranchToContinue; infer_instance)
-    | (unfold AvoidConditionalBranchOnLoopHeader; infer_instance)
-
-theorem allIn_iff : (verdictsIn g d c).all (·.2) = true ↔ AllIn g d c := by
-  simp only [verdictsIn, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
-    decide_eq_true_eq]
-  constructor
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19,
-      h20, h21, h22, h23, h24, h25, h26⟩
-    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19,
-      h20, h21, h22, h23, h24, h25, h26⟩
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19,
-      h20, h21, h22, h23, h24, h25, h26⟩
-    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19,
-      h20, h21, h22, h23, h24, h25, h26⟩
-
 /-- The rules, with the constructs taken from `g` and its dominance relations. -/
 def All : Prop := AllIn g d (mkCtx g d)
-
-def verdicts : List (String × Bool) := verdictsIn g d (mkCtx g d)
-
-theorem all_iff : (verdicts g d).all (·.2) = true ↔ All g d := allIn_iff g d _
 
 /-- Removing back edges leaves no structural cycle: no path from a successor of `a` back to `a`. -/
 def StructurallyAcyclic : Prop :=
@@ -458,121 +374,11 @@ def StructurallyAcyclic : Prop :=
 
 end Rules
 
-/-! ## Validity and the checker -/
+/-! ## Validity -/
 
 /-- A function body is structurally valid: well-formed, and for the (unique) structural reachability,
 dominance and post-dominance relations every rule of the POPL 2023 model holds. -/
 def StructurallyValid (g : Fn ι) : Prop :=
   WellFormed g ∧ ∃ d : DomRel, d.Correct g ∧ Rules.All g d ∧ Rules.StructurallyAcyclic g d
-
-def wellFormed? (g : Fn ι) : Bool :=
-  !g.blocks.isEmpty && decide g.labels.Nodup &&
-  (g.labels.all fun a => (g.structSucc a).all g.labels.contains) &&
-  (g.blocks.all fun b => b.phis.all fun p =>
-    decide (p.incoming.map (·.2)).Nodup &&
-    ((g.preds b.label).all (p.incoming.map (·.2)).contains) &&
-    ((p.incoming.map (·.2)).all (g.preds b.label).contains)) &&
-  (g.blocks.all fun b => match b.merge with | .loopMerge m c => m != c && m != b.label | _ => true) &&
-  (g.blocks.all fun b => match b.term with | .branchCond _ t f => t != f | _ => true)
-
-theorem wellFormed?_iff (g : Fn ι) : wellFormed? g = true ↔ WellFormed g := by
-  simp only [wellFormed?, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff,
-    decide_eq_true_eq, List.all_eq_true, List.contains_iff_mem]
-  constructor
-  · rintro ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩
-    refine ⟨h1, h2, h3, fun b hb p hp => ?_, fun b hb m c h => ?_, fun b hb x t f h => ?_⟩
-    · exact ⟨(h4 b hb p hp).1.1, (h4 b hb p hp).1.2, (h4 b hb p hp).2⟩
-    · have := h5 b hb
-      simpa [h] using this
-    · have := h6 b hb
-      simpa [h] using this
-  · rintro ⟨h1, h2, h3, h4, h5, h6⟩
-    refine ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, fun b hb p hp => ?_⟩, fun b hb => ?_⟩, fun b hb => ?_⟩
-    · exact ⟨⟨(h4 b hb p hp).1, (h4 b hb p hp).2.1⟩, (h4 b hb p hp).2.2⟩
-    · split
-      · rename_i m c h; simpa using h5 b hb m c h
-      · rfl
-    · split
-      · rename_i x t f h; simpa using h6 b hb x t f h
-      · rfl
-
-/-- Closure along forward structural edges from `b`. -/
-def fwdReach (g : Fn ι) (d : DomRel) (t : List (Id × List Id)) (b : Id) : List Id :=
-  reachList (DomInfo.viaTable t (Rules.fwdSucc g d)) anyNode (DomInfo.fuel g) b
-
-def fwdTable (g : Fn ι) (d : DomRel) : List (Id × List Id) :=
-  g.labels.map fun a => (a, Rules.fwdSucc g d a)
-
-def acyclicWith (g : Fn ι) (d : DomRel) (t : List (Id × List Id)) : Bool :=
-  (Rules.R g d).all fun a => (Rules.fwdSucc g d a).all fun b => !(fwdReach g d t b).contains a
-
-def fwdClosedWith (g : Fn ι) (d : DomRel) (t : List (Id × List Id)) : Bool :=
-  (Rules.R g d).all fun a => (Rules.fwdSucc g d a).all fun b =>
-    closedFrom (Rules.fwdSucc g d) anyNode b (fwdReach g d t b)
-
-/-- The closures behind both the dominance tables and the acyclicity test are closed. -/
-def certifiedFor (g : Fn ι) (d : DomInfo) : Bool :=
-  DomInfo.certified g && fwdClosedWith g d.rel (fwdTable g d.rel)
-
-def certified (g : Fn ι) : Bool := certifiedFor g (DomInfo.compute g)
-
-def violationsFor (g : Fn ι) (d : DomInfo) : List String :=
-  (if wellFormed? g then [] else ["WellFormed"]) ++
-  ((Rules.verdicts g d.rel).filter (!·.2)).map (·.1) ++
-  (if acyclicWith g d.rel (fwdTable g d.rel) then [] else ["StructurallyAcyclic"])
-
-/-- The rules `g` violates, by Alloy name; empty for a structurally valid function. -/
-def violations (g : Fn ι) : List String := violationsFor g (DomInfo.compute g)
-
-def checkWith (g : Fn ι) (d : DomInfo) : Bool :=
-  certifiedFor g d && wellFormed? g && (Rules.verdicts g d.rel).all (·.2) &&
-    acyclicWith g d.rel (fwdTable g d.rel)
-
-/-- Executable validator for SPIR-V structured control flow. -/
-def checkStructuredCfg (g : Fn ι) : Bool := checkWith g (DomInfo.compute g)
-
-theorem acyclicWith_iff {g : Fn ι} {d : DomInfo} (h : certifiedFor g d = true) :
-    acyclicWith g d.rel (fwdTable g d.rel) = true ↔ Rules.StructurallyAcyclic g d.rel := by
-  simp only [certifiedFor, fwdClosedWith, fwdReach, fwdTable, DomInfo.viaTable_eq,
-    Bool.and_eq_true, List.all_eq_true] at h
-  simp only [acyclicWith, fwdReach, fwdTable, DomInfo.viaTable_eq, List.all_eq_true,
-    Bool.not_eq_true', ← Bool.not_eq_true, List.contains_iff_mem, Rules.StructurallyAcyclic]
-  constructor
-  · intro hx a ha b hb p
-    exact hx a ha b hb ((mem_reachList_iff (h.2 a ha b hb)).mpr p)
-  · intro hx a ha b hb p
-    exact hx a ha b hb ((mem_reachList_iff (h.2 a ha b hb)).mp p)
-
-/-- An accepted function is structurally valid. -/
-theorem checkStructuredCfg_sound (g : Fn ι) (h : checkStructuredCfg g = true) :
-    StructurallyValid g := by
-  simp only [checkStructuredCfg, checkWith, Bool.and_eq_true] at h
-  obtain ⟨⟨⟨hc, hw⟩, hr⟩, ha⟩ := h
-  have hd : DomInfo.certified g = true := by
-    simp only [certifiedFor, Bool.and_eq_true] at hc; exact hc.1
-  exact ⟨(wellFormed?_iff g).mp hw, _, DomInfo.compute_correct hd, (Rules.all_iff g _).mp hr,
-    (acyclicWith_iff hc).mp ha⟩
-
-/-- Once the closures are certified, acceptance is equivalent to validity. -/
-theorem checkStructuredCfg_iff (g : Fn ι) (hc : certified g = true) :
-    checkStructuredCfg g = true ↔ StructurallyValid g := by
-  refine ⟨checkStructuredCfg_sound g, ?_⟩
-  rintro ⟨hw, d, hd, hr, ha⟩
-  unfold certified at hc
-  have hd' : DomInfo.certified g = true := by
-    simp only [certifiedFor, Bool.and_eq_true] at hc; exact hc.1
-  obtain rfl := hd.unique (DomInfo.compute_correct hd')
-  simp only [checkStructuredCfg, checkWith, Bool.and_eq_true]
-  exact ⟨⟨⟨hc, (wellFormed?_iff g).mpr hw⟩, (Rules.all_iff g _).mpr hr⟩,
-    (acyclicWith_iff hc).mpr ha⟩
-
-/-- A certified rejection refutes validity. -/
-theorem not_valid_of_rejected {g : Fn ι} (hc : certified g = true)
-    (h : checkStructuredCfg g = false) : ¬ StructurallyValid g := fun hv => by
-  rw [(checkStructuredCfg_iff g hc).mpr hv] at h; exact absurd h (by decide)
-
-#leanspv_verify_axioms checkStructuredCfg_sound
-#leanspv_verify_axioms checkStructuredCfg_iff
-#leanspv_verify_axioms not_valid_of_rejected
 
 end LeanSpv.Cfg

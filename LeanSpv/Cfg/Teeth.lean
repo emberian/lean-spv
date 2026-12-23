@@ -1,4 +1,4 @@
-import LeanSpv.Cfg.StructuredCfg
+import LeanSpv.Cfg.FastSound
 
 /-!
 # Accepted and rejected control-flow graphs (`LeanSpv.Cfg.Teeth`)
@@ -18,11 +18,9 @@ def blk (label : Id) (merge : MergeAnn) (term : Term) : Block Unit := { label, m
 
 def cond (t f : Id) : Term := .branchCond 100 t f
 
-/-- Decide a rejection and turn it into `¬ StructurallyValid`. -/
-theorem rejected_not_valid {ι : Type} {g : Fn ι}
-    (h : (certified g && !checkStructuredCfg g) = true) : ¬ StructurallyValid g := by
-  simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
-  exact not_valid_of_rejected h.1 h.2
+/-- A rejection refutes validity. -/
+theorem rejected_not_valid {ι : Type} {g : Fn ι} (h : checkStructuredCfgFast g = false) : ¬ StructurallyValid g := by
+  rw [← checkStructuredCfgFast_iff, h]; exact Bool.false_ne_true
 
 /-! ## Accepted -/
 
@@ -47,7 +45,7 @@ def nestedLoop : Fn Unit := ⟨[
   blk 20 .none .return_]⟩
 
 theorem nestedLoop_valid : StructurallyValid nestedLoop :=
-  checkStructuredCfg_sound _ (by decide +kernel)
+  checkStructuredCfgFast_sound _ (by decide +kernel)
 
 /-- POPL 2023 Fig. 3: a `do … while` loop whose `if` breaks early. Under ordinary dominance the loop's
 merge block `7` would fall into the selection construct headed by `3`. -/
@@ -61,7 +59,7 @@ def earlyBreak : Fn Unit := ⟨[
   blk 7 .none .return_]⟩
 
 theorem earlyBreak_valid : StructurallyValid earlyBreak :=
-  checkStructuredCfg_sound _ (by decide +kernel)
+  checkStructuredCfgFast_sound _ (by decide +kernel)
 
 /-- `loop_example` of the Alloy model: the continue target is unreachable along branches but
 structurally reachable, so its edge is a back edge and the loop is valid. -/
@@ -72,7 +70,7 @@ def loopExample : Fn Unit := ⟨[
   blk 4 .none (.branch 2)]⟩
 
 theorem loopExample_valid : StructurallyValid loopExample :=
-  checkStructuredCfg_sound _ (by decide +kernel)
+  checkStructuredCfgFast_sound _ (by decide +kernel)
 
 /-- An `OpSwitch` whose first case falls through to the second. -/
 def switchFallthrough : Fn Unit := ⟨[
@@ -83,7 +81,7 @@ def switchFallthrough : Fn Unit := ⟨[
   blk 5 .none .return_]⟩
 
 theorem switchFallthrough_valid : StructurallyValid switchFallthrough :=
-  checkStructuredCfg_sound _ (by decide +kernel)
+  checkStructuredCfgFast_sound _ (by decide +kernel)
 
 /-! ## Rejected -/
 

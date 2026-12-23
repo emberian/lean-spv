@@ -4,13 +4,14 @@ import LeanSpv.Verify.KernelSound
 # Evaluating `compile` on long binaries (`LeanSpv.Verify.FastCompile`)
 
 The decoder reads its input by position and collects instructions in an array. In the kernel both are lists, so the
-work grows with the square of the length. `compileList` does the same in one pass over a list. `compile_of_list` gives
-the result back for `compile`.
+work grows with the square of the length. The parser of operands and the split into functions and blocks recurse on a
+length, for which the kernel has to evaluate a proof at every step. `compileList` does the same in one pass over lists,
+by recursion on a number. `compile_of_list` gives the result back for `compile`.
 -/
 
 namespace LeanSpv.Verify
 
-open LeanSpv.Core LeanSpv.Binary LeanSpv.Cfg LeanSpv.Simt LeanSpv.Lift
+open LeanSpv.Core LeanSpv.Grammar LeanSpv.Binary LeanSpv.Cfg LeanSpv.Simt LeanSpv.Lift
 
 /-- `k` words from a number: 8 hexadecimal digits each, in reading order. -/
 def lineWords : Nat → Nat → List UInt32
@@ -95,12 +96,92 @@ theorem decodeList_spec : ∀ {fuel : Nat} {ws : List UInt32} {is : List RawInst
       rw [hx, hs, hp, ih h2]
       simp
 
+/-- `parseOperandsFrom` with fuel. -/
+def parseList (width : Nat) : Nat → List OperandSpec → List UInt32 → Option (List Operand)
+  | _, specs, [] => match specs.find? (·.quant = .one) with
+    | some _ => none
+    | none => some []
+  | _, [], _ :: _ => none
+  | 0, _ :: _, _ :: _ => none
+  | fuel + 1, s :: specs, w :: ws =>
+    let (k, more) := splitKind s.kind
+    match scanOperand width k w ws with
+    | .error _ => none
+    | .ok (n, params) =>
+      match parseList width fuel (params ++ more.map (⟨·, .one, s.name⟩) ++ if s.quant = .many then s :: specs else specs) (ws.drop n) with
+      | none => none
+      | some ops => some (⟨k, w :: ws.take n⟩ :: ops)
+
+theorem parseList_spec {width : Nat} : ∀ {fuel : Nat} {specs : List OperandSpec} {ws : List UInt32} {ops : List Operand},
+    parseList width fuel specs ws = some ops → ∀ acc : Array Operand, parseOperandsFrom width specs ws acc = .ok (acc ++ ops.toArray) := by
+  have nil : ∀ {fuel : Nat} {specs : List OperandSpec} {ops : List Operand}, parseList width fuel specs [] = some ops →
+      ∀ acc : Array Operand, parseOperandsFrom width specs [] acc = .ok (acc ++ ops.toArray) := by
+    intro fuel specs ops h acc
+    unfold parseList at h
+    unfold parseOperandsFrom
+    cases hf : specs.find? (·.quant = .one) with
+    | some s => rw [hf] at h; cases h
+    | none => rw [hf] at h; cases h; simp
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro specs ws ops h acc
+    cases ws with
+    | nil => exact nil h acc
+    | cons => cases specs <;> cases h
+  | succ fuel ih =>
+    intro specs ws ops h acc
+    cases ws with
+    | nil => exact nil h acc
+    | cons w ws =>
+      cases specs with
+      | nil => cases h
+      | cons s specs =>
+        simp only [parseList] at h
+        unfold parseOperandsFrom
+        dsimp only
+        split at h
+        · cases h
+        · rename_i n params h1
+          split at h
+          · cases h
+          · rename_i ops' h2
+            cases h
+            simp only [h1]
+            rw [ih h2]
+            simp
+
+/-- `typeInst` with `parseList`. -/
+def typeFast (env : WidthEnv) (i : RawInst) : Option Inst := match Opcode.ofWord? i.opcode with
+  | none => none
+  | some o => match env.width? o i.operands with
+    | none => none
+    | some width => match parseList width i.operands.size o.operands i.operands.toList with
+      | none => none
+      | some ops => some ⟨i, o, ops.toArray⟩
+
+theorem typeFast_spec {env : WidthEnv} {i : RawInst} {j : Inst} (h : typeFast env i = some j) : typeInst env i = .ok j := by
+  unfold typeFast at h
+  unfold typeInst
+  split at h
+  · cases h
+  rename_i o h1
+  split at h
+  · cases h
+  rename_i width h2
+  split at h
+  · cases h
+  rename_i ops h3
+  cases h
+  have h4 : parseOperandsFrom width o.operands i.operands.toList #[] = .ok ops.toArray := (parseList_spec h3 #[]).trans (by simp)
+  simp only [h1, h2, h4]
+
 /-- `typeInsts` on lists. -/
 def typeList (env : WidthEnv) : List RawInst → Option (List Inst)
   | [] => some []
-  | i :: is => match typeInst env i with
-    | .error _ => none
-    | .ok j => match typeList env is with
+  | i :: is => match typeFast env i with
+    | none => none
+    | some j => match typeList env is with
       | none => none
       | some js => some (j :: js)
 
@@ -116,8 +197,170 @@ theorem typeList_spec {env : WidthEnv} : ∀ {is : List RawInst} {js : List Inst
     · cases h
     rename_i js' h2
     cases h
-    simp only [typeInstsFrom, h1, typeList_spec h2]
+    simp only [typeInstsFrom, typeFast_spec h1, typeList_spec h2]
     simp
+
+/-- `f i.op`, with the opcode taken out of the instruction first. The kernel then computes `f` once for each opcode, and not
+again for every instruction: it recognizes the constructor, but not the unevaluated term `i.op`. -/
+def onOp {α : Type} (f : Opcode → α) (i : Inst) : α := match i with
+  | ⟨_, o, _⟩ => f o
+
+theorem onOp_eq {α : Type} (f : Opcode → α) : onOp f = fun i => f i.op := rfl
+
+/-- `splitBlocks` with fuel. -/
+def splitBlocksList : Nat → List Inst → Option (List BasicBlock × List Inst × Inst × List Inst)
+  | 0, _ => none
+  | fuel + 1, is => match is.dropWhile (onOp isLine) with
+    | [] => none
+    | i :: rest =>
+      if onOp (· == .OpFunctionEnd) i then some ([], is.takeWhile (onOp isLine), i, rest)
+      else if onOp (· == .OpLabel) i then
+        let inBody := onOp fun o => !isTerminator o && !isBoundary o && !isModuleOnly o
+        match rest.dropWhile inBody with
+        | [] => none
+        | t :: rest' =>
+          if isTerminator t.op then match splitBlocksList fuel rest' with
+            | none => none
+            | some (bs, r) => some (⟨is.takeWhile (onOp isLine), i, rest.takeWhile inBody, t⟩ :: bs, r)
+          else none
+      else none
+
+theorem splitBlocksList_spec : ∀ {fuel : Nat} {is : List Inst} {bs : List BasicBlock} {tail rest : List Inst} {footer : Inst},
+    splitBlocksList fuel is = some (bs, tail, footer, rest) → ∀ acc : Array BasicBlock, splitBlocks is acc = .ok (acc ++ bs.toArray, tail, footer, rest)
+  | 0, _, _, _, _, _, h, _ => by cases h
+  | fuel + 1, is, bs, tail, rest, footer, h, acc => by
+    simp only [splitBlocksList, onOp_eq, beq_iff_eq] at h
+    unfold splitBlocks
+    split at h
+    · cases h
+    rename_i i r hd
+    split
+    · rename_i hd'; rw [hd] at hd'; cases hd'
+    rename_i i' r' hd'
+    rw [hd] at hd'; cases hd'
+    split at h
+    · rename_i he; rw [ite_eq_left he]; cases h; simp
+    · rename_i he
+      rw [ite_eq_right he]
+      split at h
+      · rename_i hl
+        rw [ite_eq_left hl]
+        dsimp only
+        split at h
+        · cases h
+        rename_i t r'' hb
+        split
+        · rename_i hb'; rw [hb] at hb'; cases hb'
+        rename_i t' s' hb'
+        rw [hb] at hb'; cases hb'
+        by_cases ht : isTerminator t.op = true
+        · rw [ite_eq_left ht] at h ⊢
+          split at h
+          · cases h
+          rename_i bs' x hr
+          cases h
+          rw [splitBlocksList_spec hr]
+          simp
+        · rw [ite_eq_right ht] at h; cases h
+      · cases h
+
+/-- `splitFunctions` with fuel; the second fuel is for the blocks. -/
+def splitFunctionsList (n : Nat) : Nat → List Inst → Option (List Function × List Inst)
+  | 0, _ => none
+  | fuel + 1, is => match is.dropWhile (onOp fun o => isLine o || isExtInst o) with
+    | [] => some ([], is)
+    | i :: rest =>
+      if onOp (· == .OpFunction) i then match splitBlocksList n (rest.dropWhile (onOp fun o => o == .OpFunctionParameter || isLine o)) with
+        | none => none
+        | some (blocks, tail, footer, rest') => match splitFunctionsList n fuel rest' with
+          | none => none
+          | some (fs, r) => some (⟨is.takeWhile (onOp fun o => isLine o || isExtInst o), i, rest.takeWhile (onOp fun o => o == .OpFunctionParameter || isLine o), blocks, tail, footer⟩ :: fs, r)
+      else none
+
+theorem splitFunctionsList_spec {n : Nat} : ∀ {fuel : Nat} {is : List Inst} {fs : List Function} {trailing : List Inst},
+    splitFunctionsList n fuel is = some (fs, trailing) → ∀ acc : Array Function, splitFunctions is acc = .ok (acc ++ fs.toArray, trailing)
+  | 0, _, _, _, h, _ => by cases h
+  | fuel + 1, is, fs, trailing, h, acc => by
+    simp only [splitFunctionsList, onOp_eq, beq_iff_eq, show (fun i : Inst => isLine i.op || isExtInst i.op) = betweenFunctions from rfl,
+      show (fun i : Inst => i.op == .OpFunctionParameter || isLine i.op) = inParams from rfl] at h
+    unfold splitFunctions
+    split at h
+    · rename_i hd
+      cases h
+      split
+      · simp
+      · rename_i hd'; rw [hd] at hd'; cases hd'
+    rename_i i r hd
+    split
+    · rename_i hd'; rw [hd] at hd'; cases hd'
+    rename_i i' r' hd'
+    rw [hd] at hd'; cases hd'
+    split at h
+    · rename_i hf
+      rw [ite_eq_left hf]
+      split at h
+      · cases h
+      rename_i blocks tail footer rest' hb
+      have hb' := splitBlocksList_spec hb #[]
+      split
+      · rename_i hx; rw [hb'] at hx; cases hx
+      rename_i b2 t2 f2 r2 hx
+      rw [hb'] at hx; cases hx
+      split at h
+      · cases h
+      rename_i fs' x hr
+      cases h
+      rw [splitFunctionsList_spec hr]
+      simp
+    · cases h
+
+/-- `section_` with `onOp`. -/
+def sectionList (p : Opcode → Bool) (is : List Inst) : List Inst × List Inst := (is.takeWhile (onOp p), is.dropWhile (onOp p))
+
+theorem sectionList_eq : sectionList = section_ := rfl
+
+/-- `splitModule` with `splitFunctionsList`. -/
+def splitList (header : RawHeader) (is : List Inst) : Option ModuleView :=
+  let caps := sectionList isCapability is
+  let exts := sectionList isExtension caps.2
+  let imports := sectionList (· == .OpExtInstImport) exts.2
+  match imports.2 with
+  | [] => none
+  | mm :: rest =>
+    if mm.op ≠ .OpMemoryModel then none
+    else
+      let entries := sectionList isEntryPoint rest
+      let modes := sectionList isExecutionMode entries.2
+      let sources := sectionList isSource modes.2
+      let names := sectionList isName sources.2
+      let processed := sectionList (· == .OpModuleProcessed) names.2
+      let annotations := sectionList isAnnotation processed.2
+      let globals := sectionList isGlobal annotations.2
+      match splitFunctionsList is.length is.length globals.2 with
+      | none => none
+      | some (functions, trailing) =>
+        some ⟨header, caps.1, exts.1, imports.1, mm, entries.1, modes.1, sources.1, names.1,
+          processed.1, annotations.1, globals.1, functions, trailing⟩
+
+theorem splitList_spec {header : RawHeader} {is : List Inst} {v : ModuleView} (h : splitList header is = some v) : splitModule header is = .ok v := by
+  unfold splitList at h
+  simp only [sectionList_eq] at h
+  unfold splitModule
+  dsimp only
+  split at h
+  · cases h
+  rename_i mm rest hm
+  simp only [hm]
+  split at h
+  · cases h
+  rename_i hop
+  rw [ite_eq_right hop]
+  split at h
+  · cases h
+  rename_i fs trailing hf
+  cases h
+  rw [splitFunctionsList_spec hf]
+  simp
 
 /-- What `validateVulkan` asks of a view. -/
 def vulkanOk (v : ModuleView) : Bool :=
@@ -146,9 +389,9 @@ def viewList : List UInt32 → Option (RawModule × ModuleView)
       | none => none
       | some is => match typeList (is.foldl WidthEnv.add {}) is with
         | none => none
-        | some js => match splitModule ⟨version, generator, bound, schema⟩ js with
-          | .error _ => none
-          | .ok v => some (⟨⟨version, generator, bound, schema⟩, is.toArray⟩, v)
+        | some js => match splitList ⟨version, generator, bound, schema⟩ js with
+          | none => none
+          | some v => some (⟨⟨version, generator, bound, schema⟩, is.toArray⟩, v)
     else none
   | _ => none
 
@@ -183,22 +426,41 @@ theorem viewList_spec {ws : List UInt32} {m : RawModule} {v : ModuleView} (h : v
           unfold typeInsts WidthEnv.ofRawInsts
           rw [List.foldl_toArray, typeList_spec h2]
           simp
-        simp only [validate, ht, h3, hv]
+        simp only [validate, ht, splitList_spec h3, hv]
     · cases h
   · cases h
+
+/-- Has a check passed? -/
+def passed {ε : Type} : Except ε Unit → Bool
+  | .ok () => true
+  | .error _ => false
+
+theorem passed_ok {ε : Type} : ∀ {x : Except ε Unit}, passed x = true → x = .ok ()
+  | .ok (), _ => rfl
+  | .error _, h => by cases h
+
+/-- The checks of `validateVulkanComplete` on a view. -/
+def viewOk (v : ModuleView) : Bool :=
+  passed (checkView v) && vulkanOk v && passed (checkSsaAndCfg v) &&
+    let Γ := TypeEnv.ofView v
+    passed (checkTyping Γ v) && passed (checkInterface Γ v)
+
+theorem validate_of_viewOk {m : RawModule} {v : ModuleView} (h : checkView v = .ok () → validate m = .ok v) (h' : viewOk v = true) :
+    validateVulkanComplete m = .ok ⟨m, v, .ofView v⟩ := by
+  simp only [viewOk, Bool.and_eq_true] at h'
+  obtain ⟨⟨⟨h2, h3⟩, h4⟩, h5, h6⟩ := h'
+  unfold validateVulkanComplete
+  rw [validateVulkan_of (h (passed_ok h2)) h3]
+  simp only [passed_ok h4, passed_ok h5, passed_ok h6]
 
 /-- `compile` on a list of words. -/
 def compileList (ws : List UInt32) : Option Compiled :=
   match viewList ws with
   | none => none
-  | some (m, v) => match checkView v with
-    | .error _ => none
-    | .ok () => if vulkanOk v then match checkSsaAndCfg v with
-        | .error _ => none
-        | .ok () => match lift v with
-          | .error _ => none
-          | .ok k => some ⟨m, v, k⟩
-      else none
+  | some (m, v) => if viewOk v then match lift v with
+      | .error _ => none
+      | .ok k => some ⟨m, v, k⟩
+    else none
 
 theorem compile_of_list {ws : List UInt32} {c : Compiled} (h : compileList ws = some c) : compile ws.toArray = some c := by
   unfold compileList at h
@@ -207,18 +469,12 @@ theorem compile_of_list {ws : List UInt32} {c : Compiled} (h : compileList ws = 
   rename_i m v h1
   obtain ⟨h2, h3⟩ := viewList_spec h1
   split at h
-  · cases h
-  rename_i h4
-  split at h
-  · rename_i h5
+  · rename_i h4
     split at h
     · cases h
-    rename_i h6
-    split at h
-    · cases h
-    rename_i k h7
+    rename_i k h5
     cases h
-    simp [compile, h2, validateVulkan_of (h3 h4) h5, h6, h7, Except.toOption]
+    simp [compile, h2, validate_of_viewOk h3 h4, h5, Except.toOption]
   · cases h
 
 theorem compilesTo_list {ws : Array UInt32} {e : Entry} (h : (compileList ws.toList).map (·.kernel.entry) = some e) :

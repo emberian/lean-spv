@@ -28,10 +28,10 @@ def dispatch (tw : Fin 32 → BitVec 64) (x : Fin 64 → BitVec 64) : Dispatch w
   hostTy _ := .u64
 
 /-- Memory of the right extent. -/
-def mem₀ : Mem := [⟨.storageBuffer, 0, List.replicate 256 none⟩, ⟨.storageBuffer, 1, List.replicate 512 none⟩]
+def mem₀ : Mem := [⟨.storageBuffer, 0, List.replicate 256 none, false⟩, ⟨.storageBuffer, 1, List.replicate 512 none, false⟩]
 
 theorem extent (tw : Fin 32 → BitVec 64) (x : Fin 64 → BitVec 64) : SameShape (dispatch tw x).mem mem₀ := by
-  simp only [SameShape, mem₀, dispatch, bufShape, Buffer.ofWords, flatMap_elemBytes_length, List.map_cons,
+  simp only [SameShape, mem₀, dispatch, bufShape, frozen, Buffer.ofWords, flatMap_elemBytes_length, List.map_cons,
     List.map_nil, List.length_ofFn, List.length_replicate, ElemTy.bytes]
 
 /-! ## Segments -/

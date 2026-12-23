@@ -316,7 +316,7 @@ def diffOne (dir? : Option System.FilePath) (name : String) (p : SbpfCfgProg) (r
     for i in inputs, f in finals do
       unless agrees q.memWords (q.eval i) f do fail "the structured program does something else"; failures := failures + 1
   unless p.WellFormed do fail "not well formed"; failures := failures + 1
-  unless Cfg.checkStructuredCfg prog do fail "compiled program is not structured"; failures := failures + 1
+  unless Cfg.checkStructuredCfgFast prog do fail "compiled program is not structured"; failures := failures + 1
   let start := tabulate (initState p 1 (pack p 2 inputs'))
   let (sso, rng) := (runSso prog 100000 start).run rng
   for (what, r) in [("SSO", sso), ("CM", runCm prog 100000 start)] do

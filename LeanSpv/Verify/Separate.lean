@@ -630,7 +630,7 @@ theorem follow (h : Separate D c q G) (he : VulkanDispatchExec pol D R ex) (hO :
     obtain ⟨rest, hrest'⟩ := laneN_prefix hj' hle hr
     rw [hev] at hrest'
     have hM : SameShape (ssbo (replay es₁ c)) D.mem := by
-      rw [h.mem]; simp only [SameShape, ssbo, List.map_cons, List.map_nil, bufShape, Buffer.ofWords_length, replay_length]
+      rw [h.mem]; simp only [SameShape, ssbo, List.map_cons, List.map_nil, bufShape, frozen, Buffer.ofWords_length, replay_length]
       rfl
     obtain ⟨rfl, rfl, rfl⟩ := step_same h.plain hM h6 g1 g3 (by
       intro e es' i v x hev₂ hre hqi hx

@@ -40,7 +40,7 @@ def dispatch (x : Fin 64 → UInt32) : Dispatch where
 def mem₀ : Mem := (dispatch fun _ => 0).mem
 
 theorem extent (x : Fin 64 → UInt32) : SameShape (dispatch x).mem mem₀ := by
-  simp only [SameShape, mem₀, dispatch, bufShape, Buffer.ofWords, flatMap_elemBytes_length, List.map_cons,
+  simp only [SameShape, mem₀, dispatch, bufShape, frozen, Buffer.ofWords, flatMap_elemBytes_length, List.map_cons,
     List.map_nil, List.length_ofFn]
 
 theorem extent_distinct (x : Fin 64 → UInt32) : Distinct (dispatch x) := by

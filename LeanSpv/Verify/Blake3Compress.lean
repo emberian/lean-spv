@@ -5,8 +5,8 @@ import LeanSpv.Verify.Blake3CompressLanes
 # BLAKE3 on the GPU (`LeanSpv.Verify.Blake3Compress`)
 
 `tests/shaders/blake3_compress.comp`, compiled by `glslc -O`: 32 invocations compress one block each, with the round
-macros of the LtHash shader. The binary has 1381 instructions in one block, 56 quarter-rounds with the permutation of
-the message worked into their operands.
+macros of the LtHash shader, copied verbatim. The macros are `do … while (false)` loops, so the binary has 134 blocks:
+seven loops for the rounds, with eight loops for the quarter-rounds in each.
 
 * `binary`: the words of the `.spv` file decode, validate and lift to `entry`;
 * `sound`: no undefined behaviour and no data race, in any execution, under any subgroup model;
@@ -46,7 +46,7 @@ theorem allowed_table (t : Fin 32) (o : Nat → Oracle) (ws : Words) :
 
 theorem lanes_meet (x : Fin 896 → UInt32) : Meets (n := 32) ((dispatch x).env 0 0) prog mem₀
     (fun _ => dec) ((dispatch x).start 0 0).core.threads (fun p _ => visits [] p) :=
-  .of_rows_barriers (K := fun _ => 1387) (rows := fun _ => []) (by decide +kernel)
+  .of_rows_barriers (K := fun _ => 1653) (rows := fun _ => []) (by decide +kernel)
     (fun t o => ⟨_, by rw [start_eq]; exact lane_run t.isLt o⟩) (by kernel_rfl)
 
 theorem certified (x : Fin 896 → UInt32) : Certified (dispatch x) mem₀ (fun _ => dec) (fun _ _ p _ => visits [] p) (ownership x) where

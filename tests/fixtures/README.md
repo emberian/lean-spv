@@ -9,7 +9,7 @@ Compute shaders, most of them from two production Vulkan projects by the same au
 | `tr_replay` | trjitt `gpu/elf_megakernel/replay.comp` | `-DMASKED=0` |
 | `all_reduce` | `tests/shaders/all_reduce.comp` in this repository | |
 | `subgroup_reduce`, `lthash_reduce` | `tests/shaders/`, by `glslc -O --target-env=vulkan1.3` | |
-| `fission_scan`, `gf2_64_butterfly`, `blake3_compress` | `tests/shaders/`, by `glslc -O --target-env=vulkan1.3`; the arithmetic of the last two is copied from production shaders | |
+| `fission_scan`, `gf2_64_butterfly`, `blake3_compress` | `tests/shaders/`, by `glslc -O --target-env=vulkan1.3`; the arithmetic of the last two is copied from production shaders, the BLAKE3 macros verbatim | |
 | `divergent_barrier`, `inactive_shuffle` | same; wrong on purpose, though valid | |
 | `missing_barrier` | `tests/shaders/subgroup_reduce.comp`, by `glslc`; wrong on purpose | `-DLANES=8 -DNO_BARRIER` |
 | `fission_no_barrier`, `fission_buffer_barrier` | `tests/shaders/fission_scan.comp`, by `glslc -O`; wrong on purpose | `-DWAVES=2u -DWAVE=1u` with `-DNO_BARRIER` or `-DBUFFER_BARRIER` |

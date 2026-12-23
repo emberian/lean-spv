@@ -13,7 +13,7 @@ open LeanSpv.Core LeanSpv.Cfg
 /-- `struct { uint hdr; uint8_t a; uint8_t b; uint16_t c; uint64_t reg; uvec4 hash; }` with offsets
 0, 4, 5, 6, 8 and 16: 32 bytes in binding 0, uninitialized except for `hdr`. -/
 def structMem : Mem :=
-  [⟨.storageBuffer, 0, (leBytes 4 0xCAFE0001).map some ++ List.replicate 28 none⟩]
+  [⟨.storageBuffer, 0, (leBytes 4 0xCAFE0001).map some ++ List.replicate 28 none, false⟩]
 
 def uvec4 : MemLayout := ElemTy.u32.vec 4
 

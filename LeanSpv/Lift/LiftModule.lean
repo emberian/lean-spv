@@ -747,14 +747,14 @@ def regs (sh : Shape) (wg sg lane : Nat) : List (Id × Value) :=
 /-- Buffer contents as the host wrote them. -/
 def hostBytes (bs : ByteArray) : List (Option (BitVec 8)) := bs.toList.map fun b => some b.toBitVec
 
-/-- Shared memory at the start: host contents of the descriptors, `Workgroup` memory uninitialized. A
-descriptor without contents is an error. -/
+/-- Shared memory at the start: host contents of the descriptors, `Workgroup` memory uninitialized. No shader can write
+push constants. A descriptor without contents is an error. -/
 def memory (host : List (Nat × ByteArray)) (push : ByteArray) : M Mem :=
   k.buffers.mapM fun b => match b.sc with
     | .workgroup => .ok (.ofWords b.sc b.index b.cell (List.replicate (cellCount b.ty b.cell) none))
-    | .pushConstant => .ok ⟨b.sc, b.index, hostBytes push⟩
+    | .pushConstant => .ok ⟨b.sc, b.index, hostBytes push, true⟩
     | _ => match host.lookup b.index with
-      | some bs => .ok ⟨b.sc, b.index, hostBytes bs⟩
+      | some bs => .ok ⟨b.sc, b.index, hostBytes bs, false⟩
       | none => .error (.malformed s!"no contents for binding {b.binding} of set {b.set}")
 
 end LiftedKernel

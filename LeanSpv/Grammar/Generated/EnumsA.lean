@@ -103,68 +103,50 @@ def toWord : ImageOperandsBit → UInt32
   | .Nontemporal => 16384
   | .Offsets => 65536
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : ImageOperandsBit :=
-  if w < 256 then
-    if w < 16 then
-      if w < 4 then
-        if w < 2 then
-          .Bias
-        else
-          .Lod
-      else
-        if w < 8 then
-          .Grad
-        else
-          .ConstOffset
-    else
-      if w < 64 then
-        if w < 32 then
-          .Offset
-        else
-          .ConstOffsets
-      else
-        if w < 128 then
-          .Sample
-        else
-          .MinLod
-  else
-    if w < 4096 then
-      if w < 1024 then
-        if w < 512 then
-          .MakeTexelAvailable
-        else
-          .MakeTexelVisible
-      else
-        if w < 2048 then
-          .NonPrivateTexel
-        else
-          .VolatileTexel
-    else
-      if w < 16384 then
-        if w < 8192 then
-          .SignExtend
-        else
-          .ZeroExtend
-      else
-        if w < 65536 then
-          .Nontemporal
-        else
-          .Offsets
+/-- The constructors by value. -/
+def byWord : Core.WordTree ImageOperandsBit :=
+  (.node 256
+    (.node 16
+      (.node 4
+        (.node 2
+          (.leaf 1 .Bias)
+          (.leaf 2 .Lod))
+        (.node 8
+          (.leaf 4 .Grad)
+          (.leaf 8 .ConstOffset)))
+      (.node 64
+        (.node 32
+          (.leaf 16 .Offset)
+          (.leaf 32 .ConstOffsets))
+        (.node 128
+          (.leaf 64 .Sample)
+          (.leaf 128 .MinLod))))
+    (.node 4096
+      (.node 1024
+        (.node 512
+          (.leaf 256 .MakeTexelAvailable)
+          (.leaf 512 .MakeTexelVisible))
+        (.node 2048
+          (.leaf 1024 .NonPrivateTexel)
+          (.leaf 2048 .VolatileTexel)))
+      (.node 16384
+        (.node 8192
+          (.leaf 4096 .SignExtend)
+          (.leaf 8192 .ZeroExtend))
+        (.node 65536
+          (.leaf 16384 .Nontemporal)
+          (.leaf 65536 .Offsets)))))
 
-def ofWord? (w : UInt32) : Option ImageOperandsBit :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option ImageOperandsBit := byWord.find? w.toNat
 
-theorem candidate_toWord (x : ImageOperandsBit) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : ImageOperandsBit) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : ImageOperandsBit) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : ImageOperandsBit} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : ImageOperandsBit} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : ImageOperandsBit} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : ImageOperandsBit} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end ImageOperandsBit
 
@@ -280,44 +262,34 @@ def toWord : FPFastMathModeBit → UInt32
   | .AllowReassoc => 131072
   | .AllowTransform => 262144
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : FPFastMathModeBit :=
-  if w < 16 then
-    if w < 4 then
-      if w < 2 then
-        .NotNaN
-      else
-        .NotInf
-    else
-      if w < 8 then
-        .NSZ
-      else
-        .AllowRecip
-  else
-    if w < 131072 then
-      if w < 65536 then
-        .Fast
-      else
-        .AllowContract
-    else
-      if w < 262144 then
-        .AllowReassoc
-      else
-        .AllowTransform
+/-- The constructors by value. -/
+def byWord : Core.WordTree FPFastMathModeBit :=
+  (.node 16
+    (.node 4
+      (.node 2
+        (.leaf 1 .NotNaN)
+        (.leaf 2 .NotInf))
+      (.node 8
+        (.leaf 4 .NSZ)
+        (.leaf 8 .AllowRecip)))
+    (.node 131072
+      (.node 65536
+        (.leaf 16 .Fast)
+        (.leaf 65536 .AllowContract))
+      (.node 262144
+        (.leaf 131072 .AllowReassoc)
+        (.leaf 262144 .AllowTransform))))
 
-def ofWord? (w : UInt32) : Option FPFastMathModeBit :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option FPFastMathModeBit := byWord.find? w.toNat
 
-theorem candidate_toWord (x : FPFastMathModeBit) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : FPFastMathModeBit) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : FPFastMathModeBit) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : FPFastMathModeBit} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : FPFastMathModeBit} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : FPFastMathModeBit} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : FPFastMathModeBit} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end FPFastMathModeBit
 
@@ -389,26 +361,22 @@ def toWord : SelectionControlBit → UInt32
   | .Flatten => 1
   | .DontFlatten => 2
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : SelectionControlBit :=
-  if w < 2 then
-    .Flatten
-  else
-    .DontFlatten
+/-- The constructors by value. -/
+def byWord : Core.WordTree SelectionControlBit :=
+  (.node 2
+    (.leaf 1 .Flatten)
+    (.leaf 2 .DontFlatten))
 
-def ofWord? (w : UInt32) : Option SelectionControlBit :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option SelectionControlBit := byWord.find? w.toNat
 
-theorem candidate_toWord (x : SelectionControlBit) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : SelectionControlBit) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : SelectionControlBit) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : SelectionControlBit} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : SelectionControlBit} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : SelectionControlBit} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : SelectionControlBit} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end SelectionControlBit
 
@@ -559,80 +527,58 @@ def toWord : LoopControlBit → UInt32
   | .MaxReinvocationDelayALTERA => 33554432
   | .MultipleWaitQueuesQCOM => 268435456
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : LoopControlBit :=
-  if w < 131072 then
-    if w < 32 then
-      if w < 4 then
-        if w < 2 then
-          .Unroll
-        else
-          .DontUnroll
-      else
-        if w < 8 then
-          .DependencyInfinite
-        else
-          if w < 16 then
-            .DependencyLength
-          else
-            .MinIterations
-    else
-      if w < 128 then
-        if w < 64 then
-          .MaxIterations
-        else
-          .IterationMultiple
-      else
-        if w < 256 then
-          .PeelCount
-        else
-          if w < 65536 then
-            .PartialCount
-          else
-            .InitiationIntervalALTERA
-  else
-    if w < 4194304 then
-      if w < 524288 then
-        if w < 262144 then
-          .MaxConcurrencyALTERA
-        else
-          .DependencyArrayALTERA
-      else
-        if w < 1048576 then
-          .PipelineEnableALTERA
-        else
-          if w < 2097152 then
-            .LoopCoalesceALTERA
-          else
-            .MaxInterleavingALTERA
-    else
-      if w < 16777216 then
-        if w < 8388608 then
-          .SpeculatedIterationsALTERA
-        else
-          .NoFusionALTERA
-      else
-        if w < 33554432 then
-          .LoopCountALTERA
-        else
-          if w < 268435456 then
-            .MaxReinvocationDelayALTERA
-          else
-            .MultipleWaitQueuesQCOM
+/-- The constructors by value. -/
+def byWord : Core.WordTree LoopControlBit :=
+  (.node 131072
+    (.node 32
+      (.node 4
+        (.node 2
+          (.leaf 1 .Unroll)
+          (.leaf 2 .DontUnroll))
+        (.node 8
+          (.leaf 4 .DependencyInfinite)
+          (.node 16
+            (.leaf 8 .DependencyLength)
+            (.leaf 16 .MinIterations))))
+      (.node 128
+        (.node 64
+          (.leaf 32 .MaxIterations)
+          (.leaf 64 .IterationMultiple))
+        (.node 256
+          (.leaf 128 .PeelCount)
+          (.node 65536
+            (.leaf 256 .PartialCount)
+            (.leaf 65536 .InitiationIntervalALTERA)))))
+    (.node 4194304
+      (.node 524288
+        (.node 262144
+          (.leaf 131072 .MaxConcurrencyALTERA)
+          (.leaf 262144 .DependencyArrayALTERA))
+        (.node 1048576
+          (.leaf 524288 .PipelineEnableALTERA)
+          (.node 2097152
+            (.leaf 1048576 .LoopCoalesceALTERA)
+            (.leaf 2097152 .MaxInterleavingALTERA))))
+      (.node 16777216
+        (.node 8388608
+          (.leaf 4194304 .SpeculatedIterationsALTERA)
+          (.leaf 8388608 .NoFusionALTERA))
+        (.node 33554432
+          (.leaf 16777216 .LoopCountALTERA)
+          (.node 268435456
+            (.leaf 33554432 .MaxReinvocationDelayALTERA)
+            (.leaf 268435456 .MultipleWaitQueuesQCOM))))))
 
-def ofWord? (w : UInt32) : Option LoopControlBit :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option LoopControlBit := byWord.find? w.toNat
 
-theorem candidate_toWord (x : LoopControlBit) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : LoopControlBit) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : LoopControlBit) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : LoopControlBit} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : LoopControlBit} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : LoopControlBit} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : LoopControlBit} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end LoopControlBit
 
@@ -742,35 +688,28 @@ def toWord : FunctionControlBit → UInt32
   | .Const => 8
   | .OptNoneEXT => 65536
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : FunctionControlBit :=
-  if w < 4 then
-    if w < 2 then
-      .Inline
-    else
-      .DontInline
-  else
-    if w < 8 then
-      .Pure
-    else
-      if w < 65536 then
-        .Const
-      else
-        .OptNoneEXT
+/-- The constructors by value. -/
+def byWord : Core.WordTree FunctionControlBit :=
+  (.node 4
+    (.node 2
+      (.leaf 1 .Inline)
+      (.leaf 2 .DontInline))
+    (.node 8
+      (.leaf 4 .Pure)
+      (.node 65536
+        (.leaf 8 .Const)
+        (.leaf 65536 .OptNoneEXT))))
 
-def ofWord? (w : UInt32) : Option FunctionControlBit :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option FunctionControlBit := byWord.find? w.toNat
 
-theorem candidate_toWord (x : FunctionControlBit) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : FunctionControlBit) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : FunctionControlBit) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : FunctionControlBit} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : FunctionControlBit} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : FunctionControlBit} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : FunctionControlBit} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end FunctionControlBit
 
@@ -886,44 +825,34 @@ def toWord : MemoryAccessBit → UInt32
   | .AliasScopeINTELMask => 65536
   | .NoAliasINTELMask => 131072
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : MemoryAccessBit :=
-  if w < 16 then
-    if w < 4 then
-      if w < 2 then
-        .Volatile
-      else
-        .Aligned
-    else
-      if w < 8 then
-        .Nontemporal
-      else
-        .MakePointerAvailable
-  else
-    if w < 65536 then
-      if w < 32 then
-        .MakePointerVisible
-      else
-        .NonPrivatePointer
-    else
-      if w < 131072 then
-        .AliasScopeINTELMask
-      else
-        .NoAliasINTELMask
+/-- The constructors by value. -/
+def byWord : Core.WordTree MemoryAccessBit :=
+  (.node 16
+    (.node 4
+      (.node 2
+        (.leaf 1 .Volatile)
+        (.leaf 2 .Aligned))
+      (.node 8
+        (.leaf 4 .Nontemporal)
+        (.leaf 8 .MakePointerAvailable)))
+    (.node 65536
+      (.node 32
+        (.leaf 16 .MakePointerVisible)
+        (.leaf 32 .NonPrivatePointer))
+      (.node 131072
+        (.leaf 65536 .AliasScopeINTELMask)
+        (.leaf 131072 .NoAliasINTELMask))))
 
-def ofWord? (w : UInt32) : Option MemoryAccessBit :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option MemoryAccessBit := byWord.find? w.toNat
 
-theorem candidate_toWord (x : MemoryAccessBit) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : MemoryAccessBit) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : MemoryAccessBit) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : MemoryAccessBit} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : MemoryAccessBit} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : MemoryAccessBit} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : MemoryAccessBit} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end MemoryAccessBit
 
@@ -999,23 +928,20 @@ def ofName? (s : String) : Option KernelProfilingInfoBit := all.find? fun x => x
 def toWord : KernelProfilingInfoBit → UInt32
   | .CmdExecTime => 1
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : KernelProfilingInfoBit :=
-  .CmdExecTime
+/-- The constructors by value. -/
+def byWord : Core.WordTree KernelProfilingInfoBit :=
+  (.leaf 1 .CmdExecTime)
 
-def ofWord? (w : UInt32) : Option KernelProfilingInfoBit :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option KernelProfilingInfoBit := byWord.find? w.toNat
 
-theorem candidate_toWord (x : KernelProfilingInfoBit) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : KernelProfilingInfoBit) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : KernelProfilingInfoBit) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : KernelProfilingInfoBit} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : KernelProfilingInfoBit} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : KernelProfilingInfoBit} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : KernelProfilingInfoBit} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end KernelProfilingInfoBit
 
@@ -1123,53 +1049,40 @@ def toWord : RayFlagsBit → UInt32
   | .SkipAABBsKHR => 512
   | .ForceOpacityMicromap2StateKHR => 1024
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : RayFlagsBit :=
-  if w < 32 then
-    if w < 4 then
-      if w < 2 then
-        .OpaqueKHR
-      else
-        .NoOpaqueKHR
-    else
-      if w < 8 then
-        .TerminateOnFirstHitKHR
-      else
-        if w < 16 then
-          .SkipClosestHitShaderKHR
-        else
-          .CullBackFacingTrianglesKHR
-  else
-    if w < 256 then
-      if w < 64 then
-        .CullFrontFacingTrianglesKHR
-      else
-        if w < 128 then
-          .CullOpaqueKHR
-        else
-          .CullNoOpaqueKHR
-    else
-      if w < 512 then
-        .SkipTrianglesKHR
-      else
-        if w < 1024 then
-          .SkipAABBsKHR
-        else
-          .ForceOpacityMicromap2StateKHR
+/-- The constructors by value. -/
+def byWord : Core.WordTree RayFlagsBit :=
+  (.node 32
+    (.node 4
+      (.node 2
+        (.leaf 1 .OpaqueKHR)
+        (.leaf 2 .NoOpaqueKHR))
+      (.node 8
+        (.leaf 4 .TerminateOnFirstHitKHR)
+        (.node 16
+          (.leaf 8 .SkipClosestHitShaderKHR)
+          (.leaf 16 .CullBackFacingTrianglesKHR))))
+    (.node 256
+      (.node 64
+        (.leaf 32 .CullFrontFacingTrianglesKHR)
+        (.node 128
+          (.leaf 64 .CullOpaqueKHR)
+          (.leaf 128 .CullNoOpaqueKHR)))
+      (.node 512
+        (.leaf 256 .SkipTrianglesKHR)
+        (.node 1024
+          (.leaf 512 .SkipAABBsKHR)
+          (.leaf 1024 .ForceOpacityMicromap2StateKHR)))))
 
-def ofWord? (w : UInt32) : Option RayFlagsBit :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option RayFlagsBit := byWord.find? w.toNat
 
-theorem candidate_toWord (x : RayFlagsBit) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : RayFlagsBit) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : RayFlagsBit) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : RayFlagsBit} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : RayFlagsBit} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : RayFlagsBit} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : RayFlagsBit} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end RayFlagsBit
 
@@ -1256,32 +1169,26 @@ def toWord : FragmentShadingRateBit → UInt32
   | .Horizontal2Pixels => 4
   | .Horizontal4Pixels => 8
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : FragmentShadingRateBit :=
-  if w < 4 then
-    if w < 2 then
-      .Vertical2Pixels
-    else
-      .Vertical4Pixels
-  else
-    if w < 8 then
-      .Horizontal2Pixels
-    else
-      .Horizontal4Pixels
+/-- The constructors by value. -/
+def byWord : Core.WordTree FragmentShadingRateBit :=
+  (.node 4
+    (.node 2
+      (.leaf 1 .Vertical2Pixels)
+      (.leaf 2 .Vertical4Pixels))
+    (.node 8
+      (.leaf 4 .Horizontal2Pixels)
+      (.leaf 8 .Horizontal4Pixels)))
 
-def ofWord? (w : UInt32) : Option FragmentShadingRateBit :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option FragmentShadingRateBit := byWord.find? w.toNat
 
-theorem candidate_toWord (x : FragmentShadingRateBit) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : FragmentShadingRateBit) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : FragmentShadingRateBit) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : FragmentShadingRateBit} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : FragmentShadingRateBit} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : FragmentShadingRateBit} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : FragmentShadingRateBit} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end FragmentShadingRateBit
 
@@ -1353,26 +1260,22 @@ def toWord : RawAccessChainOperandsBit → UInt32
   | .RobustnessPerComponentNV => 1
   | .RobustnessPerElementNV => 2
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : RawAccessChainOperandsBit :=
-  if w < 2 then
-    .RobustnessPerComponentNV
-  else
-    .RobustnessPerElementNV
+/-- The constructors by value. -/
+def byWord : Core.WordTree RawAccessChainOperandsBit :=
+  (.node 2
+    (.leaf 1 .RobustnessPerComponentNV)
+    (.leaf 2 .RobustnessPerElementNV))
 
-def ofWord? (w : UInt32) : Option RawAccessChainOperandsBit :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option RawAccessChainOperandsBit := byWord.find? w.toNat
 
-theorem candidate_toWord (x : RawAccessChainOperandsBit) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : RawAccessChainOperandsBit) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : RawAccessChainOperandsBit) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : RawAccessChainOperandsBit} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : RawAccessChainOperandsBit} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : RawAccessChainOperandsBit} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : RawAccessChainOperandsBit} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end RawAccessChainOperandsBit
 
@@ -1498,68 +1401,50 @@ def toWord : SourceLanguage → UInt32
   | .Pred => 14
   | .ApilaJai => 15
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : SourceLanguage :=
-  if w < 8 then
-    if w < 4 then
-      if w < 2 then
-        if w < 1 then
-          .Unknown
-        else
-          .ESSL
-      else
-        if w < 3 then
-          .GLSL
-        else
-          .OpenCL_C
-    else
-      if w < 6 then
-        if w < 5 then
-          .OpenCL_CPP
-        else
-          .HLSL
-      else
-        if w < 7 then
-          .CPP_for_OpenCL
-        else
-          .SYCL
-  else
-    if w < 12 then
-      if w < 10 then
-        if w < 9 then
-          .HERO_C
-        else
-          .NZSL
-      else
-        if w < 11 then
-          .WGSL
-        else
-          .Slang
-    else
-      if w < 14 then
-        if w < 13 then
-          .Zig
-        else
-          .Rust
-      else
-        if w < 15 then
-          .Pred
-        else
-          .ApilaJai
+/-- The constructors by value. -/
+def byWord : Core.WordTree SourceLanguage :=
+  (.node 8
+    (.node 4
+      (.node 2
+        (.node 1
+          (.leaf 0 .Unknown)
+          (.leaf 1 .ESSL))
+        (.node 3
+          (.leaf 2 .GLSL)
+          (.leaf 3 .OpenCL_C)))
+      (.node 6
+        (.node 5
+          (.leaf 4 .OpenCL_CPP)
+          (.leaf 5 .HLSL))
+        (.node 7
+          (.leaf 6 .CPP_for_OpenCL)
+          (.leaf 7 .SYCL))))
+    (.node 12
+      (.node 10
+        (.node 9
+          (.leaf 8 .HERO_C)
+          (.leaf 9 .NZSL))
+        (.node 11
+          (.leaf 10 .WGSL)
+          (.leaf 11 .Slang)))
+      (.node 14
+        (.node 13
+          (.leaf 12 .Zig)
+          (.leaf 13 .Rust))
+        (.node 15
+          (.leaf 14 .Pred)
+          (.leaf 15 .ApilaJai)))))
 
-def ofWord? (w : UInt32) : Option SourceLanguage :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option SourceLanguage := byWord.find? w.toNat
 
-theorem candidate_toWord (x : SourceLanguage) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : SourceLanguage) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : SourceLanguage) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : SourceLanguage} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : SourceLanguage} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : SourceLanguage} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : SourceLanguage} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end SourceLanguage
 
@@ -1666,71 +1551,52 @@ def toWord : ExecutionModel → UInt32
   | .TaskEXT => 5364
   | .MeshEXT => 5365
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : ExecutionModel :=
-  if w < 5268 then
-    if w < 4 then
-      if w < 2 then
-        if w < 1 then
-          .Vertex
-        else
-          .TessellationControl
-      else
-        if w < 3 then
-          .TessellationEvaluation
-        else
-          .Geometry
-    else
-      if w < 6 then
-        if w < 5 then
-          .Fragment
-        else
-          .GLCompute
-      else
-        if w < 5267 then
-          .Kernel
-        else
-          .TaskNV
-  else
-    if w < 5316 then
-      if w < 5314 then
-        if w < 5313 then
-          .MeshNV
-        else
-          .RayGenerationKHR
-      else
-        if w < 5315 then
-          .IntersectionKHR
-        else
-          .AnyHitKHR
-    else
-      if w < 5318 then
-        if w < 5317 then
-          .ClosestHitKHR
-        else
-          .MissKHR
-      else
-        if w < 5364 then
-          .CallableKHR
-        else
-          if w < 5365 then
-            .TaskEXT
-          else
-            .MeshEXT
+/-- The constructors by value. -/
+def byWord : Core.WordTree ExecutionModel :=
+  (.node 5268
+    (.node 4
+      (.node 2
+        (.node 1
+          (.leaf 0 .Vertex)
+          (.leaf 1 .TessellationControl))
+        (.node 3
+          (.leaf 2 .TessellationEvaluation)
+          (.leaf 3 .Geometry)))
+      (.node 6
+        (.node 5
+          (.leaf 4 .Fragment)
+          (.leaf 5 .GLCompute))
+        (.node 5267
+          (.leaf 6 .Kernel)
+          (.leaf 5267 .TaskNV))))
+    (.node 5316
+      (.node 5314
+        (.node 5313
+          (.leaf 5268 .MeshNV)
+          (.leaf 5313 .RayGenerationKHR))
+        (.node 5315
+          (.leaf 5314 .IntersectionKHR)
+          (.leaf 5315 .AnyHitKHR)))
+      (.node 5318
+        (.node 5317
+          (.leaf 5316 .ClosestHitKHR)
+          (.leaf 5317 .MissKHR))
+        (.node 5364
+          (.leaf 5318 .CallableKHR)
+          (.node 5365
+            (.leaf 5364 .TaskEXT)
+            (.leaf 5365 .MeshEXT))))))
 
-def ofWord? (w : UInt32) : Option ExecutionModel :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option ExecutionModel := byWord.find? w.toNat
 
-theorem candidate_toWord (x : ExecutionModel) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : ExecutionModel) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : ExecutionModel) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : ExecutionModel} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : ExecutionModel} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : ExecutionModel} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : ExecutionModel} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end ExecutionModel
 
@@ -1797,32 +1663,26 @@ def toWord : AddressingModel → UInt32
   | .Physical64 => 2
   | .PhysicalStorageBuffer64 => 5348
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : AddressingModel :=
-  if w < 2 then
-    if w < 1 then
-      .Logical
-    else
-      .Physical32
-  else
-    if w < 5348 then
-      .Physical64
-    else
-      .PhysicalStorageBuffer64
+/-- The constructors by value. -/
+def byWord : Core.WordTree AddressingModel :=
+  (.node 2
+    (.node 1
+      (.leaf 0 .Logical)
+      (.leaf 1 .Physical32))
+    (.node 5348
+      (.leaf 2 .Physical64)
+      (.leaf 5348 .PhysicalStorageBuffer64)))
 
-def ofWord? (w : UInt32) : Option AddressingModel :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option AddressingModel := byWord.find? w.toNat
 
-theorem candidate_toWord (x : AddressingModel) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : AddressingModel) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : AddressingModel) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : AddressingModel} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : AddressingModel} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : AddressingModel} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : AddressingModel} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end AddressingModel
 
@@ -1876,32 +1736,26 @@ def toWord : MemoryModel → UInt32
   | .OpenCL => 2
   | .Vulkan => 3
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : MemoryModel :=
-  if w < 2 then
-    if w < 1 then
-      .Simple
-    else
-      .GLSL450
-  else
-    if w < 3 then
-      .OpenCL
-    else
-      .Vulkan
+/-- The constructors by value. -/
+def byWord : Core.WordTree MemoryModel :=
+  (.node 2
+    (.node 1
+      (.leaf 0 .Simple)
+      (.leaf 1 .GLSL450))
+    (.node 3
+      (.leaf 2 .OpenCL)
+      (.leaf 3 .Vulkan)))
 
-def ofWord? (w : UInt32) : Option MemoryModel :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option MemoryModel := byWord.find? w.toNat
 
-theorem candidate_toWord (x : MemoryModel) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : MemoryModel) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : MemoryModel) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : MemoryModel} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : MemoryModel} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : MemoryModel} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : MemoryModel} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end MemoryModel
 
@@ -2351,326 +2205,222 @@ def toWord : ExecutionMode → UInt32
   | .MaximumRegistersIdINTEL => 6462
   | .NamedMaximumRegistersINTEL => 6463
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : ExecutionMode :=
-  if w < 4508 then
-    if w < 26 then
-      if w < 12 then
-        if w < 6 then
-          if w < 3 then
-            if w < 1 then
-              .Invocations
-            else
-              if w < 2 then
-                .SpacingEqual
-              else
-                .SpacingFractionalEven
-          else
-            if w < 4 then
-              .SpacingFractionalOdd
-            else
-              if w < 5 then
-                .VertexOrderCw
-              else
-                .VertexOrderCcw
-        else
-          if w < 9 then
-            if w < 7 then
-              .PixelCenterInteger
-            else
-              if w < 8 then
-                .OriginUpperLeft
-              else
-                .OriginLowerLeft
-          else
-            if w < 10 then
-              .EarlyFragmentTests
-            else
-              if w < 11 then
-                .PointMode
-              else
-                .Xfb
-      else
-        if w < 19 then
-          if w < 16 then
-            if w < 14 then
-              .DepthReplacing
-            else
-              if w < 15 then
-                .DepthGreater
-              else
-                .DepthLess
-          else
-            if w < 17 then
-              .DepthUnchanged
-            else
-              if w < 18 then
-                .LocalSize
-              else
-                .LocalSizeHint
-        else
-          if w < 22 then
-            if w < 20 then
-              .InputPoints
-            else
-              if w < 21 then
-                .InputLines
-              else
-                .InputLinesAdjacency
-          else
-            if w < 24 then
-              if w < 23 then
-                .Triangles
-              else
-                .InputTrianglesAdjacency
-            else
-              if w < 25 then
-                .Quads
-              else
-                .Isolines
-    else
-      if w < 4169 then
-        if w < 33 then
-          if w < 29 then
-            if w < 27 then
-              .OutputVertices
-            else
-              if w < 28 then
-                .OutputPoints
-              else
-                .OutputLineStrip
-          else
-            if w < 30 then
-              .OutputTriangleStrip
-            else
-              if w < 31 then
-                .VecTypeHint
-              else
-                .ContractionOff
-        else
-          if w < 36 then
-            if w < 34 then
-              .Initializer
-            else
-              if w < 35 then
-                .Finalizer
-              else
-                .SubgroupSize
-          else
-            if w < 38 then
-              if w < 37 then
-                .SubgroupsPerWorkgroup
-              else
-                .SubgroupsPerWorkgroupId
-            else
-              if w < 39 then
-                .LocalSizeId
-              else
-                .LocalSizeHintId
-      else
-        if w < 4460 then
-          if w < 4421 then
-            if w < 4170 then
-              .NonCoherentColorAttachmentReadEXT
-            else
-              if w < 4171 then
-                .NonCoherentDepthAttachmentReadEXT
-              else
-                .NonCoherentStencilAttachmentReadEXT
-          else
-            if w < 4446 then
-              .SubgroupUniformControlFlowKHR
-            else
-              if w < 4459 then
-                .PostDepthCoverage
-              else
-                .DenormPreserve
-        else
-          if w < 4463 then
-            if w < 4461 then
-              .DenormFlushToZero
-            else
-              if w < 4462 then
-                .SignedZeroInfNanPreserve
-              else
-                .RoundingModeRTE
-          else
-            if w < 4490 then
-              if w < 4489 then
-                .RoundingModeRTZ
-              else
-                .NonCoherentTileAttachmentReadQCOM
-            else
-              if w < 4507 then
-                .TileShadingRateQCOM
-              else
-                .SubgroupSizeHalfQCOM
-  else
-    if w < 5367 then
-      if w < 5082 then
-        if w < 5072 then
-          if w < 5069 then
-            if w < 5017 then
-              .SubgroupSizeFullQCOM
-            else
-              if w < 5027 then
-                .EarlyAndLateFragmentTestsAMD
-              else
-                .StencilRefReplacingEXT
-          else
-            if w < 5070 then
-              .CoalescingAMDX
-            else
-              if w < 5071 then
-                .IsApiEntryAMDX
-              else
-                .MaxNodeRecursionAMDX
-        else
-          if w < 5079 then
-            if w < 5073 then
-              .StaticNumWorkgroupsAMDX
-            else
-              if w < 5077 then
-                .ShaderIndexAMDX
-              else
-                .MaxNumWorkgroupsAMDX
-          else
-            if w < 5080 then
-              .StencilRefUnchangedFrontAMD
-            else
-              if w < 5081 then
-                .StencilRefGreaterFrontAMD
-              else
-                .StencilRefLessFrontAMD
-      else
-        if w < 5157 then
-          if w < 5088 then
-            if w < 5083 then
-              .StencilRefUnchangedBackAMD
-            else
-              if w < 5084 then
-                .StencilRefGreaterBackAMD
-              else
-                .StencilRefLessBackAMD
-          else
-            if w < 5089 then
-              .QuadDerivativesKHR
-            else
-              if w < 5102 then
-                .RequireFullQuadsKHR
-              else
-                .SharesInputWithAMDX
-        else
-          if w < 5289 then
-            if w < 5269 then
-              .ArithmeticPoisonKHR
-            else
-              if w < 5270 then
-                .OutputLinesEXT
-              else
-                .OutputPrimitivesEXT
-          else
-            if w < 5298 then
-              if w < 5290 then
-                .DerivativeGroupQuadsKHR
-              else
-                .DerivativeGroupLinearKHR
-            else
-              if w < 5366 then
-                .OutputTrianglesEXT
-              else
-                .PixelInterlockOrderedEXT
-    else
-      if w < 5894 then
-        if w < 5452 then
-          if w < 5370 then
-            if w < 5368 then
-              .PixelInterlockUnorderedEXT
-            else
-              if w < 5369 then
-                .SampleInterlockOrderedEXT
-              else
-                .SampleInterlockUnorderedEXT
-          else
-            if w < 5371 then
-              .ShadingRateInterlockOrderedEXT
-            else
-              if w < 5427 then
-                .ShadingRateInterlockUnorderedEXT
-              else
-                .Shader64BitIndexingEXT
-        else
-          if w < 5621 then
-            if w < 5618 then
-              .EarlyAndLateFragmentTestsEXT
-            else
-              if w < 5620 then
-                .SharedLocalMemorySizeINTEL
-              else
-                .RoundingModeRTPINTEL
-          else
-            if w < 5623 then
-              if w < 5622 then
-                .RoundingModeRTNINTEL
-              else
-                .FloatingPointModeALTINTEL
-            else
-              if w < 5893 then
-                .FloatingPointModeIEEEINTEL
-              else
-                .MaxWorkgroupSizeINTEL
-      else
-        if w < 6031 then
-          if w < 5903 then
-            if w < 5895 then
-              .MaxWorkDimINTEL
-            else
-              if w < 5896 then
-                .NoGlobalOffsetINTEL
-              else
-                .NumSIMDWorkitemsINTEL
-          else
-            if w < 6023 then
-              .SchedulerTargetFmaxMhzINTEL
-            else
-              if w < 6028 then
-                .MaximallyReconvergesKHR
-              else
-                .FPFastMathDefault
-        else
-          if w < 6417 then
-            if w < 6154 then
-              .OpacityMicromapIdKHR
-            else
-              if w < 6160 then
-                .StreamingInterfaceINTEL
-              else
-                .RegisterMapInterfaceINTEL
-          else
-            if w < 6462 then
-              if w < 6461 then
-                .NamedBarrierCountINTEL
-              else
-                .MaximumRegistersINTEL
-            else
-              if w < 6463 then
-                .MaximumRegistersIdINTEL
-              else
-                .NamedMaximumRegistersINTEL
+/-- The constructors by value. -/
+def byWord : Core.WordTree ExecutionMode :=
+  (.node 4508
+    (.node 26
+      (.node 12
+        (.node 6
+          (.node 3
+            (.node 1
+              (.leaf 0 .Invocations)
+              (.node 2
+                (.leaf 1 .SpacingEqual)
+                (.leaf 2 .SpacingFractionalEven)))
+            (.node 4
+              (.leaf 3 .SpacingFractionalOdd)
+              (.node 5
+                (.leaf 4 .VertexOrderCw)
+                (.leaf 5 .VertexOrderCcw))))
+          (.node 9
+            (.node 7
+              (.leaf 6 .PixelCenterInteger)
+              (.node 8
+                (.leaf 7 .OriginUpperLeft)
+                (.leaf 8 .OriginLowerLeft)))
+            (.node 10
+              (.leaf 9 .EarlyFragmentTests)
+              (.node 11
+                (.leaf 10 .PointMode)
+                (.leaf 11 .Xfb)))))
+        (.node 19
+          (.node 16
+            (.node 14
+              (.leaf 12 .DepthReplacing)
+              (.node 15
+                (.leaf 14 .DepthGreater)
+                (.leaf 15 .DepthLess)))
+            (.node 17
+              (.leaf 16 .DepthUnchanged)
+              (.node 18
+                (.leaf 17 .LocalSize)
+                (.leaf 18 .LocalSizeHint))))
+          (.node 22
+            (.node 20
+              (.leaf 19 .InputPoints)
+              (.node 21
+                (.leaf 20 .InputLines)
+                (.leaf 21 .InputLinesAdjacency)))
+            (.node 24
+              (.node 23
+                (.leaf 22 .Triangles)
+                (.leaf 23 .InputTrianglesAdjacency))
+              (.node 25
+                (.leaf 24 .Quads)
+                (.leaf 25 .Isolines))))))
+      (.node 4169
+        (.node 33
+          (.node 29
+            (.node 27
+              (.leaf 26 .OutputVertices)
+              (.node 28
+                (.leaf 27 .OutputPoints)
+                (.leaf 28 .OutputLineStrip)))
+            (.node 30
+              (.leaf 29 .OutputTriangleStrip)
+              (.node 31
+                (.leaf 30 .VecTypeHint)
+                (.leaf 31 .ContractionOff))))
+          (.node 36
+            (.node 34
+              (.leaf 33 .Initializer)
+              (.node 35
+                (.leaf 34 .Finalizer)
+                (.leaf 35 .SubgroupSize)))
+            (.node 38
+              (.node 37
+                (.leaf 36 .SubgroupsPerWorkgroup)
+                (.leaf 37 .SubgroupsPerWorkgroupId))
+              (.node 39
+                (.leaf 38 .LocalSizeId)
+                (.leaf 39 .LocalSizeHintId)))))
+        (.node 4460
+          (.node 4421
+            (.node 4170
+              (.leaf 4169 .NonCoherentColorAttachmentReadEXT)
+              (.node 4171
+                (.leaf 4170 .NonCoherentDepthAttachmentReadEXT)
+                (.leaf 4171 .NonCoherentStencilAttachmentReadEXT)))
+            (.node 4446
+              (.leaf 4421 .SubgroupUniformControlFlowKHR)
+              (.node 4459
+                (.leaf 4446 .PostDepthCoverage)
+                (.leaf 4459 .DenormPreserve))))
+          (.node 4463
+            (.node 4461
+              (.leaf 4460 .DenormFlushToZero)
+              (.node 4462
+                (.leaf 4461 .SignedZeroInfNanPreserve)
+                (.leaf 4462 .RoundingModeRTE)))
+            (.node 4490
+              (.node 4489
+                (.leaf 4463 .RoundingModeRTZ)
+                (.leaf 4489 .NonCoherentTileAttachmentReadQCOM))
+              (.node 4507
+                (.leaf 4490 .TileShadingRateQCOM)
+                (.leaf 4507 .SubgroupSizeHalfQCOM)))))))
+    (.node 5367
+      (.node 5082
+        (.node 5072
+          (.node 5069
+            (.node 5017
+              (.leaf 4508 .SubgroupSizeFullQCOM)
+              (.node 5027
+                (.leaf 5017 .EarlyAndLateFragmentTestsAMD)
+                (.leaf 5027 .StencilRefReplacingEXT)))
+            (.node 5070
+              (.leaf 5069 .CoalescingAMDX)
+              (.node 5071
+                (.leaf 5070 .IsApiEntryAMDX)
+                (.leaf 5071 .MaxNodeRecursionAMDX))))
+          (.node 5079
+            (.node 5073
+              (.leaf 5072 .StaticNumWorkgroupsAMDX)
+              (.node 5077
+                (.leaf 5073 .ShaderIndexAMDX)
+                (.leaf 5077 .MaxNumWorkgroupsAMDX)))
+            (.node 5080
+              (.leaf 5079 .StencilRefUnchangedFrontAMD)
+              (.node 5081
+                (.leaf 5080 .StencilRefGreaterFrontAMD)
+                (.leaf 5081 .StencilRefLessFrontAMD)))))
+        (.node 5157
+          (.node 5088
+            (.node 5083
+              (.leaf 5082 .StencilRefUnchangedBackAMD)
+              (.node 5084
+                (.leaf 5083 .StencilRefGreaterBackAMD)
+                (.leaf 5084 .StencilRefLessBackAMD)))
+            (.node 5089
+              (.leaf 5088 .QuadDerivativesKHR)
+              (.node 5102
+                (.leaf 5089 .RequireFullQuadsKHR)
+                (.leaf 5102 .SharesInputWithAMDX))))
+          (.node 5289
+            (.node 5269
+              (.leaf 5157 .ArithmeticPoisonKHR)
+              (.node 5270
+                (.leaf 5269 .OutputLinesEXT)
+                (.leaf 5270 .OutputPrimitivesEXT)))
+            (.node 5298
+              (.node 5290
+                (.leaf 5289 .DerivativeGroupQuadsKHR)
+                (.leaf 5290 .DerivativeGroupLinearKHR))
+              (.node 5366
+                (.leaf 5298 .OutputTrianglesEXT)
+                (.leaf 5366 .PixelInterlockOrderedEXT))))))
+      (.node 5894
+        (.node 5452
+          (.node 5370
+            (.node 5368
+              (.leaf 5367 .PixelInterlockUnorderedEXT)
+              (.node 5369
+                (.leaf 5368 .SampleInterlockOrderedEXT)
+                (.leaf 5369 .SampleInterlockUnorderedEXT)))
+            (.node 5371
+              (.leaf 5370 .ShadingRateInterlockOrderedEXT)
+              (.node 5427
+                (.leaf 5371 .ShadingRateInterlockUnorderedEXT)
+                (.leaf 5427 .Shader64BitIndexingEXT))))
+          (.node 5621
+            (.node 5618
+              (.leaf 5452 .EarlyAndLateFragmentTestsEXT)
+              (.node 5620
+                (.leaf 5618 .SharedLocalMemorySizeINTEL)
+                (.leaf 5620 .RoundingModeRTPINTEL)))
+            (.node 5623
+              (.node 5622
+                (.leaf 5621 .RoundingModeRTNINTEL)
+                (.leaf 5622 .FloatingPointModeALTINTEL))
+              (.node 5893
+                (.leaf 5623 .FloatingPointModeIEEEINTEL)
+                (.leaf 5893 .MaxWorkgroupSizeINTEL)))))
+        (.node 6031
+          (.node 5903
+            (.node 5895
+              (.leaf 5894 .MaxWorkDimINTEL)
+              (.node 5896
+                (.leaf 5895 .NoGlobalOffsetINTEL)
+                (.leaf 5896 .NumSIMDWorkitemsINTEL)))
+            (.node 6023
+              (.leaf 5903 .SchedulerTargetFmaxMhzINTEL)
+              (.node 6028
+                (.leaf 6023 .MaximallyReconvergesKHR)
+                (.leaf 6028 .FPFastMathDefault))))
+          (.node 6417
+            (.node 6154
+              (.leaf 6031 .OpacityMicromapIdKHR)
+              (.node 6160
+                (.leaf 6154 .StreamingInterfaceINTEL)
+                (.leaf 6160 .RegisterMapInterfaceINTEL)))
+            (.node 6462
+              (.node 6461
+                (.leaf 6417 .NamedBarrierCountINTEL)
+                (.leaf 6461 .MaximumRegistersINTEL))
+              (.node 6463
+                (.leaf 6462 .MaximumRegistersIdINTEL)
+                (.leaf 6463 .NamedMaximumRegistersINTEL))))))))
 
-def ofWord? (w : UInt32) : Option ExecutionMode :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option ExecutionMode := byWord.find? w.toNat
 
-theorem candidate_toWord (x : ExecutionMode) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : ExecutionMode) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : ExecutionMode) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : ExecutionMode} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : ExecutionMode} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : ExecutionMode} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : ExecutionMode} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end ExecutionMode
 
@@ -2908,44 +2658,34 @@ def toWord : Dim → UInt32
   | .SubpassData => 6
   | .TileImageDataEXT => 4173
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : Dim :=
-  if w < 4 then
-    if w < 2 then
-      if w < 1 then
-        .«1D»
-      else
-        .«2D»
-    else
-      if w < 3 then
-        .«3D»
-      else
-        .Cube
-  else
-    if w < 6 then
-      if w < 5 then
-        .Rect
-      else
-        .Buffer
-    else
-      if w < 4173 then
-        .SubpassData
-      else
-        .TileImageDataEXT
+/-- The constructors by value. -/
+def byWord : Core.WordTree Dim :=
+  (.node 4
+    (.node 2
+      (.node 1
+        (.leaf 0 .«1D»)
+        (.leaf 1 .«2D»))
+      (.node 3
+        (.leaf 2 .«3D»)
+        (.leaf 3 .Cube)))
+    (.node 6
+      (.node 5
+        (.leaf 4 .Rect)
+        (.leaf 5 .Buffer))
+      (.node 4173
+        (.leaf 6 .SubpassData)
+        (.leaf 4173 .TileImageDataEXT))))
 
-def ofWord? (w : UInt32) : Option Dim :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option Dim := byWord.find? w.toNat
 
-theorem candidate_toWord (x : Dim) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : Dim) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : Dim) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : Dim} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : Dim} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : Dim} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : Dim} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end Dim
 
@@ -3004,35 +2744,28 @@ def toWord : SamplerAddressingMode → UInt32
   | .Repeat => 3
   | .RepeatMirrored => 4
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : SamplerAddressingMode :=
-  if w < 2 then
-    if w < 1 then
-      .None
-    else
-      .ClampToEdge
-  else
-    if w < 3 then
-      .Clamp
-    else
-      if w < 4 then
-        .Repeat
-      else
-        .RepeatMirrored
+/-- The constructors by value. -/
+def byWord : Core.WordTree SamplerAddressingMode :=
+  (.node 2
+    (.node 1
+      (.leaf 0 .None)
+      (.leaf 1 .ClampToEdge))
+    (.node 3
+      (.leaf 2 .Clamp)
+      (.node 4
+        (.leaf 3 .Repeat)
+        (.leaf 4 .RepeatMirrored))))
 
-def ofWord? (w : UInt32) : Option SamplerAddressingMode :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option SamplerAddressingMode := byWord.find? w.toNat
 
-theorem candidate_toWord (x : SamplerAddressingMode) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : SamplerAddressingMode) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : SamplerAddressingMode) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : SamplerAddressingMode} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : SamplerAddressingMode} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : SamplerAddressingMode} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : SamplerAddressingMode} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end SamplerAddressingMode
 
@@ -3072,26 +2805,22 @@ def toWord : SamplerFilterMode → UInt32
   | .Nearest => 0
   | .Linear => 1
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : SamplerFilterMode :=
-  if w < 1 then
-    .Nearest
-  else
-    .Linear
+/-- The constructors by value. -/
+def byWord : Core.WordTree SamplerFilterMode :=
+  (.node 1
+    (.leaf 0 .Nearest)
+    (.leaf 1 .Linear))
 
-def ofWord? (w : UInt32) : Option SamplerFilterMode :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option SamplerFilterMode := byWord.find? w.toNat
 
-theorem candidate_toWord (x : SamplerFilterMode) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : SamplerFilterMode) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : SamplerFilterMode) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : SamplerFilterMode} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : SamplerFilterMode} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : SamplerFilterMode} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : SamplerFilterMode} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end SamplerFilterMode
 
@@ -3399,227 +3128,156 @@ def toWord : ImageFormat → UInt32
   | .CompressedNV124RYQCOM => 4535
   | .CompressedNV124RUVQCOM => 4536
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : ImageFormat :=
-  if w < 34 then
-    if w < 17 then
-      if w < 8 then
-        if w < 4 then
-          if w < 2 then
-            if w < 1 then
-              .Unknown
-            else
-              .Rgba32f
-          else
-            if w < 3 then
-              .Rgba16f
-            else
-              .R32f
-        else
-          if w < 6 then
-            if w < 5 then
-              .Rgba8
-            else
-              .Rgba8Snorm
-          else
-            if w < 7 then
-              .Rg32f
-            else
-              .Rg16f
-      else
-        if w < 12 then
-          if w < 10 then
-            if w < 9 then
-              .R11fG11fB10f
-            else
-              .R16f
-          else
-            if w < 11 then
-              .Rgba16
-            else
-              .Rgb10A2
-        else
-          if w < 14 then
-            if w < 13 then
-              .Rg16
-            else
-              .Rg8
-          else
-            if w < 15 then
-              .R16
-            else
-              if w < 16 then
-                .R8
-              else
-                .Rgba16Snorm
-    else
-      if w < 25 then
-        if w < 21 then
-          if w < 19 then
-            if w < 18 then
-              .Rg16Snorm
-            else
-              .Rg8Snorm
-          else
-            if w < 20 then
-              .R16Snorm
-            else
-              .R8Snorm
-        else
-          if w < 23 then
-            if w < 22 then
-              .Rgba32i
-            else
-              .Rgba16i
-          else
-            if w < 24 then
-              .Rgba8i
-            else
-              .R32i
-      else
-        if w < 29 then
-          if w < 27 then
-            if w < 26 then
-              .Rg32i
-            else
-              .Rg16i
-          else
-            if w < 28 then
-              .Rg8i
-            else
-              .R16i
-        else
-          if w < 31 then
-            if w < 30 then
-              .R8i
-            else
-              .Rgba32ui
-          else
-            if w < 32 then
-              .Rgba16ui
-            else
-              if w < 33 then
-                .Rgba8ui
-              else
-                .R32ui
-  else
-    if w < 4519 then
-      if w < 4510 then
-        if w < 38 then
-          if w < 36 then
-            if w < 35 then
-              .Rgb10a2ui
-            else
-              .Rg32ui
-          else
-            if w < 37 then
-              .Rg16ui
-            else
-              .Rg8ui
-        else
-          if w < 40 then
-            if w < 39 then
-              .R16ui
-            else
-              .R8ui
-          else
-            if w < 41 then
-              .R64ui
-            else
-              .R64i
-      else
-        if w < 4514 then
-          if w < 4512 then
-            if w < 4511 then
-              .NV12QCOM
-            else
-              .NV12YQCOM
-          else
-            if w < 4513 then
-              .NV12UVQCOM
-            else
-              .P010QCOM
-        else
-          if w < 4516 then
-            if w < 4515 then
-              .P010YQCOM
-            else
-              .P010UVQCOM
-          else
-            if w < 4517 then
-              .TP10QCOM
-            else
-              if w < 4518 then
-                .TP10YQCOM
-              else
-                .TP10UVQCOM
-    else
-      if w < 4528 then
-        if w < 4523 then
-          if w < 4521 then
-            if w < 4520 then
-              .UNORM_MIPI10QCOM
-            else
-              .UNORM_MIPI12QCOM
-          else
-            if w < 4522 then
-              .UNSIGNED_MIPI10QCOM
-            else
-              .UNSIGNED_MIPI12QCOM
-        else
-          if w < 4525 then
-            if w < 4524 then
-              .CompressedRGBAQCOM
-            else
-              .CompressedRGBxQCOM
-          else
-            if w < 4526 then
-              .CompressedNV12QCOM
-            else
-              if w < 4527 then
-                .CompressedNV12YQCOM
-              else
-                .CompressedNV12UVQCOM
-      else
-        if w < 4532 then
-          if w < 4530 then
-            if w < 4529 then
-              .CompressedP010QCOM
-            else
-              .CompressedP010YQCOM
-          else
-            if w < 4531 then
-              .CompressedP010UVQCOM
-            else
-              .CompressedTP10QCOM
-        else
-          if w < 4534 then
-            if w < 4533 then
-              .CompressedTP10YQCOM
-            else
-              .CompressedTP10UVQCOM
-          else
-            if w < 4535 then
-              .CompressedNV124RQCOM
-            else
-              if w < 4536 then
-                .CompressedNV124RYQCOM
-              else
-                .CompressedNV124RUVQCOM
+/-- The constructors by value. -/
+def byWord : Core.WordTree ImageFormat :=
+  (.node 34
+    (.node 17
+      (.node 8
+        (.node 4
+          (.node 2
+            (.node 1
+              (.leaf 0 .Unknown)
+              (.leaf 1 .Rgba32f))
+            (.node 3
+              (.leaf 2 .Rgba16f)
+              (.leaf 3 .R32f)))
+          (.node 6
+            (.node 5
+              (.leaf 4 .Rgba8)
+              (.leaf 5 .Rgba8Snorm))
+            (.node 7
+              (.leaf 6 .Rg32f)
+              (.leaf 7 .Rg16f))))
+        (.node 12
+          (.node 10
+            (.node 9
+              (.leaf 8 .R11fG11fB10f)
+              (.leaf 9 .R16f))
+            (.node 11
+              (.leaf 10 .Rgba16)
+              (.leaf 11 .Rgb10A2)))
+          (.node 14
+            (.node 13
+              (.leaf 12 .Rg16)
+              (.leaf 13 .Rg8))
+            (.node 15
+              (.leaf 14 .R16)
+              (.node 16
+                (.leaf 15 .R8)
+                (.leaf 16 .Rgba16Snorm))))))
+      (.node 25
+        (.node 21
+          (.node 19
+            (.node 18
+              (.leaf 17 .Rg16Snorm)
+              (.leaf 18 .Rg8Snorm))
+            (.node 20
+              (.leaf 19 .R16Snorm)
+              (.leaf 20 .R8Snorm)))
+          (.node 23
+            (.node 22
+              (.leaf 21 .Rgba32i)
+              (.leaf 22 .Rgba16i))
+            (.node 24
+              (.leaf 23 .Rgba8i)
+              (.leaf 24 .R32i))))
+        (.node 29
+          (.node 27
+            (.node 26
+              (.leaf 25 .Rg32i)
+              (.leaf 26 .Rg16i))
+            (.node 28
+              (.leaf 27 .Rg8i)
+              (.leaf 28 .R16i)))
+          (.node 31
+            (.node 30
+              (.leaf 29 .R8i)
+              (.leaf 30 .Rgba32ui))
+            (.node 32
+              (.leaf 31 .Rgba16ui)
+              (.node 33
+                (.leaf 32 .Rgba8ui)
+                (.leaf 33 .R32ui)))))))
+    (.node 4519
+      (.node 4510
+        (.node 38
+          (.node 36
+            (.node 35
+              (.leaf 34 .Rgb10a2ui)
+              (.leaf 35 .Rg32ui))
+            (.node 37
+              (.leaf 36 .Rg16ui)
+              (.leaf 37 .Rg8ui)))
+          (.node 40
+            (.node 39
+              (.leaf 38 .R16ui)
+              (.leaf 39 .R8ui))
+            (.node 41
+              (.leaf 40 .R64ui)
+              (.leaf 41 .R64i))))
+        (.node 4514
+          (.node 4512
+            (.node 4511
+              (.leaf 4510 .NV12QCOM)
+              (.leaf 4511 .NV12YQCOM))
+            (.node 4513
+              (.leaf 4512 .NV12UVQCOM)
+              (.leaf 4513 .P010QCOM)))
+          (.node 4516
+            (.node 4515
+              (.leaf 4514 .P010YQCOM)
+              (.leaf 4515 .P010UVQCOM))
+            (.node 4517
+              (.leaf 4516 .TP10QCOM)
+              (.node 4518
+                (.leaf 4517 .TP10YQCOM)
+                (.leaf 4518 .TP10UVQCOM))))))
+      (.node 4528
+        (.node 4523
+          (.node 4521
+            (.node 4520
+              (.leaf 4519 .UNORM_MIPI10QCOM)
+              (.leaf 4520 .UNORM_MIPI12QCOM))
+            (.node 4522
+              (.leaf 4521 .UNSIGNED_MIPI10QCOM)
+              (.leaf 4522 .UNSIGNED_MIPI12QCOM)))
+          (.node 4525
+            (.node 4524
+              (.leaf 4523 .CompressedRGBAQCOM)
+              (.leaf 4524 .CompressedRGBxQCOM))
+            (.node 4526
+              (.leaf 4525 .CompressedNV12QCOM)
+              (.node 4527
+                (.leaf 4526 .CompressedNV12YQCOM)
+                (.leaf 4527 .CompressedNV12UVQCOM)))))
+        (.node 4532
+          (.node 4530
+            (.node 4529
+              (.leaf 4528 .CompressedP010QCOM)
+              (.leaf 4529 .CompressedP010YQCOM))
+            (.node 4531
+              (.leaf 4530 .CompressedP010UVQCOM)
+              (.leaf 4531 .CompressedTP10QCOM)))
+          (.node 4534
+            (.node 4533
+              (.leaf 4532 .CompressedTP10YQCOM)
+              (.leaf 4533 .CompressedTP10UVQCOM))
+            (.node 4535
+              (.leaf 4534 .CompressedNV124RQCOM)
+              (.node 4536
+                (.leaf 4535 .CompressedNV124RYQCOM)
+                (.leaf 4536 .CompressedNV124RUVQCOM))))))))
 
-def ofWord? (w : UInt32) : Option ImageFormat :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option ImageFormat := byWord.find? w.toNat
 
-theorem candidate_toWord (x : ImageFormat) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : ImageFormat) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : ImageFormat) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : ImageFormat} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : ImageFormat} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : ImageFormat} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : ImageFormat} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end ImageFormat
 
@@ -3800,80 +3458,58 @@ def toWord : ImageChannelOrder → UInt32
   | .sBGRA => 18
   | .ABGR => 19
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : ImageChannelOrder :=
-  if w < 10 then
-    if w < 5 then
-      if w < 2 then
-        if w < 1 then
-          .R
-        else
-          .A
-      else
-        if w < 3 then
-          .RG
-        else
-          if w < 4 then
-            .RA
-          else
-            .RGB
-    else
-      if w < 7 then
-        if w < 6 then
-          .RGBA
-        else
-          .BGRA
-      else
-        if w < 8 then
-          .ARGB
-        else
-          if w < 9 then
-            .Intensity
-          else
-            .Luminance
-  else
-    if w < 15 then
-      if w < 12 then
-        if w < 11 then
-          .Rx
-        else
-          .RGx
-      else
-        if w < 13 then
-          .RGBx
-        else
-          if w < 14 then
-            .Depth
-          else
-            .DepthStencil
-    else
-      if w < 17 then
-        if w < 16 then
-          .sRGB
-        else
-          .sRGBx
-      else
-        if w < 18 then
-          .sRGBA
-        else
-          if w < 19 then
-            .sBGRA
-          else
-            .ABGR
+/-- The constructors by value. -/
+def byWord : Core.WordTree ImageChannelOrder :=
+  (.node 10
+    (.node 5
+      (.node 2
+        (.node 1
+          (.leaf 0 .R)
+          (.leaf 1 .A))
+        (.node 3
+          (.leaf 2 .RG)
+          (.node 4
+            (.leaf 3 .RA)
+            (.leaf 4 .RGB))))
+      (.node 7
+        (.node 6
+          (.leaf 5 .RGBA)
+          (.leaf 6 .BGRA))
+        (.node 8
+          (.leaf 7 .ARGB)
+          (.node 9
+            (.leaf 8 .Intensity)
+            (.leaf 9 .Luminance)))))
+    (.node 15
+      (.node 12
+        (.node 11
+          (.leaf 10 .Rx)
+          (.leaf 11 .RGx))
+        (.node 13
+          (.leaf 12 .RGBx)
+          (.node 14
+            (.leaf 13 .Depth)
+            (.leaf 14 .DepthStencil))))
+      (.node 17
+        (.node 16
+          (.leaf 15 .sRGB)
+          (.leaf 16 .sRGBx))
+        (.node 18
+          (.leaf 17 .sRGBA)
+          (.node 19
+            (.leaf 18 .sBGRA)
+            (.leaf 19 .ABGR))))))
 
-def ofWord? (w : UInt32) : Option ImageChannelOrder :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option ImageChannelOrder := byWord.find? w.toNat
 
-theorem candidate_toWord (x : ImageChannelOrder) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : ImageChannelOrder) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : ImageChannelOrder) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : ImageChannelOrder} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : ImageChannelOrder} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : ImageChannelOrder} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : ImageChannelOrder} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end ImageChannelOrder
 
@@ -4009,98 +3645,70 @@ def toWord : ImageChannelDataType → UInt32
   | .UnormInt12X4EXT => 25
   | .UnormInt14X2EXT => 26
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : ImageChannelDataType :=
-  if w < 13 then
-    if w < 6 then
-      if w < 3 then
-        if w < 1 then
-          .SnormInt8
-        else
-          if w < 2 then
-            .SnormInt16
-          else
-            .UnormInt8
-      else
-        if w < 4 then
-          .UnormInt16
-        else
-          if w < 5 then
-            .UnormShort565
-          else
-            .UnormShort555
-    else
-      if w < 9 then
-        if w < 7 then
-          .UnormInt101010
-        else
-          if w < 8 then
-            .SignedInt8
-          else
-            .SignedInt16
-      else
-        if w < 11 then
-          if w < 10 then
-            .SignedInt32
-          else
-            .UnsignedInt8
-        else
-          if w < 12 then
-            .UnsignedInt16
-          else
-            .UnsignedInt32
-  else
-    if w < 20 then
-      if w < 16 then
-        if w < 14 then
-          .HalfFloat
-        else
-          if w < 15 then
-            .Float
-          else
-            .UnormInt24
-      else
-        if w < 17 then
-          .UnormInt101010_2
-        else
-          if w < 19 then
-            .UnormInt10X6EXT
-          else
-            .UnsignedIntRaw10EXT
-    else
-      if w < 23 then
-        if w < 21 then
-          .UnsignedIntRaw12EXT
-        else
-          if w < 22 then
-            .UnormInt2_101010EXT
-          else
-            .UnsignedInt10X6EXT
-      else
-        if w < 25 then
-          if w < 24 then
-            .UnsignedInt12X4EXT
-          else
-            .UnsignedInt14X2EXT
-        else
-          if w < 26 then
-            .UnormInt12X4EXT
-          else
-            .UnormInt14X2EXT
+/-- The constructors by value. -/
+def byWord : Core.WordTree ImageChannelDataType :=
+  (.node 13
+    (.node 6
+      (.node 3
+        (.node 1
+          (.leaf 0 .SnormInt8)
+          (.node 2
+            (.leaf 1 .SnormInt16)
+            (.leaf 2 .UnormInt8)))
+        (.node 4
+          (.leaf 3 .UnormInt16)
+          (.node 5
+            (.leaf 4 .UnormShort565)
+            (.leaf 5 .UnormShort555))))
+      (.node 9
+        (.node 7
+          (.leaf 6 .UnormInt101010)
+          (.node 8
+            (.leaf 7 .SignedInt8)
+            (.leaf 8 .SignedInt16)))
+        (.node 11
+          (.node 10
+            (.leaf 9 .SignedInt32)
+            (.leaf 10 .UnsignedInt8))
+          (.node 12
+            (.leaf 11 .UnsignedInt16)
+            (.leaf 12 .UnsignedInt32)))))
+    (.node 20
+      (.node 16
+        (.node 14
+          (.leaf 13 .HalfFloat)
+          (.node 15
+            (.leaf 14 .Float)
+            (.leaf 15 .UnormInt24)))
+        (.node 17
+          (.leaf 16 .UnormInt101010_2)
+          (.node 19
+            (.leaf 17 .UnormInt10X6EXT)
+            (.leaf 19 .UnsignedIntRaw10EXT))))
+      (.node 23
+        (.node 21
+          (.leaf 20 .UnsignedIntRaw12EXT)
+          (.node 22
+            (.leaf 21 .UnormInt2_101010EXT)
+            (.leaf 22 .UnsignedInt10X6EXT)))
+        (.node 25
+          (.node 24
+            (.leaf 23 .UnsignedInt12X4EXT)
+            (.leaf 24 .UnsignedInt14X2EXT))
+          (.node 26
+            (.leaf 25 .UnormInt12X4EXT)
+            (.leaf 26 .UnormInt14X2EXT))))))
 
-def ofWord? (w : UInt32) : Option ImageChannelDataType :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option ImageChannelDataType := byWord.find? w.toNat
 
-theorem candidate_toWord (x : ImageChannelDataType) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : ImageChannelDataType) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : ImageChannelDataType) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : ImageChannelDataType} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : ImageChannelDataType} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : ImageChannelDataType} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : ImageChannelDataType} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end ImageChannelDataType
 
@@ -4148,32 +3756,26 @@ def toWord : FPRoundingMode → UInt32
   | .RTP => 2
   | .RTN => 3
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : FPRoundingMode :=
-  if w < 2 then
-    if w < 1 then
-      .RTE
-    else
-      .RTZ
-  else
-    if w < 3 then
-      .RTP
-    else
-      .RTN
+/-- The constructors by value. -/
+def byWord : Core.WordTree FPRoundingMode :=
+  (.node 2
+    (.node 1
+      (.leaf 0 .RTE)
+      (.leaf 1 .RTZ))
+    (.node 3
+      (.leaf 2 .RTP)
+      (.leaf 3 .RTN)))
 
-def ofWord? (w : UInt32) : Option FPRoundingMode :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option FPRoundingMode := byWord.find? w.toNat
 
-theorem candidate_toWord (x : FPRoundingMode) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : FPRoundingMode) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : FPRoundingMode) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : FPRoundingMode} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : FPRoundingMode} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : FPRoundingMode} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : FPRoundingMode} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end FPRoundingMode
 
@@ -4213,26 +3815,22 @@ def toWord : FPDenormMode → UInt32
   | .Preserve => 0
   | .FlushToZero => 1
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : FPDenormMode :=
-  if w < 1 then
-    .Preserve
-  else
-    .FlushToZero
+/-- The constructors by value. -/
+def byWord : Core.WordTree FPDenormMode :=
+  (.node 1
+    (.leaf 0 .Preserve)
+    (.leaf 1 .FlushToZero))
 
-def ofWord? (w : UInt32) : Option FPDenormMode :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option FPDenormMode := byWord.find? w.toNat
 
-theorem candidate_toWord (x : FPDenormMode) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : FPDenormMode) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : FPDenormMode) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : FPDenormMode} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : FPDenormMode} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : FPDenormMode} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : FPDenormMode} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end FPDenormMode
 
@@ -4298,44 +3896,34 @@ def toWord : QuantizationModes → UInt32
   | .RND_CONV => 6
   | .RND_CONV_ODD => 7
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : QuantizationModes :=
-  if w < 4 then
-    if w < 2 then
-      if w < 1 then
-        .TRN
-      else
-        .TRN_ZERO
-    else
-      if w < 3 then
-        .RND
-      else
-        .RND_ZERO
-  else
-    if w < 6 then
-      if w < 5 then
-        .RND_INF
-      else
-        .RND_MIN_INF
-    else
-      if w < 7 then
-        .RND_CONV
-      else
-        .RND_CONV_ODD
+/-- The constructors by value. -/
+def byWord : Core.WordTree QuantizationModes :=
+  (.node 4
+    (.node 2
+      (.node 1
+        (.leaf 0 .TRN)
+        (.leaf 1 .TRN_ZERO))
+      (.node 3
+        (.leaf 2 .RND)
+        (.leaf 3 .RND_ZERO)))
+    (.node 6
+      (.node 5
+        (.leaf 4 .RND_INF)
+        (.leaf 5 .RND_MIN_INF))
+      (.node 7
+        (.leaf 6 .RND_CONV)
+        (.leaf 7 .RND_CONV_ODD))))
 
-def ofWord? (w : UInt32) : Option QuantizationModes :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option QuantizationModes := byWord.find? w.toNat
 
-theorem candidate_toWord (x : QuantizationModes) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : QuantizationModes) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : QuantizationModes) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : QuantizationModes} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : QuantizationModes} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : QuantizationModes} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : QuantizationModes} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end QuantizationModes
 
@@ -4383,26 +3971,22 @@ def toWord : FPOperationMode → UInt32
   | .IEEE => 0
   | .ALT => 1
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : FPOperationMode :=
-  if w < 1 then
-    .IEEE
-  else
-    .ALT
+/-- The constructors by value. -/
+def byWord : Core.WordTree FPOperationMode :=
+  (.node 1
+    (.leaf 0 .IEEE)
+    (.leaf 1 .ALT))
 
-def ofWord? (w : UInt32) : Option FPOperationMode :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option FPOperationMode := byWord.find? w.toNat
 
-theorem candidate_toWord (x : FPOperationMode) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : FPOperationMode) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : FPOperationMode) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : FPOperationMode} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : FPOperationMode} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : FPOperationMode} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : FPOperationMode} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end FPOperationMode
 
@@ -4452,32 +4036,26 @@ def toWord : OverflowModes → UInt32
   | .SAT_ZERO => 2
   | .SAT_SYM => 3
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : OverflowModes :=
-  if w < 2 then
-    if w < 1 then
-      .WRAP
-    else
-      .SAT
-  else
-    if w < 3 then
-      .SAT_ZERO
-    else
-      .SAT_SYM
+/-- The constructors by value. -/
+def byWord : Core.WordTree OverflowModes :=
+  (.node 2
+    (.node 1
+      (.leaf 0 .WRAP)
+      (.leaf 1 .SAT))
+    (.node 3
+      (.leaf 2 .SAT_ZERO)
+      (.leaf 3 .SAT_SYM)))
 
-def ofWord? (w : UInt32) : Option OverflowModes :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option OverflowModes := byWord.find? w.toNat
 
-theorem candidate_toWord (x : OverflowModes) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : OverflowModes) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : OverflowModes) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : OverflowModes} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : OverflowModes} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : OverflowModes} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : OverflowModes} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end OverflowModes
 
@@ -4529,32 +4107,26 @@ def toWord : LinkageType → UInt32
   | .LinkOnceODR => 2
   | .WeakAMD => 3
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : LinkageType :=
-  if w < 2 then
-    if w < 1 then
-      .Export
-    else
-      .Import
-  else
-    if w < 3 then
-      .LinkOnceODR
-    else
-      .WeakAMD
+/-- The constructors by value. -/
+def byWord : Core.WordTree LinkageType :=
+  (.node 2
+    (.node 1
+      (.leaf 0 .Export)
+      (.leaf 1 .Import))
+    (.node 3
+      (.leaf 2 .LinkOnceODR)
+      (.leaf 3 .WeakAMD)))
 
-def ofWord? (w : UInt32) : Option LinkageType :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option LinkageType := byWord.find? w.toNat
 
-theorem candidate_toWord (x : LinkageType) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : LinkageType) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : LinkageType) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : LinkageType} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : LinkageType} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : LinkageType} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : LinkageType} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end LinkageType
 

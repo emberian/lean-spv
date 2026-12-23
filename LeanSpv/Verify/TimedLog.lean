@@ -270,8 +270,8 @@ def Legal (e : LaneEvent) : Prop :=
   let m : MemEvent := ⟨0, default, 0, e.kind, e.scope, e.sem, e.isPriv⟩
   semanticsOk m = true ∧ accessOk m = true ∧ m.isA = false ∧ (m.isCBAR = true → isWgBarrier e.kind = true)
 
-/-- Every buffer is a descriptor or shared memory, in a storage class that memory semantics know. -/
-def sharedOnly (m : Mem) : Bool := m.all fun b => !b.sc.isInvocationPrivate && (SemClass.ofStorage? b.sc).isSome
+/-- Every buffer is a descriptor or shared memory that shaders may write, in a storage class that memory semantics know. -/
+def sharedOnly (m : Mem) : Bool := m.all fun b => !b.readOnly && !b.sc.isInvocationPrivate && (SemClass.ofStorage? b.sc).isSome
 
 
 theorem ofLeBytes_lt : ∀ (bs : List (BitVec 8)), bs.length ≤ 8 → (ofLeBytes bs).toNat < 2 ^ (8 * bs.length)
@@ -628,7 +628,7 @@ theorem legal_at {n p : Nat} {a : Inv D} {e : LaneEvent} (E : At R ex n a p e) :
   rw [← hk]
   cases k <;> exact hl
 
-omit hlegal in
+omit hlegal hinit hdis in
 /-- **An execution whose sources the times justify is consistent.** -/
 theorem justified_consistent (hlegal : ∀ a, ∀ e ∈ events R a, Legal e) (hsize : ex.rf.length = ex.size)
     (hrow : ∀ r, r < ex.size → (ex.rf.getD r []).length = (ex.ev r).readWidth)
@@ -816,7 +816,7 @@ theorem Log.consistent {R : D.Runs} {T : Inv D → Nat → Nat} {now : Nat} {β 
     have hr' : r < ex₀.size := hr
     simp only [ex, List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hr', Option.map_some, Option.getD_some]
     rfl
-  refine ⟨ex, h, rfl, rfl, justified_consistent h rfl hdis hlog hβ hout hmem hlegal (by simp [ex]; rfl) (fun r hr => ?_)
+  refine ⟨ex, h, rfl, rfl, justified_consistent h hlog hβ hout hmem hlegal (by simp [ex]; rfl) (fun r hr => ?_)
     (fun r hr k hk => ?_) rfl⟩
   · rw [row r hr]; simp
   · have hs : ex.src r k = source r k := by

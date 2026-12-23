@@ -3722,2717 +3722,1816 @@ def toWord : Opcode → UInt16
   | .OpFDot2MixAcc16VALVE => 6917
   | .OpFDot4MixAcc32VALVE => 6918
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt16) : Opcode :=
-  if w < 5158 then
-    if w < 246 then
-      if w < 122 then
-        if w < 63 then
-          if w < 31 then
-            if w < 16 then
-              if w < 7 then
-                if w < 3 then
-                  if w < 1 then
-                    .OpNop
-                  else
-                    if w < 2 then
-                      .OpUndef
-                    else
-                      .OpSourceContinued
-                else
-                  if w < 5 then
-                    if w < 4 then
-                      .OpSource
-                    else
-                      .OpSourceExtension
-                  else
-                    if w < 6 then
-                      .OpName
-                    else
-                      .OpMemberName
-              else
-                if w < 11 then
-                  if w < 8 then
-                    .OpString
-                  else
-                    if w < 10 then
-                      .OpLine
-                    else
-                      .OpExtension
-                else
-                  if w < 14 then
-                    if w < 12 then
-                      .OpExtInstImport
-                    else
-                      .OpExtInst
-                  else
-                    if w < 15 then
-                      .OpMemoryModel
-                    else
-                      .OpEntryPoint
-            else
-              if w < 24 then
-                if w < 20 then
-                  if w < 17 then
-                    .OpExecutionMode
-                  else
-                    if w < 19 then
-                      .OpCapability
-                    else
-                      .OpTypeVoid
-                else
-                  if w < 22 then
-                    if w < 21 then
-                      .OpTypeBool
-                    else
-                      .OpTypeInt
-                  else
-                    if w < 23 then
-                      .OpTypeFloat
-                    else
-                      .OpTypeVector
-              else
-                if w < 27 then
-                  if w < 25 then
-                    .OpTypeMatrix
-                  else
-                    if w < 26 then
-                      .OpTypeImage
-                    else
-                      .OpTypeSampler
-                else
-                  if w < 29 then
-                    if w < 28 then
-                      .OpTypeSampledImage
-                    else
-                      .OpTypeArray
-                  else
-                    if w < 30 then
-                      .OpTypeRuntimeArray
-                    else
-                      .OpTypeStruct
-          else
-            if w < 46 then
-              if w < 38 then
-                if w < 34 then
-                  if w < 32 then
-                    .OpTypeOpaque
-                  else
-                    if w < 33 then
-                      .OpTypePointer
-                    else
-                      .OpTypeFunction
-                else
-                  if w < 36 then
-                    if w < 35 then
-                      .OpTypeEvent
-                    else
-                      .OpTypeDeviceEvent
-                  else
-                    if w < 37 then
-                      .OpTypeReserveId
-                    else
-                      .OpTypeQueue
-              else
-                if w < 42 then
-                  if w < 39 then
-                    .OpTypePipe
-                  else
-                    if w < 41 then
-                      .OpTypeForwardPointer
-                    else
-                      .OpConstantTrue
-                else
-                  if w < 44 then
-                    if w < 43 then
-                      .OpConstantFalse
-                    else
-                      .OpConstant
-                  else
-                    if w < 45 then
-                      .OpConstantComposite
-                    else
-                      .OpConstantSampler
-            else
-              if w < 55 then
-                if w < 50 then
-                  if w < 48 then
-                    .OpConstantNull
-                  else
-                    if w < 49 then
-                      .OpSpecConstantTrue
-                    else
-                      .OpSpecConstantFalse
-                else
-                  if w < 52 then
-                    if w < 51 then
-                      .OpSpecConstant
-                    else
-                      .OpSpecConstantComposite
-                  else
-                    if w < 54 then
-                      .OpSpecConstantOp
-                    else
-                      .OpFunction
-              else
-                if w < 59 then
-                  if w < 56 then
-                    .OpFunctionParameter
-                  else
-                    if w < 57 then
-                      .OpFunctionEnd
-                    else
-                      .OpFunctionCall
-                else
-                  if w < 61 then
-                    if w < 60 then
-                      .OpVariable
-                    else
-                      .OpImageTexelPointer
-                  else
-                    if w < 62 then
-                      .OpLoad
-                    else
-                      .OpStore
-        else
-          if w < 93 then
-            if w < 78 then
-              if w < 70 then
-                if w < 66 then
-                  if w < 64 then
-                    .OpCopyMemory
-                  else
-                    if w < 65 then
-                      .OpCopyMemorySized
-                    else
-                      .OpAccessChain
-                else
-                  if w < 68 then
-                    if w < 67 then
-                      .OpInBoundsAccessChain
-                    else
-                      .OpPtrAccessChain
-                  else
-                    if w < 69 then
-                      .OpArrayLength
-                    else
-                      .OpGenericPtrMemSemantics
-              else
-                if w < 73 then
-                  if w < 71 then
-                    .OpInBoundsPtrAccessChain
-                  else
-                    if w < 72 then
-                      .OpDecorate
-                    else
-                      .OpMemberDecorate
-                else
-                  if w < 75 then
-                    if w < 74 then
-                      .OpDecorationGroup
-                    else
-                      .OpGroupDecorate
-                  else
-                    if w < 77 then
-                      .OpGroupMemberDecorate
-                    else
-                      .OpVectorExtractDynamic
-            else
-              if w < 86 then
-                if w < 81 then
-                  if w < 79 then
-                    .OpVectorInsertDynamic
-                  else
-                    if w < 80 then
-                      .OpVectorShuffle
-                    else
-                      .OpCompositeConstruct
-                else
-                  if w < 83 then
-                    if w < 82 then
-                      .OpCompositeExtract
-                    else
-                      .OpCompositeInsert
-                  else
-                    if w < 84 then
-                      .OpCopyObject
-                    else
-                      .OpTranspose
-              else
-                if w < 89 then
-                  if w < 87 then
-                    .OpSampledImage
-                  else
-                    if w < 88 then
-                      .OpImageSampleImplicitLod
-                    else
-                      .OpImageSampleExplicitLod
-                else
-                  if w < 91 then
-                    if w < 90 then
-                      .OpImageSampleDrefImplicitLod
-                    else
-                      .OpImageSampleDrefExplicitLod
-                  else
-                    if w < 92 then
-                      .OpImageSampleProjImplicitLod
-                    else
-                      .OpImageSampleProjExplicitLod
-          else
-            if w < 107 then
-              if w < 100 then
-                if w < 96 then
-                  if w < 94 then
-                    .OpImageSampleProjDrefImplicitLod
-                  else
-                    if w < 95 then
-                      .OpImageSampleProjDrefExplicitLod
-                    else
-                      .OpImageFetch
-                else
-                  if w < 98 then
-                    if w < 97 then
-                      .OpImageGather
-                    else
-                      .OpImageDrefGather
-                  else
-                    if w < 99 then
-                      .OpImageRead
-                    else
-                      .OpImageWrite
-              else
-                if w < 103 then
-                  if w < 101 then
-                    .OpImage
-                  else
-                    if w < 102 then
-                      .OpImageQueryFormat
-                    else
-                      .OpImageQueryOrder
-                else
-                  if w < 105 then
-                    if w < 104 then
-                      .OpImageQuerySizeLod
-                    else
-                      .OpImageQuerySize
-                  else
-                    if w < 106 then
-                      .OpImageQueryLod
-                    else
-                      .OpImageQueryLevels
-            else
-              if w < 115 then
-                if w < 111 then
-                  if w < 109 then
-                    .OpImageQuerySamples
-                  else
-                    if w < 110 then
-                      .OpConvertFToU
-                    else
-                      .OpConvertFToS
-                else
-                  if w < 113 then
-                    if w < 112 then
-                      .OpConvertSToF
-                    else
-                      .OpConvertUToF
-                  else
-                    if w < 114 then
-                      .OpUConvert
-                    else
-                      .OpSConvert
-              else
-                if w < 118 then
-                  if w < 116 then
-                    .OpFConvert
-                  else
-                    if w < 117 then
-                      .OpQuantizeToF16
-                    else
-                      .OpConvertPtrToU
-                else
-                  if w < 120 then
-                    if w < 119 then
-                      .OpSatConvertSToU
-                    else
-                      .OpSatConvertUToS
-                  else
-                    if w < 121 then
-                      .OpConvertUToPtr
-                    else
-                      .OpPtrCastToGeneric
-      else
-        if w < 180 then
-          if w < 151 then
-            if w < 137 then
-              if w < 130 then
-                if w < 126 then
-                  if w < 123 then
-                    .OpGenericCastToPtr
-                  else
-                    if w < 124 then
-                      .OpGenericCastToPtrExplicit
-                    else
-                      .OpBitcast
-                else
-                  if w < 128 then
-                    if w < 127 then
-                      .OpSNegate
-                    else
-                      .OpFNegate
-                  else
-                    if w < 129 then
-                      .OpIAdd
-                    else
-                      .OpFAdd
-              else
-                if w < 133 then
-                  if w < 131 then
-                    .OpISub
-                  else
-                    if w < 132 then
-                      .OpFSub
-                    else
-                      .OpIMul
-                else
-                  if w < 135 then
-                    if w < 134 then
-                      .OpFMul
-                    else
-                      .OpUDiv
-                  else
-                    if w < 136 then
-                      .OpSDiv
-                    else
-                      .OpFDiv
-            else
-              if w < 144 then
-                if w < 140 then
-                  if w < 138 then
-                    .OpUMod
-                  else
-                    if w < 139 then
-                      .OpSRem
-                    else
-                      .OpSMod
-                else
-                  if w < 142 then
-                    if w < 141 then
-                      .OpFRem
-                    else
-                      .OpFMod
-                  else
-                    if w < 143 then
-                      .OpVectorTimesScalar
-                    else
-                      .OpMatrixTimesScalar
-              else
-                if w < 147 then
-                  if w < 145 then
-                    .OpVectorTimesMatrix
-                  else
-                    if w < 146 then
-                      .OpMatrixTimesVector
-                    else
-                      .OpMatrixTimesMatrix
-                else
-                  if w < 149 then
-                    if w < 148 then
-                      .OpOuterProduct
-                    else
-                      .OpDot
-                  else
-                    if w < 150 then
-                      .OpIAddCarry
-                    else
-                      .OpISubBorrow
-          else
-            if w < 166 then
-              if w < 159 then
-                if w < 155 then
-                  if w < 152 then
-                    .OpUMulExtended
-                  else
-                    if w < 154 then
-                      .OpSMulExtended
-                    else
-                      .OpAny
-                else
-                  if w < 157 then
-                    if w < 156 then
-                      .OpAll
-                    else
-                      .OpIsNan
-                  else
-                    if w < 158 then
-                      .OpIsInf
-                    else
-                      .OpIsFinite
-              else
-                if w < 162 then
-                  if w < 160 then
-                    .OpIsNormal
-                  else
-                    if w < 161 then
-                      .OpSignBitSet
-                    else
-                      .OpLessOrGreater
-                else
-                  if w < 164 then
-                    if w < 163 then
-                      .OpOrdered
-                    else
-                      .OpUnordered
-                  else
-                    if w < 165 then
-                      .OpLogicalEqual
-                    else
-                      .OpLogicalNotEqual
-            else
-              if w < 173 then
-                if w < 169 then
-                  if w < 167 then
-                    .OpLogicalOr
-                  else
-                    if w < 168 then
-                      .OpLogicalAnd
-                    else
-                      .OpLogicalNot
-                else
-                  if w < 171 then
-                    if w < 170 then
-                      .OpSelect
-                    else
-                      .OpIEqual
-                  else
-                    if w < 172 then
-                      .OpINotEqual
-                    else
-                      .OpUGreaterThan
-              else
-                if w < 176 then
-                  if w < 174 then
-                    .OpSGreaterThan
-                  else
-                    if w < 175 then
-                      .OpUGreaterThanEqual
-                    else
-                      .OpSGreaterThanEqual
-                else
-                  if w < 178 then
-                    if w < 177 then
-                      .OpULessThan
-                    else
-                      .OpSLessThan
-                  else
-                    if w < 179 then
-                      .OpULessThanEqual
-                    else
-                      .OpSLessThanEqual
-        else
-          if w < 211 then
-            if w < 196 then
-              if w < 187 then
-                if w < 183 then
-                  if w < 181 then
-                    .OpFOrdEqual
-                  else
-                    if w < 182 then
-                      .OpFUnordEqual
-                    else
-                      .OpFOrdNotEqual
-                else
-                  if w < 185 then
-                    if w < 184 then
-                      .OpFUnordNotEqual
-                    else
-                      .OpFOrdLessThan
-                  else
-                    if w < 186 then
-                      .OpFUnordLessThan
-                    else
-                      .OpFOrdGreaterThan
-              else
-                if w < 190 then
-                  if w < 188 then
-                    .OpFUnordGreaterThan
-                  else
-                    if w < 189 then
-                      .OpFOrdLessThanEqual
-                    else
-                      .OpFUnordLessThanEqual
-                else
-                  if w < 194 then
-                    if w < 191 then
-                      .OpFOrdGreaterThanEqual
-                    else
-                      .OpFUnordGreaterThanEqual
-                  else
-                    if w < 195 then
-                      .OpShiftRightLogical
-                    else
-                      .OpShiftRightArithmetic
-            else
-              if w < 203 then
-                if w < 199 then
-                  if w < 197 then
-                    .OpShiftLeftLogical
-                  else
-                    if w < 198 then
-                      .OpBitwiseOr
-                    else
-                      .OpBitwiseXor
-                else
-                  if w < 201 then
-                    if w < 200 then
-                      .OpBitwiseAnd
-                    else
-                      .OpNot
-                  else
-                    if w < 202 then
-                      .OpBitFieldInsert
-                    else
-                      .OpBitFieldSExtract
-              else
-                if w < 207 then
-                  if w < 204 then
-                    .OpBitFieldUExtract
-                  else
-                    if w < 205 then
-                      .OpBitReverse
-                    else
-                      .OpBitCount
-                else
-                  if w < 209 then
-                    if w < 208 then
-                      .OpDPdx
-                    else
-                      .OpDPdy
-                  else
-                    if w < 210 then
-                      .OpFwidth
-                    else
-                      .OpDPdxFine
-          else
-            if w < 230 then
-              if w < 220 then
-                if w < 214 then
-                  if w < 212 then
-                    .OpDPdyFine
-                  else
-                    if w < 213 then
-                      .OpFwidthFine
-                    else
-                      .OpDPdxCoarse
-                else
-                  if w < 218 then
-                    if w < 215 then
-                      .OpDPdyCoarse
-                    else
-                      .OpFwidthCoarse
-                  else
-                    if w < 219 then
-                      .OpEmitVertex
-                    else
-                      .OpEndPrimitive
-              else
-                if w < 225 then
-                  if w < 221 then
-                    .OpEmitStreamVertex
-                  else
-                    if w < 224 then
-                      .OpEndStreamPrimitive
-                    else
-                      .OpControlBarrier
-                else
-                  if w < 228 then
-                    if w < 227 then
-                      .OpMemoryBarrier
-                    else
-                      .OpAtomicLoad
-                  else
-                    if w < 229 then
-                      .OpAtomicStore
-                    else
-                      .OpAtomicExchange
-            else
-              if w < 237 then
-                if w < 233 then
-                  if w < 231 then
-                    .OpAtomicCompareExchange
-                  else
-                    if w < 232 then
-                      .OpAtomicCompareExchangeWeak
-                    else
-                      .OpAtomicIIncrement
-                else
-                  if w < 235 then
-                    if w < 234 then
-                      .OpAtomicIDecrement
-                    else
-                      .OpAtomicIAdd
-                  else
-                    if w < 236 then
-                      .OpAtomicISub
-                    else
-                      .OpAtomicSMin
-              else
-                if w < 240 then
-                  if w < 238 then
-                    .OpAtomicUMin
-                  else
-                    if w < 239 then
-                      .OpAtomicSMax
-                    else
-                      .OpAtomicUMax
-                else
-                  if w < 242 then
-                    if w < 241 then
-                      .OpAtomicAnd
-                    else
-                      .OpAtomicOr
-                  else
-                    if w < 245 then
-                      .OpAtomicXor
-                    else
-                      .OpPhi
-    else
-      if w < 363 then
-        if w < 307 then
-          if w < 277 then
-            if w < 261 then
-              if w < 253 then
-                if w < 249 then
-                  if w < 247 then
-                    .OpLoopMerge
-                  else
-                    if w < 248 then
-                      .OpSelectionMerge
-                    else
-                      .OpLabel
-                else
-                  if w < 251 then
-                    if w < 250 then
-                      .OpBranch
-                    else
-                      .OpBranchConditional
-                  else
-                    if w < 252 then
-                      .OpSwitch
-                    else
-                      .OpKill
-              else
-                if w < 256 then
-                  if w < 254 then
-                    .OpReturn
-                  else
-                    if w < 255 then
-                      .OpReturnValue
-                    else
-                      .OpUnreachable
-                else
-                  if w < 259 then
-                    if w < 257 then
-                      .OpLifetimeStart
-                    else
-                      .OpLifetimeStop
-                  else
-                    if w < 260 then
-                      .OpGroupAsyncCopy
-                    else
-                      .OpGroupWaitEvents
-            else
-              if w < 268 then
-                if w < 264 then
-                  if w < 262 then
-                    .OpGroupAll
-                  else
-                    if w < 263 then
-                      .OpGroupAny
-                    else
-                      .OpGroupBroadcast
-                else
-                  if w < 266 then
-                    if w < 265 then
-                      .OpGroupIAdd
-                    else
-                      .OpGroupFAdd
-                  else
-                    if w < 267 then
-                      .OpGroupFMin
-                    else
-                      .OpGroupUMin
-              else
-                if w < 271 then
-                  if w < 269 then
-                    .OpGroupSMin
-                  else
-                    if w < 270 then
-                      .OpGroupFMax
-                    else
-                      .OpGroupUMax
-                else
-                  if w < 275 then
-                    if w < 274 then
-                      .OpGroupSMax
-                    else
-                      .OpReadPipe
-                  else
-                    if w < 276 then
-                      .OpWritePipe
-                    else
-                      .OpReservedReadPipe
-          else
-            if w < 293 then
-              if w < 284 then
-                if w < 280 then
-                  if w < 278 then
-                    .OpReservedWritePipe
-                  else
-                    if w < 279 then
-                      .OpReserveReadPipePackets
-                    else
-                      .OpReserveWritePipePackets
-                else
-                  if w < 282 then
-                    if w < 281 then
-                      .OpCommitReadPipe
-                    else
-                      .OpCommitWritePipe
-                  else
-                    if w < 283 then
-                      .OpIsValidReserveId
-                    else
-                      .OpGetNumPipePackets
-              else
-                if w < 287 then
-                  if w < 285 then
-                    .OpGetMaxPipePackets
-                  else
-                    if w < 286 then
-                      .OpGroupReserveReadPipePackets
-                    else
-                      .OpGroupReserveWritePipePackets
-                else
-                  if w < 291 then
-                    if w < 288 then
-                      .OpGroupCommitReadPipe
-                    else
-                      .OpGroupCommitWritePipe
-                  else
-                    if w < 292 then
-                      .OpEnqueueMarker
-                    else
-                      .OpEnqueueKernel
-            else
-              if w < 300 then
-                if w < 296 then
-                  if w < 294 then
-                    .OpGetKernelNDrangeSubGroupCount
-                  else
-                    if w < 295 then
-                      .OpGetKernelNDrangeMaxSubGroupSize
-                    else
-                      .OpGetKernelWorkGroupSize
-                else
-                  if w < 298 then
-                    if w < 297 then
-                      .OpGetKernelPreferredWorkGroupSizeMultiple
-                    else
-                      .OpRetainEvent
-                  else
-                    if w < 299 then
-                      .OpReleaseEvent
-                    else
-                      .OpCreateUserEvent
-              else
-                if w < 303 then
-                  if w < 301 then
-                    .OpIsValidEvent
-                  else
-                    if w < 302 then
-                      .OpSetUserEventStatus
-                    else
-                      .OpCaptureEventProfilingInfo
-                else
-                  if w < 305 then
-                    if w < 304 then
-                      .OpGetDefaultQueue
-                    else
-                      .OpBuildNDRange
-                  else
-                    if w < 306 then
-                      .OpImageSparseSampleImplicitLod
-                    else
-                      .OpImageSparseSampleExplicitLod
-        else
-          if w < 335 then
-            if w < 321 then
-              if w < 314 then
-                if w < 310 then
-                  if w < 308 then
-                    .OpImageSparseSampleDrefImplicitLod
-                  else
-                    if w < 309 then
-                      .OpImageSparseSampleDrefExplicitLod
-                    else
-                      .OpImageSparseSampleProjImplicitLod
-                else
-                  if w < 312 then
-                    if w < 311 then
-                      .OpImageSparseSampleProjExplicitLod
-                    else
-                      .OpImageSparseSampleProjDrefImplicitLod
-                  else
-                    if w < 313 then
-                      .OpImageSparseSampleProjDrefExplicitLod
-                    else
-                      .OpImageSparseFetch
-              else
-                if w < 317 then
-                  if w < 315 then
-                    .OpImageSparseGather
-                  else
-                    if w < 316 then
-                      .OpImageSparseDrefGather
-                    else
-                      .OpImageSparseTexelsResident
-                else
-                  if w < 319 then
-                    if w < 318 then
-                      .OpNoLine
-                    else
-                      .OpAtomicFlagTestAndSet
-                  else
-                    if w < 320 then
-                      .OpAtomicFlagClear
-                    else
-                      .OpImageSparseRead
-            else
-              if w < 328 then
-                if w < 324 then
-                  if w < 322 then
-                    .OpSizeOf
-                  else
-                    if w < 323 then
-                      .OpTypePipeStorage
-                    else
-                      .OpConstantPipeStorage
-                else
-                  if w < 326 then
-                    if w < 325 then
-                      .OpCreatePipeFromPipeStorage
-                    else
-                      .OpGetKernelLocalSizeForSubgroupCount
-                  else
-                    if w < 327 then
-                      .OpGetKernelMaxNumSubgroups
-                    else
-                      .OpTypeNamedBarrier
-              else
-                if w < 331 then
-                  if w < 329 then
-                    .OpNamedBarrierInitialize
-                  else
-                    if w < 330 then
-                      .OpMemoryNamedBarrier
-                    else
-                      .OpModuleProcessed
-                else
-                  if w < 333 then
-                    if w < 332 then
-                      .OpExecutionModeId
-                    else
-                      .OpDecorateId
-                  else
-                    if w < 334 then
-                      .OpGroupNonUniformElect
-                    else
-                      .OpGroupNonUniformAll
-          else
-            if w < 349 then
-              if w < 342 then
-                if w < 338 then
-                  if w < 336 then
-                    .OpGroupNonUniformAny
-                  else
-                    if w < 337 then
-                      .OpGroupNonUniformAllEqual
-                    else
-                      .OpGroupNonUniformBroadcast
-                else
-                  if w < 340 then
-                    if w < 339 then
-                      .OpGroupNonUniformBroadcastFirst
-                    else
-                      .OpGroupNonUniformBallot
-                  else
-                    if w < 341 then
-                      .OpGroupNonUniformInverseBallot
-                    else
-                      .OpGroupNonUniformBallotBitExtract
-              else
-                if w < 345 then
-                  if w < 343 then
-                    .OpGroupNonUniformBallotBitCount
-                  else
-                    if w < 344 then
-                      .OpGroupNonUniformBallotFindLSB
-                    else
-                      .OpGroupNonUniformBallotFindMSB
-                else
-                  if w < 347 then
-                    if w < 346 then
-                      .OpGroupNonUniformShuffle
-                    else
-                      .OpGroupNonUniformShuffleXor
-                  else
-                    if w < 348 then
-                      .OpGroupNonUniformShuffleUp
-                    else
-                      .OpGroupNonUniformShuffleDown
-            else
-              if w < 356 then
-                if w < 352 then
-                  if w < 350 then
-                    .OpGroupNonUniformIAdd
-                  else
-                    if w < 351 then
-                      .OpGroupNonUniformFAdd
-                    else
-                      .OpGroupNonUniformIMul
-                else
-                  if w < 354 then
-                    if w < 353 then
-                      .OpGroupNonUniformFMul
-                    else
-                      .OpGroupNonUniformSMin
-                  else
-                    if w < 355 then
-                      .OpGroupNonUniformUMin
-                    else
-                      .OpGroupNonUniformFMin
-              else
-                if w < 359 then
-                  if w < 357 then
-                    .OpGroupNonUniformSMax
-                  else
-                    if w < 358 then
-                      .OpGroupNonUniformUMax
-                    else
-                      .OpGroupNonUniformFMax
-                else
-                  if w < 361 then
-                    if w < 360 then
-                      .OpGroupNonUniformBitwiseAnd
-                    else
-                      .OpGroupNonUniformBitwiseOr
-                  else
-                    if w < 362 then
-                      .OpGroupNonUniformBitwiseXor
-                    else
-                      .OpGroupNonUniformLogicalAnd
-      else
-        if w < 4459 then
-          if w < 4421 then
-            if w < 4166 then
-              if w < 403 then
-                if w < 366 then
-                  if w < 364 then
-                    .OpGroupNonUniformLogicalOr
-                  else
-                    if w < 365 then
-                      .OpGroupNonUniformLogicalXor
-                    else
-                      .OpGroupNonUniformQuadBroadcast
-                else
-                  if w < 401 then
-                    if w < 400 then
-                      .OpGroupNonUniformQuadSwap
-                    else
-                      .OpCopyLogical
-                  else
-                    if w < 402 then
-                      .OpPtrEqual
-                    else
-                      .OpPtrNotEqual
-              else
-                if w < 4162 then
-                  if w < 4160 then
-                    .OpPtrDiff
-                  else
-                    if w < 4161 then
-                      .OpColorAttachmentReadEXT
-                    else
-                      .OpDepthAttachmentReadEXT
-                else
-                  if w < 4164 then
-                    if w < 4163 then
-                      .OpStencilAttachmentReadEXT
-                    else
-                      .OpTypeTensorARM
-                  else
-                    if w < 4165 then
-                      .OpTensorReadARM
-                    else
-                      .OpTensorWriteARM
-            else
-              if w < 4190 then
-                if w < 4183 then
-                  if w < 4181 then
-                    .OpTensorQuerySizeARM
-                  else
-                    if w < 4182 then
-                      .OpGraphConstantARM
-                    else
-                      .OpGraphEntryPointARM
-                else
-                  if w < 4185 then
-                    if w < 4184 then
-                      .OpGraphARM
-                    else
-                      .OpGraphInputARM
-                  else
-                    if w < 4186 then
-                      .OpGraphSetOutputARM
-                    else
-                      .OpGraphEndARM
-              else
-                if w < 4417 then
-                  if w < 4195 then
-                    .OpTypeGraphARM
-                  else
-                    if w < 4416 then
-                      .OpBitcastExtractEXT
-                    else
-                      .OpTerminateInvocation
-                else
-                  if w < 4419 then
-                    if w < 4418 then
-                      .OpTypeUntypedPointerKHR
-                    else
-                      .OpUntypedVariableKHR
-                  else
-                    if w < 4420 then
-                      .OpUntypedAccessChainKHR
-                    else
-                      .OpUntypedInBoundsAccessChainKHR
-          else
-            if w < 4445 then
-              if w < 4428 then
-                if w < 4424 then
-                  if w < 4422 then
-                    .OpSubgroupBallotKHR
-                  else
-                    if w < 4423 then
-                      .OpSubgroupFirstInvocationKHR
-                    else
-                      .OpUntypedPtrAccessChainKHR
-                else
-                  if w < 4426 then
-                    if w < 4425 then
-                      .OpUntypedInBoundsPtrAccessChainKHR
-                    else
-                      .OpUntypedArrayLengthKHR
-                  else
-                    if w < 4427 then
-                      .OpUntypedPrefetchKHR
-                    else
-                      .OpFmaKHR
-              else
-                if w < 4431 then
-                  if w < 4429 then
-                    .OpSubgroupAllKHR
-                  else
-                    if w < 4430 then
-                      .OpSubgroupAnyKHR
-                    else
-                      .OpSubgroupAllEqualKHR
-                else
-                  if w < 4433 then
-                    if w < 4432 then
-                      .OpGroupNonUniformRotateKHR
-                    else
-                      .OpSubgroupReadInvocationKHR
-                  else
-                    if w < 4434 then
-                      .OpExtInstWithForwardRefsKHR
-                    else
-                      .OpUntypedGroupAsyncCopyKHR
-            else
-              if w < 4452 then
-                if w < 4448 then
-                  if w < 4446 then
-                    .OpTraceRayKHR
-                  else
-                    if w < 4447 then
-                      .OpExecuteCallableKHR
-                    else
-                      .OpConvertUToAccelerationStructureKHR
-                else
-                  if w < 4450 then
-                    if w < 4449 then
-                      .OpIgnoreIntersectionKHR
-                    else
-                      .OpTerminateRayKHR
-                  else
-                    if w < 4451 then
-                      .OpSDot
-                    else
-                      .OpUDot
-              else
-                if w < 4455 then
-                  if w < 4453 then
-                    .OpSUDot
-                  else
-                    if w < 4454 then
-                      .OpSDotAccSat
-                    else
-                      .OpUDotAccSat
-                else
-                  if w < 4457 then
-                    if w < 4456 then
-                      .OpSUDotAccSat
-                    else
-                      .OpTypeCooperativeMatrixKHR
-                  else
-                    if w < 4458 then
-                      .OpCooperativeMatrixLoadKHR
-                    else
-                      .OpCooperativeMatrixStoreKHR
-        else
-          if w < 5000 then
-            if w < 4482 then
-              if w < 4474 then
-                if w < 4462 then
-                  if w < 4460 then
-                    .OpCooperativeMatrixMulAddKHR
-                  else
-                    if w < 4461 then
-                      .OpCooperativeMatrixLengthKHR
-                    else
-                      .OpConstantCompositeReplicateEXT
-                else
-                  if w < 4472 then
-                    if w < 4463 then
-                      .OpSpecConstantCompositeReplicateEXT
-                    else
-                      .OpCompositeConstructReplicateEXT
-                  else
-                    if w < 4473 then
-                      .OpTypeRayQueryKHR
-                    else
-                      .OpRayQueryInitializeKHR
-              else
-                if w < 4477 then
-                  if w < 4475 then
-                    .OpRayQueryTerminateKHR
-                  else
-                    if w < 4476 then
-                      .OpRayQueryGenerateIntersectionKHR
-                    else
-                      .OpRayQueryConfirmIntersectionKHR
-                else
-                  if w < 4480 then
-                    if w < 4479 then
-                      .OpRayQueryProceedKHR
-                    else
-                      .OpRayQueryGetIntersectionTypeKHR
-                  else
-                    if w < 4481 then
-                      .OpImageSampleWeightedQCOM
-                    else
-                      .OpImageBoxFilterQCOM
-            else
-              if w < 4505 then
-                if w < 4500 then
-                  if w < 4483 then
-                    .OpImageBlockMatchSSDQCOM
-                  else
-                    if w < 4497 then
-                      .OpImageBlockMatchSADQCOM
-                    else
-                      .OpBitCastArrayQCOM
-                else
-                  if w < 4502 then
-                    if w < 4501 then
-                      .OpImageBlockMatchWindowSSDQCOM
-                    else
-                      .OpImageBlockMatchWindowSADQCOM
-                  else
-                    if w < 4503 then
-                      .OpImageBlockMatchGatherSSDQCOM
-                    else
-                      .OpImageBlockMatchGatherSADQCOM
-              else
-                if w < 4540 then
-                  if w < 4537 then
-                    .OpBFloat16MulAddQCOM
-                  else
-                    if w < 4538 then
-                      .OpImageVectorReadQCOM
-                    else
-                      .OpImageVectorWriteQCOM
-                else
-                  if w < 4542 then
-                    if w < 4541 then
-                      .OpCompositeConstructCoopMatQCOM
-                    else
-                      .OpCompositeExtractCoopMatQCOM
-                  else
-                    if w < 4545 then
-                      .OpExtractSubArrayQCOM
-                    else
-                      .OpImageGatherQCOM
-          else
-            if w < 5078 then
-              if w < 5007 then
-                if w < 5003 then
-                  if w < 5001 then
-                    .OpGroupIAddNonUniformAMD
-                  else
-                    if w < 5002 then
-                      .OpGroupFAddNonUniformAMD
-                    else
-                      .OpGroupFMinNonUniformAMD
-                else
-                  if w < 5005 then
-                    if w < 5004 then
-                      .OpGroupUMinNonUniformAMD
-                    else
-                      .OpGroupSMinNonUniformAMD
-                  else
-                    if w < 5006 then
-                      .OpGroupFMaxNonUniformAMD
-                    else
-                      .OpGroupUMaxNonUniformAMD
-              else
-                if w < 5056 then
-                  if w < 5011 then
-                    .OpGroupSMaxNonUniformAMD
-                  else
-                    if w < 5012 then
-                      .OpFragmentMaskFetchAMD
-                    else
-                      .OpFragmentFetchAMD
-                else
-                  if w < 5075 then
-                    if w < 5074 then
-                      .OpReadClockKHR
-                    else
-                      .OpAllocateNodePayloadsAMDX
-                  else
-                    if w < 5076 then
-                      .OpEnqueueNodePayloadsAMDX
-                    else
-                      .OpTypeNodePayloadArrayAMDX
-            else
-              if w < 5115 then
-                if w < 5103 then
-                  if w < 5090 then
-                    .OpFinishWritingNodePayloadAMDX
-                  else
-                    if w < 5101 then
-                      .OpNodePayloadArrayLengthAMDX
-                    else
-                      .OpIsNodePayloadValidAMDX
-                else
-                  if w < 5110 then
-                    if w < 5104 then
-                      .OpConstantStringAMDX
-                    else
-                      .OpSpecConstantStringAMDX
-                  else
-                    if w < 5111 then
-                      .OpGroupNonUniformQuadAllKHR
-                    else
-                      .OpGroupNonUniformQuadAnyKHR
-              else
-                if w < 5127 then
-                  if w < 5121 then
-                    if w < 5119 then
-                      .OpTypeBufferEXT
-                    else
-                      .OpBufferPointerEXT
-                  else
-                    if w < 5126 then
-                      .OpAbortKHR
-                    else
-                      .OpUntypedImageTexelPointerEXT
-                else
-                  if w < 5147 then
-                    if w < 5129 then
-                      .OpMemberDecorateIdEXT
-                    else
-                      .OpConstantSizeOfEXT
-                  else
-                    if w < 5148 then
-                      .OpConstantDataKHR
-                    else
-                      .OpSpecConstantDataKHR
-  else
-    if w < 5729 then
-      if w < 5364 then
-        if w < 5301 then
-          if w < 5266 then
-            if w < 5252 then
-              if w < 5198 then
-                if w < 5194 then
-                  if w < 5159 then
-                    .OpPoisonKHR
-                  else
-                    if w < 5193 then
-                      .OpFreezeKHR
-                    else
-                      .OpGetInstanceCustomIndexAtLevelAMDX
-                else
-                  if w < 5196 then
-                    if w < 5195 then
-                      .OpGetInstanceIdAtLevelAMDX
-                    else
-                      .OpGetObjectToWorldAtLevelAMDX
-                  else
-                    if w < 5197 then
-                      .OpGetWorldToObjectAtLevelAMDX
-                    else
-                      .OpRayQueryGetIntersectionInstanceLevelAMDX
-              else
-                if w < 5201 then
-                  if w < 5199 then
-                    .OpRayQueryGetIntersectionInstanceCustomIndexAtLevelAMDX
-                  else
-                    if w < 5200 then
-                      .OpRayQueryGetIntersectionInstanceIdAtLevelAMDX
-                    else
-                      .OpRayQueryGetIntersectionObjectToWorldAtLevelAMDX
-                else
-                  if w < 5250 then
-                    if w < 5249 then
-                      .OpRayQueryGetIntersectionWorldToObjectAtLevelAMDX
-                    else
-                      .OpHitObjectRecordHitMotionNV
-                  else
-                    if w < 5251 then
-                      .OpHitObjectRecordHitWithIndexMotionNV
-                    else
-                      .OpHitObjectRecordMissMotionNV
-            else
-              if w < 5259 then
-                if w < 5255 then
-                  if w < 5253 then
-                    .OpHitObjectGetWorldToObjectNV
-                  else
-                    if w < 5254 then
-                      .OpHitObjectGetObjectToWorldNV
-                    else
-                      .OpHitObjectGetObjectRayDirectionNV
-                else
-                  if w < 5257 then
-                    if w < 5256 then
-                      .OpHitObjectGetObjectRayOriginNV
-                    else
-                      .OpHitObjectTraceRayMotionNV
-                  else
-                    if w < 5258 then
-                      .OpHitObjectGetShaderRecordBufferHandleNV
-                    else
-                      .OpHitObjectGetShaderBindingTableRecordIndexNV
-              else
-                if w < 5262 then
-                  if w < 5260 then
-                    .OpHitObjectRecordEmptyNV
-                  else
-                    if w < 5261 then
-                      .OpHitObjectTraceRayNV
-                    else
-                      .OpHitObjectRecordHitNV
-                else
-                  if w < 5264 then
-                    if w < 5263 then
-                      .OpHitObjectRecordHitWithIndexNV
-                    else
-                      .OpHitObjectRecordMissNV
-                  else
-                    if w < 5265 then
-                      .OpHitObjectExecuteShaderNV
-                    else
-                      .OpHitObjectGetCurrentTimeNV
-          else
-            if w < 5280 then
-              if w < 5273 then
-                if w < 5269 then
-                  if w < 5267 then
-                    .OpHitObjectGetAttributesNV
-                  else
-                    if w < 5268 then
-                      .OpHitObjectGetHitKindNV
-                    else
-                      .OpHitObjectGetPrimitiveIndexNV
-                else
-                  if w < 5271 then
-                    if w < 5270 then
-                      .OpHitObjectGetGeometryIndexNV
-                    else
-                      .OpHitObjectGetInstanceIdNV
-                  else
-                    if w < 5272 then
-                      .OpHitObjectGetInstanceCustomIndexNV
-                    else
-                      .OpHitObjectGetWorldRayDirectionNV
-              else
-                if w < 5276 then
-                  if w < 5274 then
-                    .OpHitObjectGetWorldRayOriginNV
-                  else
-                    if w < 5275 then
-                      .OpHitObjectGetRayTMaxNV
-                    else
-                      .OpHitObjectGetRayTMinNV
-                else
-                  if w < 5278 then
-                    if w < 5277 then
-                      .OpHitObjectIsEmptyNV
-                    else
-                      .OpHitObjectIsHitNV
-                  else
-                    if w < 5279 then
-                      .OpHitObjectIsMissNV
-                    else
-                      .OpReorderThreadWithHitObjectNV
-            else
-              if w < 5292 then
-                if w < 5288 then
-                  if w < 5281 then
-                    .OpReorderThreadWithHintNV
-                  else
-                    if w < 5283 then
-                      .OpTypeHitObjectNV
-                    else
-                      .OpImageSampleFootprintNV
-                else
-                  if w < 5290 then
-                    if w < 5289 then
-                      .OpTypeVectorIdEXT
-                    else
-                      .OpCooperativeVectorMatrixMulNV
-                  else
-                    if w < 5291 then
-                      .OpCooperativeVectorOuterProductAccumulateNV
-                    else
-                      .OpCooperativeVectorReduceSumAccumulateNV
-              else
-                if w < 5295 then
-                  if w < 5293 then
-                    .OpCooperativeVectorMatrixMulAddNV
-                  else
-                    if w < 5294 then
-                      .OpCooperativeMatrixConvertUseEXT
-                    else
-                      .OpEmitMeshTasksEXT
-                else
-                  if w < 5299 then
-                    if w < 5296 then
-                      .OpSetMeshOutputsEXT
-                    else
-                      .OpGroupNonUniformPartitionEXT
-                  else
-                    if w < 5300 then
-                      .OpWritePackedPrimitiveIndices4x8NV
-                    else
-                      .OpFetchMicroTriangleVertexPositionNV
-        else
-          if w < 5329 then
-            if w < 5315 then
-              if w < 5308 then
-                if w < 5304 then
-                  if w < 5302 then
-                    .OpFetchMicroTriangleVertexBarycentricNV
-                  else
-                    if w < 5303 then
-                      .OpCooperativeVectorLoadNV
-                    else
-                      .OpCooperativeVectorStoreNV
-                else
-                  if w < 5306 then
-                    if w < 5305 then
-                      .OpHitObjectRecordFromQueryEXT
-                    else
-                      .OpHitObjectRecordMissEXT
-                  else
-                    if w < 5307 then
-                      .OpHitObjectRecordMissMotionEXT
-                    else
-                      .OpHitObjectGetIntersectionTriangleVertexPositionsEXT
-              else
-                if w < 5311 then
-                  if w < 5309 then
-                    .OpHitObjectGetRayFlagsEXT
-                  else
-                    if w < 5310 then
-                      .OpHitObjectSetShaderBindingTableRecordIndexEXT
-                    else
-                      .OpHitObjectReorderExecuteShaderEXT
-                else
-                  if w < 5313 then
-                    if w < 5312 then
-                      .OpHitObjectTraceReorderExecuteEXT
-                    else
-                      .OpHitObjectTraceMotionReorderExecuteEXT
-                  else
-                    if w < 5314 then
-                      .OpTypeHitObjectEXT
-                    else
-                      .OpReorderThreadWithHintEXT
-            else
-              if w < 5322 then
-                if w < 5318 then
-                  if w < 5316 then
-                    .OpReorderThreadWithHitObjectEXT
-                  else
-                    if w < 5317 then
-                      .OpHitObjectTraceRayEXT
-                    else
-                      .OpHitObjectTraceRayMotionEXT
-                else
-                  if w < 5320 then
-                    if w < 5319 then
-                      .OpHitObjectRecordEmptyEXT
-                    else
-                      .OpHitObjectExecuteShaderEXT
-                  else
-                    if w < 5321 then
-                      .OpHitObjectGetCurrentTimeEXT
-                    else
-                      .OpHitObjectGetAttributesEXT
-              else
-                if w < 5325 then
-                  if w < 5323 then
-                    .OpHitObjectGetHitKindEXT
-                  else
-                    if w < 5324 then
-                      .OpHitObjectGetPrimitiveIndexEXT
-                    else
-                      .OpHitObjectGetGeometryIndexEXT
-                else
-                  if w < 5327 then
-                    if w < 5326 then
-                      .OpHitObjectGetInstanceIdEXT
-                    else
-                      .OpHitObjectGetInstanceCustomIndexEXT
-                  else
-                    if w < 5328 then
-                      .OpHitObjectGetObjectRayOriginEXT
-                    else
-                      .OpHitObjectGetObjectRayDirectionEXT
-          else
-            if w < 5345 then
-              if w < 5336 then
-                if w < 5332 then
-                  if w < 5330 then
-                    .OpHitObjectGetWorldRayDirectionEXT
-                  else
-                    if w < 5331 then
-                      .OpHitObjectGetWorldRayOriginEXT
-                    else
-                      .OpHitObjectGetObjectToWorldEXT
-                else
-                  if w < 5334 then
-                    if w < 5333 then
-                      .OpHitObjectGetWorldToObjectEXT
-                    else
-                      .OpHitObjectGetRayTMaxEXT
-                  else
-                    if w < 5335 then
-                      .OpReportIntersectionKHR
-                    else
-                      .OpIgnoreIntersectionNV
-              else
-                if w < 5339 then
-                  if w < 5337 then
-                    .OpTerminateRayNV
-                  else
-                    if w < 5338 then
-                      .OpTraceNV
-                    else
-                      .OpTraceMotionNV
-                else
-                  if w < 5341 then
-                    if w < 5340 then
-                      .OpTraceRayMotionNV
-                    else
-                      .OpRayQueryGetIntersectionTriangleVertexPositionsKHR
-                  else
-                    if w < 5344 then
-                      .OpTypeAccelerationStructureKHR
-                    else
-                      .OpExecuteCallableNV
-            else
-              if w < 5352 then
-                if w < 5348 then
-                  if w < 5346 then
-                    .OpRayQueryGetIntersectionClusterIdNV
-                  else
-                    if w < 5347 then
-                      .OpHitObjectGetClusterIdNV
-                    else
-                      .OpHitObjectGetRayTMinEXT
-                else
-                  if w < 5350 then
-                    if w < 5349 then
-                      .OpHitObjectGetShaderBindingTableRecordIndexEXT
-                    else
-                      .OpHitObjectGetShaderRecordBufferHandleEXT
-                  else
-                    if w < 5351 then
-                      .OpHitObjectIsEmptyEXT
-                    else
-                      .OpHitObjectIsHitEXT
-              else
-                if w < 5360 then
-                  if w < 5358 then
-                    .OpHitObjectIsMissEXT
-                  else
-                    if w < 5359 then
-                      .OpTypeCooperativeMatrixNV
-                    else
-                      .OpCooperativeMatrixLoadNV
-                else
-                  if w < 5362 then
-                    if w < 5361 then
-                      .OpCooperativeMatrixStoreNV
-                    else
-                      .OpCooperativeMatrixMulAddNV
-                  else
-                    if w < 5363 then
-                      .OpCooperativeMatrixLengthNV
-                    else
-                      .OpCooperativeMatrixGetCoordinateEXT
-      else
-        if w < 5580 then
-          if w < 5397 then
-            if w < 5378 then
-              if w < 5371 then
-                if w < 5367 then
-                  if w < 5365 then
-                    .OpBeginInvocationInterlockEXT
-                  else
-                    if w < 5366 then
-                      .OpEndInvocationInterlockEXT
-                    else
-                      .OpCooperativeMatrixReduceEXT
-                else
-                  if w < 5369 then
-                    if w < 5368 then
-                      .OpCooperativeMatrixLoadTensorNV
-                    else
-                      .OpCooperativeMatrixStoreTensorNV
-                  else
-                    if w < 5370 then
-                      .OpCooperativeMatrixPerElementOpEXT
-                    else
-                      .OpTypeTensorLayoutNV
-              else
-                if w < 5374 then
-                  if w < 5372 then
-                    .OpTypeTensorViewNV
-                  else
-                    if w < 5373 then
-                      .OpCreateTensorLayoutNV
-                    else
-                      .OpTensorLayoutSetDimensionNV
-                else
-                  if w < 5376 then
-                    if w < 5375 then
-                      .OpTensorLayoutSetStrideNV
-                    else
-                      .OpTensorLayoutSliceNV
-                  else
-                    if w < 5377 then
-                      .OpTensorLayoutSetClampValueNV
-                    else
-                      .OpCreateTensorViewNV
-            else
-              if w < 5390 then
-                if w < 5381 then
-                  if w < 5379 then
-                    .OpTensorViewSetDimensionNV
-                  else
-                    if w < 5380 then
-                      .OpTensorViewSetStrideNV
-                    else
-                      .OpDemoteToHelperInvocation
-                else
-                  if w < 5384 then
-                    if w < 5382 then
-                      .OpIsHelperInvocationEXT
-                    else
-                      .OpTensorViewSetClipNV
-                  else
-                    if w < 5387 then
-                      .OpTensorLayoutSetBlockSizeNV
-                    else
-                      .OpTypeCooperativeVectorMatrixEXT
-              else
-                if w < 5393 then
-                  if w < 5391 then
-                    .OpCooperativeMatrixTransposeNV
-                  else
-                    if w < 5392 then
-                      .OpConvertUToImageNV
-                    else
-                      .OpConvertUToSamplerNV
-                else
-                  if w < 5395 then
-                    if w < 5394 then
-                      .OpConvertImageToUNV
-                    else
-                      .OpConvertSamplerToUNV
-                  else
-                    if w < 5396 then
-                      .OpConvertUToSampledImageNV
-                    else
-                      .OpConvertSampledImageToUNV
-          else
-            if w < 5439 then
-              if w < 5432 then
-                if w < 5428 then
-                  if w < 5398 then
-                    .OpSamplerImageAddressingModeNV
-                  else
-                    if w < 5427 then
-                      .OpRawAccessChainNV
-                    else
-                      .OpRayQueryGetIntersectionSpherePositionNV
-                else
-                  if w < 5430 then
-                    if w < 5429 then
-                      .OpRayQueryGetIntersectionSphereRadiusNV
-                    else
-                      .OpRayQueryGetIntersectionLSSPositionsNV
-                  else
-                    if w < 5431 then
-                      .OpRayQueryGetIntersectionLSSRadiiNV
-                    else
-                      .OpRayQueryGetIntersectionLSSHitValueNV
-              else
-                if w < 5435 then
-                  if w < 5433 then
-                    .OpHitObjectGetSpherePositionNV
-                  else
-                    if w < 5434 then
-                      .OpHitObjectGetSphereRadiusNV
-                    else
-                      .OpHitObjectGetLSSPositionsNV
-                else
-                  if w < 5437 then
-                    if w < 5436 then
-                      .OpHitObjectGetLSSRadiiNV
-                    else
-                      .OpHitObjectIsSphereHitNV
-                  else
-                    if w < 5438 then
-                      .OpHitObjectIsLSSHitNV
-                    else
-                      .OpRayQueryIsSphereHitNV
-            else
-              if w < 5572 then
-                if w < 5452 then
-                  if w < 5450 then
-                    .OpRayQueryIsLSSHitNV
-                  else
-                    if w < 5451 then
-                      .OpCooperativeVectorMatrixLoadEXT
-                    else
-                      .OpCooperativeVectorMatrixMulEXT
-                else
-                  if w < 5454 then
-                    if w < 5453 then
-                      .OpCooperativeVectorMatrixMulAddEXT
-                    else
-                      .OpCooperativeVectorOuterProductEXT
-                  else
-                    if w < 5571 then
-                      .OpCooperativeVectorMatrixAccumulateEXT
-                    else
-                      .OpSubgroupShuffleINTEL
-              else
-                if w < 5575 then
-                  if w < 5573 then
-                    .OpSubgroupShuffleDownINTEL
-                  else
-                    if w < 5574 then
-                      .OpSubgroupShuffleUpINTEL
-                    else
-                      .OpSubgroupShuffleXorINTEL
-                else
-                  if w < 5577 then
-                    if w < 5576 then
-                      .OpSubgroupBlockReadINTEL
-                    else
-                      .OpSubgroupBlockWriteINTEL
-                  else
-                    if w < 5578 then
-                      .OpSubgroupImageBlockReadINTEL
-                    else
-                      .OpSubgroupImageBlockWriteINTEL
-        else
-          if w < 5700 then
-            if w < 5597 then
-              if w < 5590 then
-                if w < 5586 then
-                  if w < 5581 then
-                    .OpSubgroupImageMediaBlockReadINTEL
-                  else
-                    if w < 5585 then
-                      .OpSubgroupImageMediaBlockWriteINTEL
-                    else
-                      .OpUCountLeadingZerosINTEL
-                else
-                  if w < 5588 then
-                    if w < 5587 then
-                      .OpUCountTrailingZerosINTEL
-                    else
-                      .OpAbsISubINTEL
-                  else
-                    if w < 5589 then
-                      .OpAbsUSubINTEL
-                    else
-                      .OpIAddSatINTEL
-              else
-                if w < 5593 then
-                  if w < 5591 then
-                    .OpUAddSatINTEL
-                  else
-                    if w < 5592 then
-                      .OpIAverageINTEL
-                    else
-                      .OpUAverageINTEL
-                else
-                  if w < 5595 then
-                    if w < 5594 then
-                      .OpIAverageRoundedINTEL
-                    else
-                      .OpUAverageRoundedINTEL
-                  else
-                    if w < 5596 then
-                      .OpISubSatINTEL
-                    else
-                      .OpUSubSatINTEL
-            else
-              if w < 5614 then
-                if w < 5601 then
-                  if w < 5598 then
-                    .OpIMul32x16INTEL
-                  else
-                    if w < 5600 then
-                      .OpUMul32x16INTEL
-                    else
-                      .OpConstantFunctionPointerINTEL
-                else
-                  if w < 5610 then
-                    if w < 5609 then
-                      .OpFunctionPointerCallINTEL
-                    else
-                      .OpAsmTargetINTEL
-                  else
-                    if w < 5611 then
-                      .OpAsmINTEL
-                    else
-                      .OpAsmCallINTEL
-              else
-                if w < 5631 then
-                  if w < 5615 then
-                    .OpAtomicFMinEXT
-                  else
-                    if w < 5630 then
-                      .OpAtomicFMaxEXT
-                    else
-                      .OpAssumeTrueKHR
-                else
-                  if w < 5633 then
-                    if w < 5632 then
-                      .OpExpectKHR
-                    else
-                      .OpDecorateString
-                  else
-                    if w < 5699 then
-                      .OpMemberDecorateString
-                    else
-                      .OpVmeImageINTEL
-          else
-            if w < 5714 then
-              if w < 5707 then
-                if w < 5703 then
-                  if w < 5701 then
-                    .OpTypeVmeImageINTEL
-                  else
-                    if w < 5702 then
-                      .OpTypeAvcImePayloadINTEL
-                    else
-                      .OpTypeAvcRefPayloadINTEL
-                else
-                  if w < 5705 then
-                    if w < 5704 then
-                      .OpTypeAvcSicPayloadINTEL
-                    else
-                      .OpTypeAvcMcePayloadINTEL
-                  else
-                    if w < 5706 then
-                      .OpTypeAvcMceResultINTEL
-                    else
-                      .OpTypeAvcImeResultINTEL
-              else
-                if w < 5710 then
-                  if w < 5708 then
-                    .OpTypeAvcImeResultSingleReferenceStreamoutINTEL
-                  else
-                    if w < 5709 then
-                      .OpTypeAvcImeResultDualReferenceStreamoutINTEL
-                    else
-                      .OpTypeAvcImeSingleReferenceStreaminINTEL
-                else
-                  if w < 5712 then
-                    if w < 5711 then
-                      .OpTypeAvcImeDualReferenceStreaminINTEL
-                    else
-                      .OpTypeAvcRefResultINTEL
-                  else
-                    if w < 5713 then
-                      .OpTypeAvcSicResultINTEL
-                    else
-                      .OpSubgroupAvcMceGetDefaultInterBaseMultiReferencePenaltyINTEL
-            else
-              if w < 5721 then
-                if w < 5717 then
-                  if w < 5715 then
-                    .OpSubgroupAvcMceSetInterBaseMultiReferencePenaltyINTEL
-                  else
-                    if w < 5716 then
-                      .OpSubgroupAvcMceGetDefaultInterShapePenaltyINTEL
-                    else
-                      .OpSubgroupAvcMceSetInterShapePenaltyINTEL
-                else
-                  if w < 5719 then
-                    if w < 5718 then
-                      .OpSubgroupAvcMceGetDefaultInterDirectionPenaltyINTEL
-                    else
-                      .OpSubgroupAvcMceSetInterDirectionPenaltyINTEL
-                  else
-                    if w < 5720 then
-                      .OpSubgroupAvcMceGetDefaultIntraLumaShapePenaltyINTEL
-                    else
-                      .OpSubgroupAvcMceGetDefaultInterMotionVectorCostTableINTEL
-              else
-                if w < 5725 then
-                  if w < 5723 then
-                    if w < 5722 then
-                      .OpSubgroupAvcMceGetDefaultHighPenaltyCostTableINTEL
-                    else
-                      .OpSubgroupAvcMceGetDefaultMediumPenaltyCostTableINTEL
-                  else
-                    if w < 5724 then
-                      .OpSubgroupAvcMceGetDefaultLowPenaltyCostTableINTEL
-                    else
-                      .OpSubgroupAvcMceSetMotionVectorCostFunctionINTEL
-                else
-                  if w < 5727 then
-                    if w < 5726 then
-                      .OpSubgroupAvcMceGetDefaultIntraLumaModePenaltyINTEL
-                    else
-                      .OpSubgroupAvcMceGetDefaultNonDcLumaIntraPenaltyINTEL
-                  else
-                    if w < 5728 then
-                      .OpSubgroupAvcMceGetDefaultIntraChromaModeBasePenaltyINTEL
-                    else
-                      .OpSubgroupAvcMceSetAcOnlyHaarINTEL
-    else
-      if w < 5863 then
-        if w < 5785 then
-          if w < 5757 then
-            if w < 5743 then
-              if w < 5736 then
-                if w < 5732 then
-                  if w < 5730 then
-                    .OpSubgroupAvcMceSetSourceInterlacedFieldPolarityINTEL
-                  else
-                    if w < 5731 then
-                      .OpSubgroupAvcMceSetSingleReferenceInterlacedFieldPolarityINTEL
-                    else
-                      .OpSubgroupAvcMceSetDualReferenceInterlacedFieldPolaritiesINTEL
-                else
-                  if w < 5734 then
-                    if w < 5733 then
-                      .OpSubgroupAvcMceConvertToImePayloadINTEL
-                    else
-                      .OpSubgroupAvcMceConvertToImeResultINTEL
-                  else
-                    if w < 5735 then
-                      .OpSubgroupAvcMceConvertToRefPayloadINTEL
-                    else
-                      .OpSubgroupAvcMceConvertToRefResultINTEL
-              else
-                if w < 5739 then
-                  if w < 5737 then
-                    .OpSubgroupAvcMceConvertToSicPayloadINTEL
-                  else
-                    if w < 5738 then
-                      .OpSubgroupAvcMceConvertToSicResultINTEL
-                    else
-                      .OpSubgroupAvcMceGetMotionVectorsINTEL
-                else
-                  if w < 5741 then
-                    if w < 5740 then
-                      .OpSubgroupAvcMceGetInterDistortionsINTEL
-                    else
-                      .OpSubgroupAvcMceGetBestInterDistortionsINTEL
-                  else
-                    if w < 5742 then
-                      .OpSubgroupAvcMceGetInterMajorShapeINTEL
-                    else
-                      .OpSubgroupAvcMceGetInterMinorShapeINTEL
-            else
-              if w < 5750 then
-                if w < 5746 then
-                  if w < 5744 then
-                    .OpSubgroupAvcMceGetInterDirectionsINTEL
-                  else
-                    if w < 5745 then
-                      .OpSubgroupAvcMceGetInterMotionVectorCountINTEL
-                    else
-                      .OpSubgroupAvcMceGetInterReferenceIdsINTEL
-                else
-                  if w < 5748 then
-                    if w < 5747 then
-                      .OpSubgroupAvcMceGetInterReferenceInterlacedFieldPolaritiesINTEL
-                    else
-                      .OpSubgroupAvcImeInitializeINTEL
-                  else
-                    if w < 5749 then
-                      .OpSubgroupAvcImeSetSingleReferenceINTEL
-                    else
-                      .OpSubgroupAvcImeSetDualReferenceINTEL
-              else
-                if w < 5753 then
-                  if w < 5751 then
-                    .OpSubgroupAvcImeRefWindowSizeINTEL
-                  else
-                    if w < 5752 then
-                      .OpSubgroupAvcImeAdjustRefOffsetINTEL
-                    else
-                      .OpSubgroupAvcImeConvertToMcePayloadINTEL
-                else
-                  if w < 5755 then
-                    if w < 5754 then
-                      .OpSubgroupAvcImeSetMaxMotionVectorCountINTEL
-                    else
-                      .OpSubgroupAvcImeSetUnidirectionalMixDisableINTEL
-                  else
-                    if w < 5756 then
-                      .OpSubgroupAvcImeSetEarlySearchTerminationThresholdINTEL
-                    else
-                      .OpSubgroupAvcImeSetWeightedSadINTEL
-          else
-            if w < 5771 then
-              if w < 5764 then
-                if w < 5760 then
-                  if w < 5758 then
-                    .OpSubgroupAvcImeEvaluateWithSingleReferenceINTEL
-                  else
-                    if w < 5759 then
-                      .OpSubgroupAvcImeEvaluateWithDualReferenceINTEL
-                    else
-                      .OpSubgroupAvcImeEvaluateWithSingleReferenceStreaminINTEL
-                else
-                  if w < 5762 then
-                    if w < 5761 then
-                      .OpSubgroupAvcImeEvaluateWithDualReferenceStreaminINTEL
-                    else
-                      .OpSubgroupAvcImeEvaluateWithSingleReferenceStreamoutINTEL
-                  else
-                    if w < 5763 then
-                      .OpSubgroupAvcImeEvaluateWithDualReferenceStreamoutINTEL
-                    else
-                      .OpSubgroupAvcImeEvaluateWithSingleReferenceStreaminoutINTEL
-              else
-                if w < 5767 then
-                  if w < 5765 then
-                    .OpSubgroupAvcImeEvaluateWithDualReferenceStreaminoutINTEL
-                  else
-                    if w < 5766 then
-                      .OpSubgroupAvcImeConvertToMceResultINTEL
-                    else
-                      .OpSubgroupAvcImeGetSingleReferenceStreaminINTEL
-                else
-                  if w < 5769 then
-                    if w < 5768 then
-                      .OpSubgroupAvcImeGetDualReferenceStreaminINTEL
-                    else
-                      .OpSubgroupAvcImeStripSingleReferenceStreamoutINTEL
-                  else
-                    if w < 5770 then
-                      .OpSubgroupAvcImeStripDualReferenceStreamoutINTEL
-                    else
-                      .OpSubgroupAvcImeGetStreamoutSingleReferenceMajorShapeMotionVectorsINTEL
-            else
-              if w < 5778 then
-                if w < 5774 then
-                  if w < 5772 then
-                    .OpSubgroupAvcImeGetStreamoutSingleReferenceMajorShapeDistortionsINTEL
-                  else
-                    if w < 5773 then
-                      .OpSubgroupAvcImeGetStreamoutSingleReferenceMajorShapeReferenceIdsINTEL
-                    else
-                      .OpSubgroupAvcImeGetStreamoutDualReferenceMajorShapeMotionVectorsINTEL
-                else
-                  if w < 5776 then
-                    if w < 5775 then
-                      .OpSubgroupAvcImeGetStreamoutDualReferenceMajorShapeDistortionsINTEL
-                    else
-                      .OpSubgroupAvcImeGetStreamoutDualReferenceMajorShapeReferenceIdsINTEL
-                  else
-                    if w < 5777 then
-                      .OpSubgroupAvcImeGetBorderReachedINTEL
-                    else
-                      .OpSubgroupAvcImeGetTruncatedSearchIndicationINTEL
-              else
-                if w < 5781 then
-                  if w < 5779 then
-                    .OpSubgroupAvcImeGetUnidirectionalEarlySearchTerminationINTEL
-                  else
-                    if w < 5780 then
-                      .OpSubgroupAvcImeGetWeightingPatternMinimumMotionVectorINTEL
-                    else
-                      .OpSubgroupAvcImeGetWeightingPatternMinimumDistortionINTEL
-                else
-                  if w < 5783 then
-                    if w < 5782 then
-                      .OpSubgroupAvcFmeInitializeINTEL
-                    else
-                      .OpSubgroupAvcBmeInitializeINTEL
-                  else
-                    if w < 5784 then
-                      .OpSubgroupAvcRefConvertToMcePayloadINTEL
-                    else
-                      .OpSubgroupAvcRefSetBidirectionalMixDisableINTEL
-        else
-          if w < 5813 then
-            if w < 5799 then
-              if w < 5792 then
-                if w < 5788 then
-                  if w < 5786 then
-                    .OpSubgroupAvcRefSetBilinearFilterEnableINTEL
-                  else
-                    if w < 5787 then
-                      .OpSubgroupAvcRefEvaluateWithSingleReferenceINTEL
-                    else
-                      .OpSubgroupAvcRefEvaluateWithDualReferenceINTEL
-                else
-                  if w < 5790 then
-                    if w < 5789 then
-                      .OpSubgroupAvcRefEvaluateWithMultiReferenceINTEL
-                    else
-                      .OpSubgroupAvcRefEvaluateWithMultiReferenceInterlacedINTEL
-                  else
-                    if w < 5791 then
-                      .OpSubgroupAvcRefConvertToMceResultINTEL
-                    else
-                      .OpSubgroupAvcSicInitializeINTEL
-              else
-                if w < 5795 then
-                  if w < 5793 then
-                    .OpSubgroupAvcSicConfigureSkcINTEL
-                  else
-                    if w < 5794 then
-                      .OpSubgroupAvcSicConfigureIpeLumaINTEL
-                    else
-                      .OpSubgroupAvcSicConfigureIpeLumaChromaINTEL
-                else
-                  if w < 5797 then
-                    if w < 5796 then
-                      .OpSubgroupAvcSicGetMotionVectorMaskINTEL
-                    else
-                      .OpSubgroupAvcSicConvertToMcePayloadINTEL
-                  else
-                    if w < 5798 then
-                      .OpSubgroupAvcSicSetIntraLumaShapePenaltyINTEL
-                    else
-                      .OpSubgroupAvcSicSetIntraLumaModeCostFunctionINTEL
-            else
-              if w < 5806 then
-                if w < 5802 then
-                  if w < 5800 then
-                    .OpSubgroupAvcSicSetIntraChromaModeCostFunctionINTEL
-                  else
-                    if w < 5801 then
-                      .OpSubgroupAvcSicSetBilinearFilterEnableINTEL
-                    else
-                      .OpSubgroupAvcSicSetSkcForwardTransformEnableINTEL
-                else
-                  if w < 5804 then
-                    if w < 5803 then
-                      .OpSubgroupAvcSicSetBlockBasedRawSkipSadINTEL
-                    else
-                      .OpSubgroupAvcSicEvaluateIpeINTEL
-                  else
-                    if w < 5805 then
-                      .OpSubgroupAvcSicEvaluateWithSingleReferenceINTEL
-                    else
-                      .OpSubgroupAvcSicEvaluateWithDualReferenceINTEL
-              else
-                if w < 5809 then
-                  if w < 5807 then
-                    .OpSubgroupAvcSicEvaluateWithMultiReferenceINTEL
-                  else
-                    if w < 5808 then
-                      .OpSubgroupAvcSicEvaluateWithMultiReferenceInterlacedINTEL
-                    else
-                      .OpSubgroupAvcSicConvertToMceResultINTEL
-                else
-                  if w < 5811 then
-                    if w < 5810 then
-                      .OpSubgroupAvcSicGetIpeLumaShapeINTEL
-                    else
-                      .OpSubgroupAvcSicGetBestIpeLumaDistortionINTEL
-                  else
-                    if w < 5812 then
-                      .OpSubgroupAvcSicGetBestIpeChromaDistortionINTEL
-                    else
-                      .OpSubgroupAvcSicGetPackedIpeLumaModesINTEL
-          else
-            if w < 5849 then
-              if w < 5840 then
-                if w < 5816 then
-                  if w < 5814 then
-                    .OpSubgroupAvcSicGetIpeChromaModeINTEL
-                  else
-                    if w < 5815 then
-                      .OpSubgroupAvcSicGetPackedSkcLumaCountThresholdINTEL
-                    else
-                      .OpSubgroupAvcSicGetPackedSkcLumaSumThresholdINTEL
-                else
-                  if w < 5819 then
-                    if w < 5818 then
-                      .OpSubgroupAvcSicGetInterRawSadsINTEL
-                    else
-                      .OpVariableLengthArrayINTEL
-                  else
-                    if w < 5820 then
-                      .OpSaveMemoryINTEL
-                    else
-                      .OpRestoreMemoryINTEL
-              else
-                if w < 5843 then
-                  if w < 5841 then
-                    .OpArbitraryFloatSinCosPiALTERA
-                  else
-                    if w < 5842 then
-                      .OpArbitraryFloatCastALTERA
-                    else
-                      .OpArbitraryFloatCastFromIntALTERA
-                else
-                  if w < 5847 then
-                    if w < 5846 then
-                      .OpArbitraryFloatCastToIntALTERA
-                    else
-                      .OpArbitraryFloatAddALTERA
-                  else
-                    if w < 5848 then
-                      .OpArbitraryFloatSubALTERA
-                    else
-                      .OpArbitraryFloatMulALTERA
-            else
-              if w < 5856 then
-                if w < 5852 then
-                  if w < 5850 then
-                    .OpArbitraryFloatDivALTERA
-                  else
-                    if w < 5851 then
-                      .OpArbitraryFloatGTALTERA
-                    else
-                      .OpArbitraryFloatGEALTERA
-                else
-                  if w < 5854 then
-                    if w < 5853 then
-                      .OpArbitraryFloatLTALTERA
-                    else
-                      .OpArbitraryFloatLEALTERA
-                  else
-                    if w < 5855 then
-                      .OpArbitraryFloatEQALTERA
-                    else
-                      .OpArbitraryFloatRecipALTERA
-              else
-                if w < 5859 then
-                  if w < 5857 then
-                    .OpArbitraryFloatRSqrtALTERA
-                  else
-                    if w < 5858 then
-                      .OpArbitraryFloatCbrtALTERA
-                    else
-                      .OpArbitraryFloatHypotALTERA
-                else
-                  if w < 5861 then
-                    if w < 5860 then
-                      .OpArbitraryFloatSqrtALTERA
-                    else
-                      .OpArbitraryFloatLogINTEL
-                  else
-                    if w < 5862 then
-                      .OpArbitraryFloatLog2INTEL
-                    else
-                      .OpArbitraryFloatLog10INTEL
-      else
-        if w < 6032 then
-          if w < 5927 then
-            if w < 5877 then
-              if w < 5870 then
-                if w < 5866 then
-                  if w < 5864 then
-                    .OpArbitraryFloatLog1pINTEL
-                  else
-                    if w < 5865 then
-                      .OpArbitraryFloatExpINTEL
-                    else
-                      .OpArbitraryFloatExp2INTEL
-                else
-                  if w < 5868 then
-                    if w < 5867 then
-                      .OpArbitraryFloatExp10INTEL
-                    else
-                      .OpArbitraryFloatExpm1INTEL
-                  else
-                    if w < 5869 then
-                      .OpArbitraryFloatSinINTEL
-                    else
-                      .OpArbitraryFloatCosINTEL
-              else
-                if w < 5873 then
-                  if w < 5871 then
-                    .OpArbitraryFloatSinCosINTEL
-                  else
-                    if w < 5872 then
-                      .OpArbitraryFloatSinPiINTEL
-                    else
-                      .OpArbitraryFloatCosPiINTEL
-                else
-                  if w < 5875 then
-                    if w < 5874 then
-                      .OpArbitraryFloatASinINTEL
-                    else
-                      .OpArbitraryFloatASinPiINTEL
-                  else
-                    if w < 5876 then
-                      .OpArbitraryFloatACosINTEL
-                    else
-                      .OpArbitraryFloatACosPiINTEL
-            else
-              if w < 5911 then
-                if w < 5880 then
-                  if w < 5878 then
-                    .OpArbitraryFloatATanINTEL
-                  else
-                    if w < 5879 then
-                      .OpArbitraryFloatATanPiINTEL
-                    else
-                      .OpArbitraryFloatATan2INTEL
-                else
-                  if w < 5882 then
-                    if w < 5881 then
-                      .OpArbitraryFloatPowINTEL
-                    else
-                      .OpArbitraryFloatPowRINTEL
-                  else
-                    if w < 5887 then
-                      .OpArbitraryFloatPowNINTEL
-                    else
-                      .OpLoopControlINTEL
-              else
-                if w < 5923 then
-                  if w < 5912 then
-                    .OpAliasDomainDeclINTEL
-                  else
-                    if w < 5913 then
-                      .OpAliasScopeDeclINTEL
-                    else
-                      .OpAliasScopeListDeclINTEL
-                else
-                  if w < 5925 then
-                    if w < 5924 then
-                      .OpFixedSqrtALTERA
-                    else
-                      .OpFixedRecipALTERA
-                  else
-                    if w < 5926 then
-                      .OpFixedRsqrtALTERA
-                    else
-                      .OpFixedSinALTERA
-          else
-            if w < 6018 then
-              if w < 5934 then
-                if w < 5930 then
-                  if w < 5928 then
-                    .OpFixedCosALTERA
-                  else
-                    if w < 5929 then
-                      .OpFixedSinCosALTERA
-                    else
-                      .OpFixedSinPiALTERA
-                else
-                  if w < 5932 then
-                    if w < 5931 then
-                      .OpFixedCosPiALTERA
-                    else
-                      .OpFixedSinCosPiALTERA
-                  else
-                    if w < 5933 then
-                      .OpFixedLogALTERA
-                    else
-                      .OpFixedExpALTERA
-              else
-                if w < 5947 then
-                  if w < 5938 then
-                    .OpPtrCastToCrossWorkgroupALTERA
-                  else
-                    if w < 5946 then
-                      .OpCrossWorkgroupCastToPtrALTERA
-                    else
-                      .OpReadPipeBlockingALTERA
-                else
-                  if w < 6016 then
-                    if w < 5949 then
-                      .OpWritePipeBlockingALTERA
-                    else
-                      .OpFPGARegALTERA
-                  else
-                    if w < 6017 then
-                      .OpRayQueryGetRayTMinKHR
-                    else
-                      .OpRayQueryGetRayFlagsKHR
-            else
-              if w < 6025 then
-                if w < 6021 then
-                  if w < 6019 then
-                    .OpRayQueryGetIntersectionTKHR
-                  else
-                    if w < 6020 then
-                      .OpRayQueryGetIntersectionInstanceCustomIndexKHR
-                    else
-                      .OpRayQueryGetIntersectionInstanceIdKHR
-                else
-                  if w < 6023 then
-                    if w < 6022 then
-                      .OpRayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetKHR
-                    else
-                      .OpRayQueryGetIntersectionGeometryIndexKHR
-                  else
-                    if w < 6024 then
-                      .OpRayQueryGetIntersectionPrimitiveIndexKHR
-                    else
-                      .OpRayQueryGetIntersectionBarycentricsKHR
-              else
-                if w < 6028 then
-                  if w < 6026 then
-                    .OpRayQueryGetIntersectionFrontFaceKHR
-                  else
-                    if w < 6027 then
-                      .OpRayQueryGetIntersectionCandidateAABBOpaqueKHR
-                    else
-                      .OpRayQueryGetIntersectionObjectRayDirectionKHR
-                else
-                  if w < 6030 then
-                    if w < 6029 then
-                      .OpRayQueryGetIntersectionObjectRayOriginKHR
-                    else
-                      .OpRayQueryGetWorldRayDirectionKHR
-                  else
-                    if w < 6031 then
-                      .OpRayQueryGetWorldRayOriginKHR
-                    else
-                      .OpRayQueryGetIntersectionObjectToWorldKHR
-        else
-          if w < 6244 then
-            if w < 6165 then
-              if w < 6116 then
-                if w < 6090 then
-                  if w < 6035 then
-                    .OpRayQueryGetIntersectionWorldToObjectKHR
-                  else
-                    if w < 6086 then
-                      .OpAtomicFAddEXT
-                    else
-                      .OpTypeBufferSurfaceINTEL
-                else
-                  if w < 6092 then
-                    if w < 6091 then
-                      .OpTypeStructContinuedINTEL
-                    else
-                      .OpConstantCompositeContinuedINTEL
-                  else
-                    if w < 6096 then
-                      .OpSpecConstantCompositeContinuedINTEL
-                    else
-                      .OpCompositeConstructContinuedINTEL
-              else
-                if w < 6143 then
-                  if w < 6117 then
-                    .OpConvertFToBF16INTEL
-                  else
-                    if w < 6142 then
-                      .OpConvertBF16ToFINTEL
-                    else
-                      .OpControlBarrierArriveEXT
-                else
-                  if w < 6163 then
-                    if w < 6145 then
-                      .OpControlBarrierWaitEXT
-                    else
-                      .OpArithmeticFenceEXT
-                  else
-                    if w < 6164 then
-                      .OpTaskSequenceCreateALTERA
-                    else
-                      .OpTaskSequenceAsyncALTERA
-            else
-              if w < 6231 then
-                if w < 6208 then
-                  if w < 6166 then
-                    .OpTaskSequenceGetALTERA
-                  else
-                    if w < 6199 then
-                      .OpTaskSequenceReleaseALTERA
-                    else
-                      .OpTypeTaskSequenceALTERA
-                else
-                  if w < 6219 then
-                    if w < 6217 then
-                      .OpSubgroupBitcastShuffleINTEL
-                    else
-                      .OpStochasticRoundFToFINTEL
-                  else
-                    if w < 6221 then
-                      .OpClampStochasticRoundFToSINTEL
-                    else
-                      .OpSubgroupBlockPrefetchINTEL
-              else
-                if w < 6234 then
-                  if w < 6232 then
-                    .OpSubgroup2DBlockLoadINTEL
-                  else
-                    if w < 6233 then
-                      .OpSubgroup2DBlockLoadTransformINTEL
-                    else
-                      .OpSubgroup2DBlockLoadTransposeINTEL
-                else
-                  if w < 6237 then
-                    if w < 6235 then
-                      .OpSubgroup2DBlockPrefetchINTEL
-                    else
-                      .OpSubgroup2DBlockStoreINTEL
-                  else
-                    if w < 6242 then
-                      .OpSubgroupMatrixMultiplyAccumulateINTEL
-                    else
-                      .OpBitwiseFunctionINTEL
-          else
-            if w < 6404 then
-              if w < 6254 then
-                if w < 6250 then
-                  if w < 6248 then
-                    .OpUntypedVariableLengthArrayINTEL
-                  else
-                    if w < 6249 then
-                      .OpConditionalExtensionINTEL
-                    else
-                      .OpConditionalEntryPointINTEL
-                else
-                  if w < 6252 then
-                    if w < 6251 then
-                      .OpConditionalCapabilityINTEL
-                    else
-                      .OpSpecConstantTargetINTEL
-                  else
-                    if w < 6253 then
-                      .OpSpecConstantArchitectureINTEL
-                    else
-                      .OpSpecConstantCapabilitiesINTEL
-              else
-                if w < 6267 then
-                  if w < 6258 then
-                    .OpConditionalCopyObjectINTEL
-                  else
-                    if w < 6259 then
-                      .OpPredicatedLoadINTEL
-                    else
-                      .OpPredicatedStoreINTEL
-                else
-                  if w < 6402 then
-                    if w < 6401 then
-                      .OpPauseINTEL
-                    else
-                      .OpGroupIMulKHR
-                  else
-                    if w < 6403 then
-                      .OpGroupFMulKHR
-                    else
-                      .OpGroupBitwiseAndKHR
-            else
-              if w < 6428 then
-                if w < 6407 then
-                  if w < 6405 then
-                    .OpGroupBitwiseOrKHR
-                  else
-                    if w < 6406 then
-                      .OpGroupBitwiseXorKHR
-                    else
-                      .OpGroupLogicalAndKHR
-                else
-                  if w < 6424 then
-                    if w < 6408 then
-                      .OpGroupLogicalOrKHR
-                    else
-                      .OpGroupLogicalXorKHR
-                  else
-                    if w < 6426 then
-                      .OpClampConvertFToSINTEL
-                    else
-                      .OpRoundFToTF32INTEL
-              else
-                if w < 6531 then
-                  if w < 6529 then
-                    if w < 6429 then
-                      .OpMaskedGatherINTEL
-                    else
-                      .OpMaskedScatterINTEL
-                  else
-                    if w < 6530 then
-                      .OpConvertHandleToImageINTEL
-                    else
-                      .OpConvertHandleToSamplerINTEL
-                else
-                  if w < 6917 then
-                    if w < 6916 then
-                      .OpConvertHandleToSampledImageINTEL
-                    else
-                      .OpFDot2MixAcc32VALVE
-                  else
-                    if w < 6918 then
-                      .OpFDot2MixAcc16VALVE
-                    else
-                      .OpFDot4MixAcc32VALVE
+/-- The constructors by value. -/
+def byWord : Core.WordTree Opcode :=
+  (.node 5158
+    (.node 246
+      (.node 122
+        (.node 63
+          (.node 31
+            (.node 16
+              (.node 7
+                (.node 3
+                  (.node 1
+                    (.leaf 0 .OpNop)
+                    (.node 2
+                      (.leaf 1 .OpUndef)
+                      (.leaf 2 .OpSourceContinued)))
+                  (.node 5
+                    (.node 4
+                      (.leaf 3 .OpSource)
+                      (.leaf 4 .OpSourceExtension))
+                    (.node 6
+                      (.leaf 5 .OpName)
+                      (.leaf 6 .OpMemberName))))
+                (.node 11
+                  (.node 8
+                    (.leaf 7 .OpString)
+                    (.node 10
+                      (.leaf 8 .OpLine)
+                      (.leaf 10 .OpExtension)))
+                  (.node 14
+                    (.node 12
+                      (.leaf 11 .OpExtInstImport)
+                      (.leaf 12 .OpExtInst))
+                    (.node 15
+                      (.leaf 14 .OpMemoryModel)
+                      (.leaf 15 .OpEntryPoint)))))
+              (.node 24
+                (.node 20
+                  (.node 17
+                    (.leaf 16 .OpExecutionMode)
+                    (.node 19
+                      (.leaf 17 .OpCapability)
+                      (.leaf 19 .OpTypeVoid)))
+                  (.node 22
+                    (.node 21
+                      (.leaf 20 .OpTypeBool)
+                      (.leaf 21 .OpTypeInt))
+                    (.node 23
+                      (.leaf 22 .OpTypeFloat)
+                      (.leaf 23 .OpTypeVector))))
+                (.node 27
+                  (.node 25
+                    (.leaf 24 .OpTypeMatrix)
+                    (.node 26
+                      (.leaf 25 .OpTypeImage)
+                      (.leaf 26 .OpTypeSampler)))
+                  (.node 29
+                    (.node 28
+                      (.leaf 27 .OpTypeSampledImage)
+                      (.leaf 28 .OpTypeArray))
+                    (.node 30
+                      (.leaf 29 .OpTypeRuntimeArray)
+                      (.leaf 30 .OpTypeStruct))))))
+            (.node 46
+              (.node 38
+                (.node 34
+                  (.node 32
+                    (.leaf 31 .OpTypeOpaque)
+                    (.node 33
+                      (.leaf 32 .OpTypePointer)
+                      (.leaf 33 .OpTypeFunction)))
+                  (.node 36
+                    (.node 35
+                      (.leaf 34 .OpTypeEvent)
+                      (.leaf 35 .OpTypeDeviceEvent))
+                    (.node 37
+                      (.leaf 36 .OpTypeReserveId)
+                      (.leaf 37 .OpTypeQueue))))
+                (.node 42
+                  (.node 39
+                    (.leaf 38 .OpTypePipe)
+                    (.node 41
+                      (.leaf 39 .OpTypeForwardPointer)
+                      (.leaf 41 .OpConstantTrue)))
+                  (.node 44
+                    (.node 43
+                      (.leaf 42 .OpConstantFalse)
+                      (.leaf 43 .OpConstant))
+                    (.node 45
+                      (.leaf 44 .OpConstantComposite)
+                      (.leaf 45 .OpConstantSampler)))))
+              (.node 55
+                (.node 50
+                  (.node 48
+                    (.leaf 46 .OpConstantNull)
+                    (.node 49
+                      (.leaf 48 .OpSpecConstantTrue)
+                      (.leaf 49 .OpSpecConstantFalse)))
+                  (.node 52
+                    (.node 51
+                      (.leaf 50 .OpSpecConstant)
+                      (.leaf 51 .OpSpecConstantComposite))
+                    (.node 54
+                      (.leaf 52 .OpSpecConstantOp)
+                      (.leaf 54 .OpFunction))))
+                (.node 59
+                  (.node 56
+                    (.leaf 55 .OpFunctionParameter)
+                    (.node 57
+                      (.leaf 56 .OpFunctionEnd)
+                      (.leaf 57 .OpFunctionCall)))
+                  (.node 61
+                    (.node 60
+                      (.leaf 59 .OpVariable)
+                      (.leaf 60 .OpImageTexelPointer))
+                    (.node 62
+                      (.leaf 61 .OpLoad)
+                      (.leaf 62 .OpStore)))))))
+          (.node 93
+            (.node 78
+              (.node 70
+                (.node 66
+                  (.node 64
+                    (.leaf 63 .OpCopyMemory)
+                    (.node 65
+                      (.leaf 64 .OpCopyMemorySized)
+                      (.leaf 65 .OpAccessChain)))
+                  (.node 68
+                    (.node 67
+                      (.leaf 66 .OpInBoundsAccessChain)
+                      (.leaf 67 .OpPtrAccessChain))
+                    (.node 69
+                      (.leaf 68 .OpArrayLength)
+                      (.leaf 69 .OpGenericPtrMemSemantics))))
+                (.node 73
+                  (.node 71
+                    (.leaf 70 .OpInBoundsPtrAccessChain)
+                    (.node 72
+                      (.leaf 71 .OpDecorate)
+                      (.leaf 72 .OpMemberDecorate)))
+                  (.node 75
+                    (.node 74
+                      (.leaf 73 .OpDecorationGroup)
+                      (.leaf 74 .OpGroupDecorate))
+                    (.node 77
+                      (.leaf 75 .OpGroupMemberDecorate)
+                      (.leaf 77 .OpVectorExtractDynamic)))))
+              (.node 86
+                (.node 81
+                  (.node 79
+                    (.leaf 78 .OpVectorInsertDynamic)
+                    (.node 80
+                      (.leaf 79 .OpVectorShuffle)
+                      (.leaf 80 .OpCompositeConstruct)))
+                  (.node 83
+                    (.node 82
+                      (.leaf 81 .OpCompositeExtract)
+                      (.leaf 82 .OpCompositeInsert))
+                    (.node 84
+                      (.leaf 83 .OpCopyObject)
+                      (.leaf 84 .OpTranspose))))
+                (.node 89
+                  (.node 87
+                    (.leaf 86 .OpSampledImage)
+                    (.node 88
+                      (.leaf 87 .OpImageSampleImplicitLod)
+                      (.leaf 88 .OpImageSampleExplicitLod)))
+                  (.node 91
+                    (.node 90
+                      (.leaf 89 .OpImageSampleDrefImplicitLod)
+                      (.leaf 90 .OpImageSampleDrefExplicitLod))
+                    (.node 92
+                      (.leaf 91 .OpImageSampleProjImplicitLod)
+                      (.leaf 92 .OpImageSampleProjExplicitLod))))))
+            (.node 107
+              (.node 100
+                (.node 96
+                  (.node 94
+                    (.leaf 93 .OpImageSampleProjDrefImplicitLod)
+                    (.node 95
+                      (.leaf 94 .OpImageSampleProjDrefExplicitLod)
+                      (.leaf 95 .OpImageFetch)))
+                  (.node 98
+                    (.node 97
+                      (.leaf 96 .OpImageGather)
+                      (.leaf 97 .OpImageDrefGather))
+                    (.node 99
+                      (.leaf 98 .OpImageRead)
+                      (.leaf 99 .OpImageWrite))))
+                (.node 103
+                  (.node 101
+                    (.leaf 100 .OpImage)
+                    (.node 102
+                      (.leaf 101 .OpImageQueryFormat)
+                      (.leaf 102 .OpImageQueryOrder)))
+                  (.node 105
+                    (.node 104
+                      (.leaf 103 .OpImageQuerySizeLod)
+                      (.leaf 104 .OpImageQuerySize))
+                    (.node 106
+                      (.leaf 105 .OpImageQueryLod)
+                      (.leaf 106 .OpImageQueryLevels)))))
+              (.node 115
+                (.node 111
+                  (.node 109
+                    (.leaf 107 .OpImageQuerySamples)
+                    (.node 110
+                      (.leaf 109 .OpConvertFToU)
+                      (.leaf 110 .OpConvertFToS)))
+                  (.node 113
+                    (.node 112
+                      (.leaf 111 .OpConvertSToF)
+                      (.leaf 112 .OpConvertUToF))
+                    (.node 114
+                      (.leaf 113 .OpUConvert)
+                      (.leaf 114 .OpSConvert))))
+                (.node 118
+                  (.node 116
+                    (.leaf 115 .OpFConvert)
+                    (.node 117
+                      (.leaf 116 .OpQuantizeToF16)
+                      (.leaf 117 .OpConvertPtrToU)))
+                  (.node 120
+                    (.node 119
+                      (.leaf 118 .OpSatConvertSToU)
+                      (.leaf 119 .OpSatConvertUToS))
+                    (.node 121
+                      (.leaf 120 .OpConvertUToPtr)
+                      (.leaf 121 .OpPtrCastToGeneric))))))))
+        (.node 180
+          (.node 151
+            (.node 137
+              (.node 130
+                (.node 126
+                  (.node 123
+                    (.leaf 122 .OpGenericCastToPtr)
+                    (.node 124
+                      (.leaf 123 .OpGenericCastToPtrExplicit)
+                      (.leaf 124 .OpBitcast)))
+                  (.node 128
+                    (.node 127
+                      (.leaf 126 .OpSNegate)
+                      (.leaf 127 .OpFNegate))
+                    (.node 129
+                      (.leaf 128 .OpIAdd)
+                      (.leaf 129 .OpFAdd))))
+                (.node 133
+                  (.node 131
+                    (.leaf 130 .OpISub)
+                    (.node 132
+                      (.leaf 131 .OpFSub)
+                      (.leaf 132 .OpIMul)))
+                  (.node 135
+                    (.node 134
+                      (.leaf 133 .OpFMul)
+                      (.leaf 134 .OpUDiv))
+                    (.node 136
+                      (.leaf 135 .OpSDiv)
+                      (.leaf 136 .OpFDiv)))))
+              (.node 144
+                (.node 140
+                  (.node 138
+                    (.leaf 137 .OpUMod)
+                    (.node 139
+                      (.leaf 138 .OpSRem)
+                      (.leaf 139 .OpSMod)))
+                  (.node 142
+                    (.node 141
+                      (.leaf 140 .OpFRem)
+                      (.leaf 141 .OpFMod))
+                    (.node 143
+                      (.leaf 142 .OpVectorTimesScalar)
+                      (.leaf 143 .OpMatrixTimesScalar))))
+                (.node 147
+                  (.node 145
+                    (.leaf 144 .OpVectorTimesMatrix)
+                    (.node 146
+                      (.leaf 145 .OpMatrixTimesVector)
+                      (.leaf 146 .OpMatrixTimesMatrix)))
+                  (.node 149
+                    (.node 148
+                      (.leaf 147 .OpOuterProduct)
+                      (.leaf 148 .OpDot))
+                    (.node 150
+                      (.leaf 149 .OpIAddCarry)
+                      (.leaf 150 .OpISubBorrow))))))
+            (.node 166
+              (.node 159
+                (.node 155
+                  (.node 152
+                    (.leaf 151 .OpUMulExtended)
+                    (.node 154
+                      (.leaf 152 .OpSMulExtended)
+                      (.leaf 154 .OpAny)))
+                  (.node 157
+                    (.node 156
+                      (.leaf 155 .OpAll)
+                      (.leaf 156 .OpIsNan))
+                    (.node 158
+                      (.leaf 157 .OpIsInf)
+                      (.leaf 158 .OpIsFinite))))
+                (.node 162
+                  (.node 160
+                    (.leaf 159 .OpIsNormal)
+                    (.node 161
+                      (.leaf 160 .OpSignBitSet)
+                      (.leaf 161 .OpLessOrGreater)))
+                  (.node 164
+                    (.node 163
+                      (.leaf 162 .OpOrdered)
+                      (.leaf 163 .OpUnordered))
+                    (.node 165
+                      (.leaf 164 .OpLogicalEqual)
+                      (.leaf 165 .OpLogicalNotEqual)))))
+              (.node 173
+                (.node 169
+                  (.node 167
+                    (.leaf 166 .OpLogicalOr)
+                    (.node 168
+                      (.leaf 167 .OpLogicalAnd)
+                      (.leaf 168 .OpLogicalNot)))
+                  (.node 171
+                    (.node 170
+                      (.leaf 169 .OpSelect)
+                      (.leaf 170 .OpIEqual))
+                    (.node 172
+                      (.leaf 171 .OpINotEqual)
+                      (.leaf 172 .OpUGreaterThan))))
+                (.node 176
+                  (.node 174
+                    (.leaf 173 .OpSGreaterThan)
+                    (.node 175
+                      (.leaf 174 .OpUGreaterThanEqual)
+                      (.leaf 175 .OpSGreaterThanEqual)))
+                  (.node 178
+                    (.node 177
+                      (.leaf 176 .OpULessThan)
+                      (.leaf 177 .OpSLessThan))
+                    (.node 179
+                      (.leaf 178 .OpULessThanEqual)
+                      (.leaf 179 .OpSLessThanEqual)))))))
+          (.node 211
+            (.node 196
+              (.node 187
+                (.node 183
+                  (.node 181
+                    (.leaf 180 .OpFOrdEqual)
+                    (.node 182
+                      (.leaf 181 .OpFUnordEqual)
+                      (.leaf 182 .OpFOrdNotEqual)))
+                  (.node 185
+                    (.node 184
+                      (.leaf 183 .OpFUnordNotEqual)
+                      (.leaf 184 .OpFOrdLessThan))
+                    (.node 186
+                      (.leaf 185 .OpFUnordLessThan)
+                      (.leaf 186 .OpFOrdGreaterThan))))
+                (.node 190
+                  (.node 188
+                    (.leaf 187 .OpFUnordGreaterThan)
+                    (.node 189
+                      (.leaf 188 .OpFOrdLessThanEqual)
+                      (.leaf 189 .OpFUnordLessThanEqual)))
+                  (.node 194
+                    (.node 191
+                      (.leaf 190 .OpFOrdGreaterThanEqual)
+                      (.leaf 191 .OpFUnordGreaterThanEqual))
+                    (.node 195
+                      (.leaf 194 .OpShiftRightLogical)
+                      (.leaf 195 .OpShiftRightArithmetic)))))
+              (.node 203
+                (.node 199
+                  (.node 197
+                    (.leaf 196 .OpShiftLeftLogical)
+                    (.node 198
+                      (.leaf 197 .OpBitwiseOr)
+                      (.leaf 198 .OpBitwiseXor)))
+                  (.node 201
+                    (.node 200
+                      (.leaf 199 .OpBitwiseAnd)
+                      (.leaf 200 .OpNot))
+                    (.node 202
+                      (.leaf 201 .OpBitFieldInsert)
+                      (.leaf 202 .OpBitFieldSExtract))))
+                (.node 207
+                  (.node 204
+                    (.leaf 203 .OpBitFieldUExtract)
+                    (.node 205
+                      (.leaf 204 .OpBitReverse)
+                      (.leaf 205 .OpBitCount)))
+                  (.node 209
+                    (.node 208
+                      (.leaf 207 .OpDPdx)
+                      (.leaf 208 .OpDPdy))
+                    (.node 210
+                      (.leaf 209 .OpFwidth)
+                      (.leaf 210 .OpDPdxFine))))))
+            (.node 230
+              (.node 220
+                (.node 214
+                  (.node 212
+                    (.leaf 211 .OpDPdyFine)
+                    (.node 213
+                      (.leaf 212 .OpFwidthFine)
+                      (.leaf 213 .OpDPdxCoarse)))
+                  (.node 218
+                    (.node 215
+                      (.leaf 214 .OpDPdyCoarse)
+                      (.leaf 215 .OpFwidthCoarse))
+                    (.node 219
+                      (.leaf 218 .OpEmitVertex)
+                      (.leaf 219 .OpEndPrimitive))))
+                (.node 225
+                  (.node 221
+                    (.leaf 220 .OpEmitStreamVertex)
+                    (.node 224
+                      (.leaf 221 .OpEndStreamPrimitive)
+                      (.leaf 224 .OpControlBarrier)))
+                  (.node 228
+                    (.node 227
+                      (.leaf 225 .OpMemoryBarrier)
+                      (.leaf 227 .OpAtomicLoad))
+                    (.node 229
+                      (.leaf 228 .OpAtomicStore)
+                      (.leaf 229 .OpAtomicExchange)))))
+              (.node 237
+                (.node 233
+                  (.node 231
+                    (.leaf 230 .OpAtomicCompareExchange)
+                    (.node 232
+                      (.leaf 231 .OpAtomicCompareExchangeWeak)
+                      (.leaf 232 .OpAtomicIIncrement)))
+                  (.node 235
+                    (.node 234
+                      (.leaf 233 .OpAtomicIDecrement)
+                      (.leaf 234 .OpAtomicIAdd))
+                    (.node 236
+                      (.leaf 235 .OpAtomicISub)
+                      (.leaf 236 .OpAtomicSMin))))
+                (.node 240
+                  (.node 238
+                    (.leaf 237 .OpAtomicUMin)
+                    (.node 239
+                      (.leaf 238 .OpAtomicSMax)
+                      (.leaf 239 .OpAtomicUMax)))
+                  (.node 242
+                    (.node 241
+                      (.leaf 240 .OpAtomicAnd)
+                      (.leaf 241 .OpAtomicOr))
+                    (.node 245
+                      (.leaf 242 .OpAtomicXor)
+                      (.leaf 245 .OpPhi)))))))))
+      (.node 363
+        (.node 307
+          (.node 277
+            (.node 261
+              (.node 253
+                (.node 249
+                  (.node 247
+                    (.leaf 246 .OpLoopMerge)
+                    (.node 248
+                      (.leaf 247 .OpSelectionMerge)
+                      (.leaf 248 .OpLabel)))
+                  (.node 251
+                    (.node 250
+                      (.leaf 249 .OpBranch)
+                      (.leaf 250 .OpBranchConditional))
+                    (.node 252
+                      (.leaf 251 .OpSwitch)
+                      (.leaf 252 .OpKill))))
+                (.node 256
+                  (.node 254
+                    (.leaf 253 .OpReturn)
+                    (.node 255
+                      (.leaf 254 .OpReturnValue)
+                      (.leaf 255 .OpUnreachable)))
+                  (.node 259
+                    (.node 257
+                      (.leaf 256 .OpLifetimeStart)
+                      (.leaf 257 .OpLifetimeStop))
+                    (.node 260
+                      (.leaf 259 .OpGroupAsyncCopy)
+                      (.leaf 260 .OpGroupWaitEvents)))))
+              (.node 268
+                (.node 264
+                  (.node 262
+                    (.leaf 261 .OpGroupAll)
+                    (.node 263
+                      (.leaf 262 .OpGroupAny)
+                      (.leaf 263 .OpGroupBroadcast)))
+                  (.node 266
+                    (.node 265
+                      (.leaf 264 .OpGroupIAdd)
+                      (.leaf 265 .OpGroupFAdd))
+                    (.node 267
+                      (.leaf 266 .OpGroupFMin)
+                      (.leaf 267 .OpGroupUMin))))
+                (.node 271
+                  (.node 269
+                    (.leaf 268 .OpGroupSMin)
+                    (.node 270
+                      (.leaf 269 .OpGroupFMax)
+                      (.leaf 270 .OpGroupUMax)))
+                  (.node 275
+                    (.node 274
+                      (.leaf 271 .OpGroupSMax)
+                      (.leaf 274 .OpReadPipe))
+                    (.node 276
+                      (.leaf 275 .OpWritePipe)
+                      (.leaf 276 .OpReservedReadPipe))))))
+            (.node 293
+              (.node 284
+                (.node 280
+                  (.node 278
+                    (.leaf 277 .OpReservedWritePipe)
+                    (.node 279
+                      (.leaf 278 .OpReserveReadPipePackets)
+                      (.leaf 279 .OpReserveWritePipePackets)))
+                  (.node 282
+                    (.node 281
+                      (.leaf 280 .OpCommitReadPipe)
+                      (.leaf 281 .OpCommitWritePipe))
+                    (.node 283
+                      (.leaf 282 .OpIsValidReserveId)
+                      (.leaf 283 .OpGetNumPipePackets))))
+                (.node 287
+                  (.node 285
+                    (.leaf 284 .OpGetMaxPipePackets)
+                    (.node 286
+                      (.leaf 285 .OpGroupReserveReadPipePackets)
+                      (.leaf 286 .OpGroupReserveWritePipePackets)))
+                  (.node 291
+                    (.node 288
+                      (.leaf 287 .OpGroupCommitReadPipe)
+                      (.leaf 288 .OpGroupCommitWritePipe))
+                    (.node 292
+                      (.leaf 291 .OpEnqueueMarker)
+                      (.leaf 292 .OpEnqueueKernel)))))
+              (.node 300
+                (.node 296
+                  (.node 294
+                    (.leaf 293 .OpGetKernelNDrangeSubGroupCount)
+                    (.node 295
+                      (.leaf 294 .OpGetKernelNDrangeMaxSubGroupSize)
+                      (.leaf 295 .OpGetKernelWorkGroupSize)))
+                  (.node 298
+                    (.node 297
+                      (.leaf 296 .OpGetKernelPreferredWorkGroupSizeMultiple)
+                      (.leaf 297 .OpRetainEvent))
+                    (.node 299
+                      (.leaf 298 .OpReleaseEvent)
+                      (.leaf 299 .OpCreateUserEvent))))
+                (.node 303
+                  (.node 301
+                    (.leaf 300 .OpIsValidEvent)
+                    (.node 302
+                      (.leaf 301 .OpSetUserEventStatus)
+                      (.leaf 302 .OpCaptureEventProfilingInfo)))
+                  (.node 305
+                    (.node 304
+                      (.leaf 303 .OpGetDefaultQueue)
+                      (.leaf 304 .OpBuildNDRange))
+                    (.node 306
+                      (.leaf 305 .OpImageSparseSampleImplicitLod)
+                      (.leaf 306 .OpImageSparseSampleExplicitLod)))))))
+          (.node 335
+            (.node 321
+              (.node 314
+                (.node 310
+                  (.node 308
+                    (.leaf 307 .OpImageSparseSampleDrefImplicitLod)
+                    (.node 309
+                      (.leaf 308 .OpImageSparseSampleDrefExplicitLod)
+                      (.leaf 309 .OpImageSparseSampleProjImplicitLod)))
+                  (.node 312
+                    (.node 311
+                      (.leaf 310 .OpImageSparseSampleProjExplicitLod)
+                      (.leaf 311 .OpImageSparseSampleProjDrefImplicitLod))
+                    (.node 313
+                      (.leaf 312 .OpImageSparseSampleProjDrefExplicitLod)
+                      (.leaf 313 .OpImageSparseFetch))))
+                (.node 317
+                  (.node 315
+                    (.leaf 314 .OpImageSparseGather)
+                    (.node 316
+                      (.leaf 315 .OpImageSparseDrefGather)
+                      (.leaf 316 .OpImageSparseTexelsResident)))
+                  (.node 319
+                    (.node 318
+                      (.leaf 317 .OpNoLine)
+                      (.leaf 318 .OpAtomicFlagTestAndSet))
+                    (.node 320
+                      (.leaf 319 .OpAtomicFlagClear)
+                      (.leaf 320 .OpImageSparseRead)))))
+              (.node 328
+                (.node 324
+                  (.node 322
+                    (.leaf 321 .OpSizeOf)
+                    (.node 323
+                      (.leaf 322 .OpTypePipeStorage)
+                      (.leaf 323 .OpConstantPipeStorage)))
+                  (.node 326
+                    (.node 325
+                      (.leaf 324 .OpCreatePipeFromPipeStorage)
+                      (.leaf 325 .OpGetKernelLocalSizeForSubgroupCount))
+                    (.node 327
+                      (.leaf 326 .OpGetKernelMaxNumSubgroups)
+                      (.leaf 327 .OpTypeNamedBarrier))))
+                (.node 331
+                  (.node 329
+                    (.leaf 328 .OpNamedBarrierInitialize)
+                    (.node 330
+                      (.leaf 329 .OpMemoryNamedBarrier)
+                      (.leaf 330 .OpModuleProcessed)))
+                  (.node 333
+                    (.node 332
+                      (.leaf 331 .OpExecutionModeId)
+                      (.leaf 332 .OpDecorateId))
+                    (.node 334
+                      (.leaf 333 .OpGroupNonUniformElect)
+                      (.leaf 334 .OpGroupNonUniformAll))))))
+            (.node 349
+              (.node 342
+                (.node 338
+                  (.node 336
+                    (.leaf 335 .OpGroupNonUniformAny)
+                    (.node 337
+                      (.leaf 336 .OpGroupNonUniformAllEqual)
+                      (.leaf 337 .OpGroupNonUniformBroadcast)))
+                  (.node 340
+                    (.node 339
+                      (.leaf 338 .OpGroupNonUniformBroadcastFirst)
+                      (.leaf 339 .OpGroupNonUniformBallot))
+                    (.node 341
+                      (.leaf 340 .OpGroupNonUniformInverseBallot)
+                      (.leaf 341 .OpGroupNonUniformBallotBitExtract))))
+                (.node 345
+                  (.node 343
+                    (.leaf 342 .OpGroupNonUniformBallotBitCount)
+                    (.node 344
+                      (.leaf 343 .OpGroupNonUniformBallotFindLSB)
+                      (.leaf 344 .OpGroupNonUniformBallotFindMSB)))
+                  (.node 347
+                    (.node 346
+                      (.leaf 345 .OpGroupNonUniformShuffle)
+                      (.leaf 346 .OpGroupNonUniformShuffleXor))
+                    (.node 348
+                      (.leaf 347 .OpGroupNonUniformShuffleUp)
+                      (.leaf 348 .OpGroupNonUniformShuffleDown)))))
+              (.node 356
+                (.node 352
+                  (.node 350
+                    (.leaf 349 .OpGroupNonUniformIAdd)
+                    (.node 351
+                      (.leaf 350 .OpGroupNonUniformFAdd)
+                      (.leaf 351 .OpGroupNonUniformIMul)))
+                  (.node 354
+                    (.node 353
+                      (.leaf 352 .OpGroupNonUniformFMul)
+                      (.leaf 353 .OpGroupNonUniformSMin))
+                    (.node 355
+                      (.leaf 354 .OpGroupNonUniformUMin)
+                      (.leaf 355 .OpGroupNonUniformFMin))))
+                (.node 359
+                  (.node 357
+                    (.leaf 356 .OpGroupNonUniformSMax)
+                    (.node 358
+                      (.leaf 357 .OpGroupNonUniformUMax)
+                      (.leaf 358 .OpGroupNonUniformFMax)))
+                  (.node 361
+                    (.node 360
+                      (.leaf 359 .OpGroupNonUniformBitwiseAnd)
+                      (.leaf 360 .OpGroupNonUniformBitwiseOr))
+                    (.node 362
+                      (.leaf 361 .OpGroupNonUniformBitwiseXor)
+                      (.leaf 362 .OpGroupNonUniformLogicalAnd))))))))
+        (.node 4459
+          (.node 4421
+            (.node 4166
+              (.node 403
+                (.node 366
+                  (.node 364
+                    (.leaf 363 .OpGroupNonUniformLogicalOr)
+                    (.node 365
+                      (.leaf 364 .OpGroupNonUniformLogicalXor)
+                      (.leaf 365 .OpGroupNonUniformQuadBroadcast)))
+                  (.node 401
+                    (.node 400
+                      (.leaf 366 .OpGroupNonUniformQuadSwap)
+                      (.leaf 400 .OpCopyLogical))
+                    (.node 402
+                      (.leaf 401 .OpPtrEqual)
+                      (.leaf 402 .OpPtrNotEqual))))
+                (.node 4162
+                  (.node 4160
+                    (.leaf 403 .OpPtrDiff)
+                    (.node 4161
+                      (.leaf 4160 .OpColorAttachmentReadEXT)
+                      (.leaf 4161 .OpDepthAttachmentReadEXT)))
+                  (.node 4164
+                    (.node 4163
+                      (.leaf 4162 .OpStencilAttachmentReadEXT)
+                      (.leaf 4163 .OpTypeTensorARM))
+                    (.node 4165
+                      (.leaf 4164 .OpTensorReadARM)
+                      (.leaf 4165 .OpTensorWriteARM)))))
+              (.node 4190
+                (.node 4183
+                  (.node 4181
+                    (.leaf 4166 .OpTensorQuerySizeARM)
+                    (.node 4182
+                      (.leaf 4181 .OpGraphConstantARM)
+                      (.leaf 4182 .OpGraphEntryPointARM)))
+                  (.node 4185
+                    (.node 4184
+                      (.leaf 4183 .OpGraphARM)
+                      (.leaf 4184 .OpGraphInputARM))
+                    (.node 4186
+                      (.leaf 4185 .OpGraphSetOutputARM)
+                      (.leaf 4186 .OpGraphEndARM))))
+                (.node 4417
+                  (.node 4195
+                    (.leaf 4190 .OpTypeGraphARM)
+                    (.node 4416
+                      (.leaf 4195 .OpBitcastExtractEXT)
+                      (.leaf 4416 .OpTerminateInvocation)))
+                  (.node 4419
+                    (.node 4418
+                      (.leaf 4417 .OpTypeUntypedPointerKHR)
+                      (.leaf 4418 .OpUntypedVariableKHR))
+                    (.node 4420
+                      (.leaf 4419 .OpUntypedAccessChainKHR)
+                      (.leaf 4420 .OpUntypedInBoundsAccessChainKHR))))))
+            (.node 4445
+              (.node 4428
+                (.node 4424
+                  (.node 4422
+                    (.leaf 4421 .OpSubgroupBallotKHR)
+                    (.node 4423
+                      (.leaf 4422 .OpSubgroupFirstInvocationKHR)
+                      (.leaf 4423 .OpUntypedPtrAccessChainKHR)))
+                  (.node 4426
+                    (.node 4425
+                      (.leaf 4424 .OpUntypedInBoundsPtrAccessChainKHR)
+                      (.leaf 4425 .OpUntypedArrayLengthKHR))
+                    (.node 4427
+                      (.leaf 4426 .OpUntypedPrefetchKHR)
+                      (.leaf 4427 .OpFmaKHR))))
+                (.node 4431
+                  (.node 4429
+                    (.leaf 4428 .OpSubgroupAllKHR)
+                    (.node 4430
+                      (.leaf 4429 .OpSubgroupAnyKHR)
+                      (.leaf 4430 .OpSubgroupAllEqualKHR)))
+                  (.node 4433
+                    (.node 4432
+                      (.leaf 4431 .OpGroupNonUniformRotateKHR)
+                      (.leaf 4432 .OpSubgroupReadInvocationKHR))
+                    (.node 4434
+                      (.leaf 4433 .OpExtInstWithForwardRefsKHR)
+                      (.leaf 4434 .OpUntypedGroupAsyncCopyKHR)))))
+              (.node 4452
+                (.node 4448
+                  (.node 4446
+                    (.leaf 4445 .OpTraceRayKHR)
+                    (.node 4447
+                      (.leaf 4446 .OpExecuteCallableKHR)
+                      (.leaf 4447 .OpConvertUToAccelerationStructureKHR)))
+                  (.node 4450
+                    (.node 4449
+                      (.leaf 4448 .OpIgnoreIntersectionKHR)
+                      (.leaf 4449 .OpTerminateRayKHR))
+                    (.node 4451
+                      (.leaf 4450 .OpSDot)
+                      (.leaf 4451 .OpUDot))))
+                (.node 4455
+                  (.node 4453
+                    (.leaf 4452 .OpSUDot)
+                    (.node 4454
+                      (.leaf 4453 .OpSDotAccSat)
+                      (.leaf 4454 .OpUDotAccSat)))
+                  (.node 4457
+                    (.node 4456
+                      (.leaf 4455 .OpSUDotAccSat)
+                      (.leaf 4456 .OpTypeCooperativeMatrixKHR))
+                    (.node 4458
+                      (.leaf 4457 .OpCooperativeMatrixLoadKHR)
+                      (.leaf 4458 .OpCooperativeMatrixStoreKHR)))))))
+          (.node 5000
+            (.node 4482
+              (.node 4474
+                (.node 4462
+                  (.node 4460
+                    (.leaf 4459 .OpCooperativeMatrixMulAddKHR)
+                    (.node 4461
+                      (.leaf 4460 .OpCooperativeMatrixLengthKHR)
+                      (.leaf 4461 .OpConstantCompositeReplicateEXT)))
+                  (.node 4472
+                    (.node 4463
+                      (.leaf 4462 .OpSpecConstantCompositeReplicateEXT)
+                      (.leaf 4463 .OpCompositeConstructReplicateEXT))
+                    (.node 4473
+                      (.leaf 4472 .OpTypeRayQueryKHR)
+                      (.leaf 4473 .OpRayQueryInitializeKHR))))
+                (.node 4477
+                  (.node 4475
+                    (.leaf 4474 .OpRayQueryTerminateKHR)
+                    (.node 4476
+                      (.leaf 4475 .OpRayQueryGenerateIntersectionKHR)
+                      (.leaf 4476 .OpRayQueryConfirmIntersectionKHR)))
+                  (.node 4480
+                    (.node 4479
+                      (.leaf 4477 .OpRayQueryProceedKHR)
+                      (.leaf 4479 .OpRayQueryGetIntersectionTypeKHR))
+                    (.node 4481
+                      (.leaf 4480 .OpImageSampleWeightedQCOM)
+                      (.leaf 4481 .OpImageBoxFilterQCOM)))))
+              (.node 4505
+                (.node 4500
+                  (.node 4483
+                    (.leaf 4482 .OpImageBlockMatchSSDQCOM)
+                    (.node 4497
+                      (.leaf 4483 .OpImageBlockMatchSADQCOM)
+                      (.leaf 4497 .OpBitCastArrayQCOM)))
+                  (.node 4502
+                    (.node 4501
+                      (.leaf 4500 .OpImageBlockMatchWindowSSDQCOM)
+                      (.leaf 4501 .OpImageBlockMatchWindowSADQCOM))
+                    (.node 4503
+                      (.leaf 4502 .OpImageBlockMatchGatherSSDQCOM)
+                      (.leaf 4503 .OpImageBlockMatchGatherSADQCOM))))
+                (.node 4540
+                  (.node 4537
+                    (.leaf 4505 .OpBFloat16MulAddQCOM)
+                    (.node 4538
+                      (.leaf 4537 .OpImageVectorReadQCOM)
+                      (.leaf 4538 .OpImageVectorWriteQCOM)))
+                  (.node 4542
+                    (.node 4541
+                      (.leaf 4540 .OpCompositeConstructCoopMatQCOM)
+                      (.leaf 4541 .OpCompositeExtractCoopMatQCOM))
+                    (.node 4545
+                      (.leaf 4542 .OpExtractSubArrayQCOM)
+                      (.leaf 4545 .OpImageGatherQCOM))))))
+            (.node 5078
+              (.node 5007
+                (.node 5003
+                  (.node 5001
+                    (.leaf 5000 .OpGroupIAddNonUniformAMD)
+                    (.node 5002
+                      (.leaf 5001 .OpGroupFAddNonUniformAMD)
+                      (.leaf 5002 .OpGroupFMinNonUniformAMD)))
+                  (.node 5005
+                    (.node 5004
+                      (.leaf 5003 .OpGroupUMinNonUniformAMD)
+                      (.leaf 5004 .OpGroupSMinNonUniformAMD))
+                    (.node 5006
+                      (.leaf 5005 .OpGroupFMaxNonUniformAMD)
+                      (.leaf 5006 .OpGroupUMaxNonUniformAMD))))
+                (.node 5056
+                  (.node 5011
+                    (.leaf 5007 .OpGroupSMaxNonUniformAMD)
+                    (.node 5012
+                      (.leaf 5011 .OpFragmentMaskFetchAMD)
+                      (.leaf 5012 .OpFragmentFetchAMD)))
+                  (.node 5075
+                    (.node 5074
+                      (.leaf 5056 .OpReadClockKHR)
+                      (.leaf 5074 .OpAllocateNodePayloadsAMDX))
+                    (.node 5076
+                      (.leaf 5075 .OpEnqueueNodePayloadsAMDX)
+                      (.leaf 5076 .OpTypeNodePayloadArrayAMDX)))))
+              (.node 5115
+                (.node 5103
+                  (.node 5090
+                    (.leaf 5078 .OpFinishWritingNodePayloadAMDX)
+                    (.node 5101
+                      (.leaf 5090 .OpNodePayloadArrayLengthAMDX)
+                      (.leaf 5101 .OpIsNodePayloadValidAMDX)))
+                  (.node 5110
+                    (.node 5104
+                      (.leaf 5103 .OpConstantStringAMDX)
+                      (.leaf 5104 .OpSpecConstantStringAMDX))
+                    (.node 5111
+                      (.leaf 5110 .OpGroupNonUniformQuadAllKHR)
+                      (.leaf 5111 .OpGroupNonUniformQuadAnyKHR))))
+                (.node 5127
+                  (.node 5121
+                    (.node 5119
+                      (.leaf 5115 .OpTypeBufferEXT)
+                      (.leaf 5119 .OpBufferPointerEXT))
+                    (.node 5126
+                      (.leaf 5121 .OpAbortKHR)
+                      (.leaf 5126 .OpUntypedImageTexelPointerEXT)))
+                  (.node 5147
+                    (.node 5129
+                      (.leaf 5127 .OpMemberDecorateIdEXT)
+                      (.leaf 5129 .OpConstantSizeOfEXT))
+                    (.node 5148
+                      (.leaf 5147 .OpConstantDataKHR)
+                      (.leaf 5148 .OpSpecConstantDataKHR))))))))))
+    (.node 5729
+      (.node 5364
+        (.node 5301
+          (.node 5266
+            (.node 5252
+              (.node 5198
+                (.node 5194
+                  (.node 5159
+                    (.leaf 5158 .OpPoisonKHR)
+                    (.node 5193
+                      (.leaf 5159 .OpFreezeKHR)
+                      (.leaf 5193 .OpGetInstanceCustomIndexAtLevelAMDX)))
+                  (.node 5196
+                    (.node 5195
+                      (.leaf 5194 .OpGetInstanceIdAtLevelAMDX)
+                      (.leaf 5195 .OpGetObjectToWorldAtLevelAMDX))
+                    (.node 5197
+                      (.leaf 5196 .OpGetWorldToObjectAtLevelAMDX)
+                      (.leaf 5197 .OpRayQueryGetIntersectionInstanceLevelAMDX))))
+                (.node 5201
+                  (.node 5199
+                    (.leaf 5198 .OpRayQueryGetIntersectionInstanceCustomIndexAtLevelAMDX)
+                    (.node 5200
+                      (.leaf 5199 .OpRayQueryGetIntersectionInstanceIdAtLevelAMDX)
+                      (.leaf 5200 .OpRayQueryGetIntersectionObjectToWorldAtLevelAMDX)))
+                  (.node 5250
+                    (.node 5249
+                      (.leaf 5201 .OpRayQueryGetIntersectionWorldToObjectAtLevelAMDX)
+                      (.leaf 5249 .OpHitObjectRecordHitMotionNV))
+                    (.node 5251
+                      (.leaf 5250 .OpHitObjectRecordHitWithIndexMotionNV)
+                      (.leaf 5251 .OpHitObjectRecordMissMotionNV)))))
+              (.node 5259
+                (.node 5255
+                  (.node 5253
+                    (.leaf 5252 .OpHitObjectGetWorldToObjectNV)
+                    (.node 5254
+                      (.leaf 5253 .OpHitObjectGetObjectToWorldNV)
+                      (.leaf 5254 .OpHitObjectGetObjectRayDirectionNV)))
+                  (.node 5257
+                    (.node 5256
+                      (.leaf 5255 .OpHitObjectGetObjectRayOriginNV)
+                      (.leaf 5256 .OpHitObjectTraceRayMotionNV))
+                    (.node 5258
+                      (.leaf 5257 .OpHitObjectGetShaderRecordBufferHandleNV)
+                      (.leaf 5258 .OpHitObjectGetShaderBindingTableRecordIndexNV))))
+                (.node 5262
+                  (.node 5260
+                    (.leaf 5259 .OpHitObjectRecordEmptyNV)
+                    (.node 5261
+                      (.leaf 5260 .OpHitObjectTraceRayNV)
+                      (.leaf 5261 .OpHitObjectRecordHitNV)))
+                  (.node 5264
+                    (.node 5263
+                      (.leaf 5262 .OpHitObjectRecordHitWithIndexNV)
+                      (.leaf 5263 .OpHitObjectRecordMissNV))
+                    (.node 5265
+                      (.leaf 5264 .OpHitObjectExecuteShaderNV)
+                      (.leaf 5265 .OpHitObjectGetCurrentTimeNV))))))
+            (.node 5280
+              (.node 5273
+                (.node 5269
+                  (.node 5267
+                    (.leaf 5266 .OpHitObjectGetAttributesNV)
+                    (.node 5268
+                      (.leaf 5267 .OpHitObjectGetHitKindNV)
+                      (.leaf 5268 .OpHitObjectGetPrimitiveIndexNV)))
+                  (.node 5271
+                    (.node 5270
+                      (.leaf 5269 .OpHitObjectGetGeometryIndexNV)
+                      (.leaf 5270 .OpHitObjectGetInstanceIdNV))
+                    (.node 5272
+                      (.leaf 5271 .OpHitObjectGetInstanceCustomIndexNV)
+                      (.leaf 5272 .OpHitObjectGetWorldRayDirectionNV))))
+                (.node 5276
+                  (.node 5274
+                    (.leaf 5273 .OpHitObjectGetWorldRayOriginNV)
+                    (.node 5275
+                      (.leaf 5274 .OpHitObjectGetRayTMaxNV)
+                      (.leaf 5275 .OpHitObjectGetRayTMinNV)))
+                  (.node 5278
+                    (.node 5277
+                      (.leaf 5276 .OpHitObjectIsEmptyNV)
+                      (.leaf 5277 .OpHitObjectIsHitNV))
+                    (.node 5279
+                      (.leaf 5278 .OpHitObjectIsMissNV)
+                      (.leaf 5279 .OpReorderThreadWithHitObjectNV)))))
+              (.node 5292
+                (.node 5288
+                  (.node 5281
+                    (.leaf 5280 .OpReorderThreadWithHintNV)
+                    (.node 5283
+                      (.leaf 5281 .OpTypeHitObjectNV)
+                      (.leaf 5283 .OpImageSampleFootprintNV)))
+                  (.node 5290
+                    (.node 5289
+                      (.leaf 5288 .OpTypeVectorIdEXT)
+                      (.leaf 5289 .OpCooperativeVectorMatrixMulNV))
+                    (.node 5291
+                      (.leaf 5290 .OpCooperativeVectorOuterProductAccumulateNV)
+                      (.leaf 5291 .OpCooperativeVectorReduceSumAccumulateNV))))
+                (.node 5295
+                  (.node 5293
+                    (.leaf 5292 .OpCooperativeVectorMatrixMulAddNV)
+                    (.node 5294
+                      (.leaf 5293 .OpCooperativeMatrixConvertUseEXT)
+                      (.leaf 5294 .OpEmitMeshTasksEXT)))
+                  (.node 5299
+                    (.node 5296
+                      (.leaf 5295 .OpSetMeshOutputsEXT)
+                      (.leaf 5296 .OpGroupNonUniformPartitionEXT))
+                    (.node 5300
+                      (.leaf 5299 .OpWritePackedPrimitiveIndices4x8NV)
+                      (.leaf 5300 .OpFetchMicroTriangleVertexPositionNV)))))))
+          (.node 5329
+            (.node 5315
+              (.node 5308
+                (.node 5304
+                  (.node 5302
+                    (.leaf 5301 .OpFetchMicroTriangleVertexBarycentricNV)
+                    (.node 5303
+                      (.leaf 5302 .OpCooperativeVectorLoadNV)
+                      (.leaf 5303 .OpCooperativeVectorStoreNV)))
+                  (.node 5306
+                    (.node 5305
+                      (.leaf 5304 .OpHitObjectRecordFromQueryEXT)
+                      (.leaf 5305 .OpHitObjectRecordMissEXT))
+                    (.node 5307
+                      (.leaf 5306 .OpHitObjectRecordMissMotionEXT)
+                      (.leaf 5307 .OpHitObjectGetIntersectionTriangleVertexPositionsEXT))))
+                (.node 5311
+                  (.node 5309
+                    (.leaf 5308 .OpHitObjectGetRayFlagsEXT)
+                    (.node 5310
+                      (.leaf 5309 .OpHitObjectSetShaderBindingTableRecordIndexEXT)
+                      (.leaf 5310 .OpHitObjectReorderExecuteShaderEXT)))
+                  (.node 5313
+                    (.node 5312
+                      (.leaf 5311 .OpHitObjectTraceReorderExecuteEXT)
+                      (.leaf 5312 .OpHitObjectTraceMotionReorderExecuteEXT))
+                    (.node 5314
+                      (.leaf 5313 .OpTypeHitObjectEXT)
+                      (.leaf 5314 .OpReorderThreadWithHintEXT)))))
+              (.node 5322
+                (.node 5318
+                  (.node 5316
+                    (.leaf 5315 .OpReorderThreadWithHitObjectEXT)
+                    (.node 5317
+                      (.leaf 5316 .OpHitObjectTraceRayEXT)
+                      (.leaf 5317 .OpHitObjectTraceRayMotionEXT)))
+                  (.node 5320
+                    (.node 5319
+                      (.leaf 5318 .OpHitObjectRecordEmptyEXT)
+                      (.leaf 5319 .OpHitObjectExecuteShaderEXT))
+                    (.node 5321
+                      (.leaf 5320 .OpHitObjectGetCurrentTimeEXT)
+                      (.leaf 5321 .OpHitObjectGetAttributesEXT))))
+                (.node 5325
+                  (.node 5323
+                    (.leaf 5322 .OpHitObjectGetHitKindEXT)
+                    (.node 5324
+                      (.leaf 5323 .OpHitObjectGetPrimitiveIndexEXT)
+                      (.leaf 5324 .OpHitObjectGetGeometryIndexEXT)))
+                  (.node 5327
+                    (.node 5326
+                      (.leaf 5325 .OpHitObjectGetInstanceIdEXT)
+                      (.leaf 5326 .OpHitObjectGetInstanceCustomIndexEXT))
+                    (.node 5328
+                      (.leaf 5327 .OpHitObjectGetObjectRayOriginEXT)
+                      (.leaf 5328 .OpHitObjectGetObjectRayDirectionEXT))))))
+            (.node 5345
+              (.node 5336
+                (.node 5332
+                  (.node 5330
+                    (.leaf 5329 .OpHitObjectGetWorldRayDirectionEXT)
+                    (.node 5331
+                      (.leaf 5330 .OpHitObjectGetWorldRayOriginEXT)
+                      (.leaf 5331 .OpHitObjectGetObjectToWorldEXT)))
+                  (.node 5334
+                    (.node 5333
+                      (.leaf 5332 .OpHitObjectGetWorldToObjectEXT)
+                      (.leaf 5333 .OpHitObjectGetRayTMaxEXT))
+                    (.node 5335
+                      (.leaf 5334 .OpReportIntersectionKHR)
+                      (.leaf 5335 .OpIgnoreIntersectionNV))))
+                (.node 5339
+                  (.node 5337
+                    (.leaf 5336 .OpTerminateRayNV)
+                    (.node 5338
+                      (.leaf 5337 .OpTraceNV)
+                      (.leaf 5338 .OpTraceMotionNV)))
+                  (.node 5341
+                    (.node 5340
+                      (.leaf 5339 .OpTraceRayMotionNV)
+                      (.leaf 5340 .OpRayQueryGetIntersectionTriangleVertexPositionsKHR))
+                    (.node 5344
+                      (.leaf 5341 .OpTypeAccelerationStructureKHR)
+                      (.leaf 5344 .OpExecuteCallableNV)))))
+              (.node 5352
+                (.node 5348
+                  (.node 5346
+                    (.leaf 5345 .OpRayQueryGetIntersectionClusterIdNV)
+                    (.node 5347
+                      (.leaf 5346 .OpHitObjectGetClusterIdNV)
+                      (.leaf 5347 .OpHitObjectGetRayTMinEXT)))
+                  (.node 5350
+                    (.node 5349
+                      (.leaf 5348 .OpHitObjectGetShaderBindingTableRecordIndexEXT)
+                      (.leaf 5349 .OpHitObjectGetShaderRecordBufferHandleEXT))
+                    (.node 5351
+                      (.leaf 5350 .OpHitObjectIsEmptyEXT)
+                      (.leaf 5351 .OpHitObjectIsHitEXT))))
+                (.node 5360
+                  (.node 5358
+                    (.leaf 5352 .OpHitObjectIsMissEXT)
+                    (.node 5359
+                      (.leaf 5358 .OpTypeCooperativeMatrixNV)
+                      (.leaf 5359 .OpCooperativeMatrixLoadNV)))
+                  (.node 5362
+                    (.node 5361
+                      (.leaf 5360 .OpCooperativeMatrixStoreNV)
+                      (.leaf 5361 .OpCooperativeMatrixMulAddNV))
+                    (.node 5363
+                      (.leaf 5362 .OpCooperativeMatrixLengthNV)
+                      (.leaf 5363 .OpCooperativeMatrixGetCoordinateEXT))))))))
+        (.node 5580
+          (.node 5397
+            (.node 5378
+              (.node 5371
+                (.node 5367
+                  (.node 5365
+                    (.leaf 5364 .OpBeginInvocationInterlockEXT)
+                    (.node 5366
+                      (.leaf 5365 .OpEndInvocationInterlockEXT)
+                      (.leaf 5366 .OpCooperativeMatrixReduceEXT)))
+                  (.node 5369
+                    (.node 5368
+                      (.leaf 5367 .OpCooperativeMatrixLoadTensorNV)
+                      (.leaf 5368 .OpCooperativeMatrixStoreTensorNV))
+                    (.node 5370
+                      (.leaf 5369 .OpCooperativeMatrixPerElementOpEXT)
+                      (.leaf 5370 .OpTypeTensorLayoutNV))))
+                (.node 5374
+                  (.node 5372
+                    (.leaf 5371 .OpTypeTensorViewNV)
+                    (.node 5373
+                      (.leaf 5372 .OpCreateTensorLayoutNV)
+                      (.leaf 5373 .OpTensorLayoutSetDimensionNV)))
+                  (.node 5376
+                    (.node 5375
+                      (.leaf 5374 .OpTensorLayoutSetStrideNV)
+                      (.leaf 5375 .OpTensorLayoutSliceNV))
+                    (.node 5377
+                      (.leaf 5376 .OpTensorLayoutSetClampValueNV)
+                      (.leaf 5377 .OpCreateTensorViewNV)))))
+              (.node 5390
+                (.node 5381
+                  (.node 5379
+                    (.leaf 5378 .OpTensorViewSetDimensionNV)
+                    (.node 5380
+                      (.leaf 5379 .OpTensorViewSetStrideNV)
+                      (.leaf 5380 .OpDemoteToHelperInvocation)))
+                  (.node 5384
+                    (.node 5382
+                      (.leaf 5381 .OpIsHelperInvocationEXT)
+                      (.leaf 5382 .OpTensorViewSetClipNV))
+                    (.node 5387
+                      (.leaf 5384 .OpTensorLayoutSetBlockSizeNV)
+                      (.leaf 5387 .OpTypeCooperativeVectorMatrixEXT))))
+                (.node 5393
+                  (.node 5391
+                    (.leaf 5390 .OpCooperativeMatrixTransposeNV)
+                    (.node 5392
+                      (.leaf 5391 .OpConvertUToImageNV)
+                      (.leaf 5392 .OpConvertUToSamplerNV)))
+                  (.node 5395
+                    (.node 5394
+                      (.leaf 5393 .OpConvertImageToUNV)
+                      (.leaf 5394 .OpConvertSamplerToUNV))
+                    (.node 5396
+                      (.leaf 5395 .OpConvertUToSampledImageNV)
+                      (.leaf 5396 .OpConvertSampledImageToUNV))))))
+            (.node 5439
+              (.node 5432
+                (.node 5428
+                  (.node 5398
+                    (.leaf 5397 .OpSamplerImageAddressingModeNV)
+                    (.node 5427
+                      (.leaf 5398 .OpRawAccessChainNV)
+                      (.leaf 5427 .OpRayQueryGetIntersectionSpherePositionNV)))
+                  (.node 5430
+                    (.node 5429
+                      (.leaf 5428 .OpRayQueryGetIntersectionSphereRadiusNV)
+                      (.leaf 5429 .OpRayQueryGetIntersectionLSSPositionsNV))
+                    (.node 5431
+                      (.leaf 5430 .OpRayQueryGetIntersectionLSSRadiiNV)
+                      (.leaf 5431 .OpRayQueryGetIntersectionLSSHitValueNV))))
+                (.node 5435
+                  (.node 5433
+                    (.leaf 5432 .OpHitObjectGetSpherePositionNV)
+                    (.node 5434
+                      (.leaf 5433 .OpHitObjectGetSphereRadiusNV)
+                      (.leaf 5434 .OpHitObjectGetLSSPositionsNV)))
+                  (.node 5437
+                    (.node 5436
+                      (.leaf 5435 .OpHitObjectGetLSSRadiiNV)
+                      (.leaf 5436 .OpHitObjectIsSphereHitNV))
+                    (.node 5438
+                      (.leaf 5437 .OpHitObjectIsLSSHitNV)
+                      (.leaf 5438 .OpRayQueryIsSphereHitNV)))))
+              (.node 5572
+                (.node 5452
+                  (.node 5450
+                    (.leaf 5439 .OpRayQueryIsLSSHitNV)
+                    (.node 5451
+                      (.leaf 5450 .OpCooperativeVectorMatrixLoadEXT)
+                      (.leaf 5451 .OpCooperativeVectorMatrixMulEXT)))
+                  (.node 5454
+                    (.node 5453
+                      (.leaf 5452 .OpCooperativeVectorMatrixMulAddEXT)
+                      (.leaf 5453 .OpCooperativeVectorOuterProductEXT))
+                    (.node 5571
+                      (.leaf 5454 .OpCooperativeVectorMatrixAccumulateEXT)
+                      (.leaf 5571 .OpSubgroupShuffleINTEL))))
+                (.node 5575
+                  (.node 5573
+                    (.leaf 5572 .OpSubgroupShuffleDownINTEL)
+                    (.node 5574
+                      (.leaf 5573 .OpSubgroupShuffleUpINTEL)
+                      (.leaf 5574 .OpSubgroupShuffleXorINTEL)))
+                  (.node 5577
+                    (.node 5576
+                      (.leaf 5575 .OpSubgroupBlockReadINTEL)
+                      (.leaf 5576 .OpSubgroupBlockWriteINTEL))
+                    (.node 5578
+                      (.leaf 5577 .OpSubgroupImageBlockReadINTEL)
+                      (.leaf 5578 .OpSubgroupImageBlockWriteINTEL)))))))
+          (.node 5700
+            (.node 5597
+              (.node 5590
+                (.node 5586
+                  (.node 5581
+                    (.leaf 5580 .OpSubgroupImageMediaBlockReadINTEL)
+                    (.node 5585
+                      (.leaf 5581 .OpSubgroupImageMediaBlockWriteINTEL)
+                      (.leaf 5585 .OpUCountLeadingZerosINTEL)))
+                  (.node 5588
+                    (.node 5587
+                      (.leaf 5586 .OpUCountTrailingZerosINTEL)
+                      (.leaf 5587 .OpAbsISubINTEL))
+                    (.node 5589
+                      (.leaf 5588 .OpAbsUSubINTEL)
+                      (.leaf 5589 .OpIAddSatINTEL))))
+                (.node 5593
+                  (.node 5591
+                    (.leaf 5590 .OpUAddSatINTEL)
+                    (.node 5592
+                      (.leaf 5591 .OpIAverageINTEL)
+                      (.leaf 5592 .OpUAverageINTEL)))
+                  (.node 5595
+                    (.node 5594
+                      (.leaf 5593 .OpIAverageRoundedINTEL)
+                      (.leaf 5594 .OpUAverageRoundedINTEL))
+                    (.node 5596
+                      (.leaf 5595 .OpISubSatINTEL)
+                      (.leaf 5596 .OpUSubSatINTEL)))))
+              (.node 5614
+                (.node 5601
+                  (.node 5598
+                    (.leaf 5597 .OpIMul32x16INTEL)
+                    (.node 5600
+                      (.leaf 5598 .OpUMul32x16INTEL)
+                      (.leaf 5600 .OpConstantFunctionPointerINTEL)))
+                  (.node 5610
+                    (.node 5609
+                      (.leaf 5601 .OpFunctionPointerCallINTEL)
+                      (.leaf 5609 .OpAsmTargetINTEL))
+                    (.node 5611
+                      (.leaf 5610 .OpAsmINTEL)
+                      (.leaf 5611 .OpAsmCallINTEL))))
+                (.node 5631
+                  (.node 5615
+                    (.leaf 5614 .OpAtomicFMinEXT)
+                    (.node 5630
+                      (.leaf 5615 .OpAtomicFMaxEXT)
+                      (.leaf 5630 .OpAssumeTrueKHR)))
+                  (.node 5633
+                    (.node 5632
+                      (.leaf 5631 .OpExpectKHR)
+                      (.leaf 5632 .OpDecorateString))
+                    (.node 5699
+                      (.leaf 5633 .OpMemberDecorateString)
+                      (.leaf 5699 .OpVmeImageINTEL))))))
+            (.node 5714
+              (.node 5707
+                (.node 5703
+                  (.node 5701
+                    (.leaf 5700 .OpTypeVmeImageINTEL)
+                    (.node 5702
+                      (.leaf 5701 .OpTypeAvcImePayloadINTEL)
+                      (.leaf 5702 .OpTypeAvcRefPayloadINTEL)))
+                  (.node 5705
+                    (.node 5704
+                      (.leaf 5703 .OpTypeAvcSicPayloadINTEL)
+                      (.leaf 5704 .OpTypeAvcMcePayloadINTEL))
+                    (.node 5706
+                      (.leaf 5705 .OpTypeAvcMceResultINTEL)
+                      (.leaf 5706 .OpTypeAvcImeResultINTEL))))
+                (.node 5710
+                  (.node 5708
+                    (.leaf 5707 .OpTypeAvcImeResultSingleReferenceStreamoutINTEL)
+                    (.node 5709
+                      (.leaf 5708 .OpTypeAvcImeResultDualReferenceStreamoutINTEL)
+                      (.leaf 5709 .OpTypeAvcImeSingleReferenceStreaminINTEL)))
+                  (.node 5712
+                    (.node 5711
+                      (.leaf 5710 .OpTypeAvcImeDualReferenceStreaminINTEL)
+                      (.leaf 5711 .OpTypeAvcRefResultINTEL))
+                    (.node 5713
+                      (.leaf 5712 .OpTypeAvcSicResultINTEL)
+                      (.leaf 5713 .OpSubgroupAvcMceGetDefaultInterBaseMultiReferencePenaltyINTEL)))))
+              (.node 5721
+                (.node 5717
+                  (.node 5715
+                    (.leaf 5714 .OpSubgroupAvcMceSetInterBaseMultiReferencePenaltyINTEL)
+                    (.node 5716
+                      (.leaf 5715 .OpSubgroupAvcMceGetDefaultInterShapePenaltyINTEL)
+                      (.leaf 5716 .OpSubgroupAvcMceSetInterShapePenaltyINTEL)))
+                  (.node 5719
+                    (.node 5718
+                      (.leaf 5717 .OpSubgroupAvcMceGetDefaultInterDirectionPenaltyINTEL)
+                      (.leaf 5718 .OpSubgroupAvcMceSetInterDirectionPenaltyINTEL))
+                    (.node 5720
+                      (.leaf 5719 .OpSubgroupAvcMceGetDefaultIntraLumaShapePenaltyINTEL)
+                      (.leaf 5720 .OpSubgroupAvcMceGetDefaultInterMotionVectorCostTableINTEL))))
+                (.node 5725
+                  (.node 5723
+                    (.node 5722
+                      (.leaf 5721 .OpSubgroupAvcMceGetDefaultHighPenaltyCostTableINTEL)
+                      (.leaf 5722 .OpSubgroupAvcMceGetDefaultMediumPenaltyCostTableINTEL))
+                    (.node 5724
+                      (.leaf 5723 .OpSubgroupAvcMceGetDefaultLowPenaltyCostTableINTEL)
+                      (.leaf 5724 .OpSubgroupAvcMceSetMotionVectorCostFunctionINTEL)))
+                  (.node 5727
+                    (.node 5726
+                      (.leaf 5725 .OpSubgroupAvcMceGetDefaultIntraLumaModePenaltyINTEL)
+                      (.leaf 5726 .OpSubgroupAvcMceGetDefaultNonDcLumaIntraPenaltyINTEL))
+                    (.node 5728
+                      (.leaf 5727 .OpSubgroupAvcMceGetDefaultIntraChromaModeBasePenaltyINTEL)
+                      (.leaf 5728 .OpSubgroupAvcMceSetAcOnlyHaarINTEL)))))))))
+      (.node 5863
+        (.node 5785
+          (.node 5757
+            (.node 5743
+              (.node 5736
+                (.node 5732
+                  (.node 5730
+                    (.leaf 5729 .OpSubgroupAvcMceSetSourceInterlacedFieldPolarityINTEL)
+                    (.node 5731
+                      (.leaf 5730 .OpSubgroupAvcMceSetSingleReferenceInterlacedFieldPolarityINTEL)
+                      (.leaf 5731 .OpSubgroupAvcMceSetDualReferenceInterlacedFieldPolaritiesINTEL)))
+                  (.node 5734
+                    (.node 5733
+                      (.leaf 5732 .OpSubgroupAvcMceConvertToImePayloadINTEL)
+                      (.leaf 5733 .OpSubgroupAvcMceConvertToImeResultINTEL))
+                    (.node 5735
+                      (.leaf 5734 .OpSubgroupAvcMceConvertToRefPayloadINTEL)
+                      (.leaf 5735 .OpSubgroupAvcMceConvertToRefResultINTEL))))
+                (.node 5739
+                  (.node 5737
+                    (.leaf 5736 .OpSubgroupAvcMceConvertToSicPayloadINTEL)
+                    (.node 5738
+                      (.leaf 5737 .OpSubgroupAvcMceConvertToSicResultINTEL)
+                      (.leaf 5738 .OpSubgroupAvcMceGetMotionVectorsINTEL)))
+                  (.node 5741
+                    (.node 5740
+                      (.leaf 5739 .OpSubgroupAvcMceGetInterDistortionsINTEL)
+                      (.leaf 5740 .OpSubgroupAvcMceGetBestInterDistortionsINTEL))
+                    (.node 5742
+                      (.leaf 5741 .OpSubgroupAvcMceGetInterMajorShapeINTEL)
+                      (.leaf 5742 .OpSubgroupAvcMceGetInterMinorShapeINTEL)))))
+              (.node 5750
+                (.node 5746
+                  (.node 5744
+                    (.leaf 5743 .OpSubgroupAvcMceGetInterDirectionsINTEL)
+                    (.node 5745
+                      (.leaf 5744 .OpSubgroupAvcMceGetInterMotionVectorCountINTEL)
+                      (.leaf 5745 .OpSubgroupAvcMceGetInterReferenceIdsINTEL)))
+                  (.node 5748
+                    (.node 5747
+                      (.leaf 5746 .OpSubgroupAvcMceGetInterReferenceInterlacedFieldPolaritiesINTEL)
+                      (.leaf 5747 .OpSubgroupAvcImeInitializeINTEL))
+                    (.node 5749
+                      (.leaf 5748 .OpSubgroupAvcImeSetSingleReferenceINTEL)
+                      (.leaf 5749 .OpSubgroupAvcImeSetDualReferenceINTEL))))
+                (.node 5753
+                  (.node 5751
+                    (.leaf 5750 .OpSubgroupAvcImeRefWindowSizeINTEL)
+                    (.node 5752
+                      (.leaf 5751 .OpSubgroupAvcImeAdjustRefOffsetINTEL)
+                      (.leaf 5752 .OpSubgroupAvcImeConvertToMcePayloadINTEL)))
+                  (.node 5755
+                    (.node 5754
+                      (.leaf 5753 .OpSubgroupAvcImeSetMaxMotionVectorCountINTEL)
+                      (.leaf 5754 .OpSubgroupAvcImeSetUnidirectionalMixDisableINTEL))
+                    (.node 5756
+                      (.leaf 5755 .OpSubgroupAvcImeSetEarlySearchTerminationThresholdINTEL)
+                      (.leaf 5756 .OpSubgroupAvcImeSetWeightedSadINTEL))))))
+            (.node 5771
+              (.node 5764
+                (.node 5760
+                  (.node 5758
+                    (.leaf 5757 .OpSubgroupAvcImeEvaluateWithSingleReferenceINTEL)
+                    (.node 5759
+                      (.leaf 5758 .OpSubgroupAvcImeEvaluateWithDualReferenceINTEL)
+                      (.leaf 5759 .OpSubgroupAvcImeEvaluateWithSingleReferenceStreaminINTEL)))
+                  (.node 5762
+                    (.node 5761
+                      (.leaf 5760 .OpSubgroupAvcImeEvaluateWithDualReferenceStreaminINTEL)
+                      (.leaf 5761 .OpSubgroupAvcImeEvaluateWithSingleReferenceStreamoutINTEL))
+                    (.node 5763
+                      (.leaf 5762 .OpSubgroupAvcImeEvaluateWithDualReferenceStreamoutINTEL)
+                      (.leaf 5763 .OpSubgroupAvcImeEvaluateWithSingleReferenceStreaminoutINTEL))))
+                (.node 5767
+                  (.node 5765
+                    (.leaf 5764 .OpSubgroupAvcImeEvaluateWithDualReferenceStreaminoutINTEL)
+                    (.node 5766
+                      (.leaf 5765 .OpSubgroupAvcImeConvertToMceResultINTEL)
+                      (.leaf 5766 .OpSubgroupAvcImeGetSingleReferenceStreaminINTEL)))
+                  (.node 5769
+                    (.node 5768
+                      (.leaf 5767 .OpSubgroupAvcImeGetDualReferenceStreaminINTEL)
+                      (.leaf 5768 .OpSubgroupAvcImeStripSingleReferenceStreamoutINTEL))
+                    (.node 5770
+                      (.leaf 5769 .OpSubgroupAvcImeStripDualReferenceStreamoutINTEL)
+                      (.leaf 5770 .OpSubgroupAvcImeGetStreamoutSingleReferenceMajorShapeMotionVectorsINTEL)))))
+              (.node 5778
+                (.node 5774
+                  (.node 5772
+                    (.leaf 5771 .OpSubgroupAvcImeGetStreamoutSingleReferenceMajorShapeDistortionsINTEL)
+                    (.node 5773
+                      (.leaf 5772 .OpSubgroupAvcImeGetStreamoutSingleReferenceMajorShapeReferenceIdsINTEL)
+                      (.leaf 5773 .OpSubgroupAvcImeGetStreamoutDualReferenceMajorShapeMotionVectorsINTEL)))
+                  (.node 5776
+                    (.node 5775
+                      (.leaf 5774 .OpSubgroupAvcImeGetStreamoutDualReferenceMajorShapeDistortionsINTEL)
+                      (.leaf 5775 .OpSubgroupAvcImeGetStreamoutDualReferenceMajorShapeReferenceIdsINTEL))
+                    (.node 5777
+                      (.leaf 5776 .OpSubgroupAvcImeGetBorderReachedINTEL)
+                      (.leaf 5777 .OpSubgroupAvcImeGetTruncatedSearchIndicationINTEL))))
+                (.node 5781
+                  (.node 5779
+                    (.leaf 5778 .OpSubgroupAvcImeGetUnidirectionalEarlySearchTerminationINTEL)
+                    (.node 5780
+                      (.leaf 5779 .OpSubgroupAvcImeGetWeightingPatternMinimumMotionVectorINTEL)
+                      (.leaf 5780 .OpSubgroupAvcImeGetWeightingPatternMinimumDistortionINTEL)))
+                  (.node 5783
+                    (.node 5782
+                      (.leaf 5781 .OpSubgroupAvcFmeInitializeINTEL)
+                      (.leaf 5782 .OpSubgroupAvcBmeInitializeINTEL))
+                    (.node 5784
+                      (.leaf 5783 .OpSubgroupAvcRefConvertToMcePayloadINTEL)
+                      (.leaf 5784 .OpSubgroupAvcRefSetBidirectionalMixDisableINTEL)))))))
+          (.node 5813
+            (.node 5799
+              (.node 5792
+                (.node 5788
+                  (.node 5786
+                    (.leaf 5785 .OpSubgroupAvcRefSetBilinearFilterEnableINTEL)
+                    (.node 5787
+                      (.leaf 5786 .OpSubgroupAvcRefEvaluateWithSingleReferenceINTEL)
+                      (.leaf 5787 .OpSubgroupAvcRefEvaluateWithDualReferenceINTEL)))
+                  (.node 5790
+                    (.node 5789
+                      (.leaf 5788 .OpSubgroupAvcRefEvaluateWithMultiReferenceINTEL)
+                      (.leaf 5789 .OpSubgroupAvcRefEvaluateWithMultiReferenceInterlacedINTEL))
+                    (.node 5791
+                      (.leaf 5790 .OpSubgroupAvcRefConvertToMceResultINTEL)
+                      (.leaf 5791 .OpSubgroupAvcSicInitializeINTEL))))
+                (.node 5795
+                  (.node 5793
+                    (.leaf 5792 .OpSubgroupAvcSicConfigureSkcINTEL)
+                    (.node 5794
+                      (.leaf 5793 .OpSubgroupAvcSicConfigureIpeLumaINTEL)
+                      (.leaf 5794 .OpSubgroupAvcSicConfigureIpeLumaChromaINTEL)))
+                  (.node 5797
+                    (.node 5796
+                      (.leaf 5795 .OpSubgroupAvcSicGetMotionVectorMaskINTEL)
+                      (.leaf 5796 .OpSubgroupAvcSicConvertToMcePayloadINTEL))
+                    (.node 5798
+                      (.leaf 5797 .OpSubgroupAvcSicSetIntraLumaShapePenaltyINTEL)
+                      (.leaf 5798 .OpSubgroupAvcSicSetIntraLumaModeCostFunctionINTEL)))))
+              (.node 5806
+                (.node 5802
+                  (.node 5800
+                    (.leaf 5799 .OpSubgroupAvcSicSetIntraChromaModeCostFunctionINTEL)
+                    (.node 5801
+                      (.leaf 5800 .OpSubgroupAvcSicSetBilinearFilterEnableINTEL)
+                      (.leaf 5801 .OpSubgroupAvcSicSetSkcForwardTransformEnableINTEL)))
+                  (.node 5804
+                    (.node 5803
+                      (.leaf 5802 .OpSubgroupAvcSicSetBlockBasedRawSkipSadINTEL)
+                      (.leaf 5803 .OpSubgroupAvcSicEvaluateIpeINTEL))
+                    (.node 5805
+                      (.leaf 5804 .OpSubgroupAvcSicEvaluateWithSingleReferenceINTEL)
+                      (.leaf 5805 .OpSubgroupAvcSicEvaluateWithDualReferenceINTEL))))
+                (.node 5809
+                  (.node 5807
+                    (.leaf 5806 .OpSubgroupAvcSicEvaluateWithMultiReferenceINTEL)
+                    (.node 5808
+                      (.leaf 5807 .OpSubgroupAvcSicEvaluateWithMultiReferenceInterlacedINTEL)
+                      (.leaf 5808 .OpSubgroupAvcSicConvertToMceResultINTEL)))
+                  (.node 5811
+                    (.node 5810
+                      (.leaf 5809 .OpSubgroupAvcSicGetIpeLumaShapeINTEL)
+                      (.leaf 5810 .OpSubgroupAvcSicGetBestIpeLumaDistortionINTEL))
+                    (.node 5812
+                      (.leaf 5811 .OpSubgroupAvcSicGetBestIpeChromaDistortionINTEL)
+                      (.leaf 5812 .OpSubgroupAvcSicGetPackedIpeLumaModesINTEL))))))
+            (.node 5849
+              (.node 5840
+                (.node 5816
+                  (.node 5814
+                    (.leaf 5813 .OpSubgroupAvcSicGetIpeChromaModeINTEL)
+                    (.node 5815
+                      (.leaf 5814 .OpSubgroupAvcSicGetPackedSkcLumaCountThresholdINTEL)
+                      (.leaf 5815 .OpSubgroupAvcSicGetPackedSkcLumaSumThresholdINTEL)))
+                  (.node 5819
+                    (.node 5818
+                      (.leaf 5816 .OpSubgroupAvcSicGetInterRawSadsINTEL)
+                      (.leaf 5818 .OpVariableLengthArrayINTEL))
+                    (.node 5820
+                      (.leaf 5819 .OpSaveMemoryINTEL)
+                      (.leaf 5820 .OpRestoreMemoryINTEL))))
+                (.node 5843
+                  (.node 5841
+                    (.leaf 5840 .OpArbitraryFloatSinCosPiALTERA)
+                    (.node 5842
+                      (.leaf 5841 .OpArbitraryFloatCastALTERA)
+                      (.leaf 5842 .OpArbitraryFloatCastFromIntALTERA)))
+                  (.node 5847
+                    (.node 5846
+                      (.leaf 5843 .OpArbitraryFloatCastToIntALTERA)
+                      (.leaf 5846 .OpArbitraryFloatAddALTERA))
+                    (.node 5848
+                      (.leaf 5847 .OpArbitraryFloatSubALTERA)
+                      (.leaf 5848 .OpArbitraryFloatMulALTERA)))))
+              (.node 5856
+                (.node 5852
+                  (.node 5850
+                    (.leaf 5849 .OpArbitraryFloatDivALTERA)
+                    (.node 5851
+                      (.leaf 5850 .OpArbitraryFloatGTALTERA)
+                      (.leaf 5851 .OpArbitraryFloatGEALTERA)))
+                  (.node 5854
+                    (.node 5853
+                      (.leaf 5852 .OpArbitraryFloatLTALTERA)
+                      (.leaf 5853 .OpArbitraryFloatLEALTERA))
+                    (.node 5855
+                      (.leaf 5854 .OpArbitraryFloatEQALTERA)
+                      (.leaf 5855 .OpArbitraryFloatRecipALTERA))))
+                (.node 5859
+                  (.node 5857
+                    (.leaf 5856 .OpArbitraryFloatRSqrtALTERA)
+                    (.node 5858
+                      (.leaf 5857 .OpArbitraryFloatCbrtALTERA)
+                      (.leaf 5858 .OpArbitraryFloatHypotALTERA)))
+                  (.node 5861
+                    (.node 5860
+                      (.leaf 5859 .OpArbitraryFloatSqrtALTERA)
+                      (.leaf 5860 .OpArbitraryFloatLogINTEL))
+                    (.node 5862
+                      (.leaf 5861 .OpArbitraryFloatLog2INTEL)
+                      (.leaf 5862 .OpArbitraryFloatLog10INTEL))))))))
+        (.node 6032
+          (.node 5927
+            (.node 5877
+              (.node 5870
+                (.node 5866
+                  (.node 5864
+                    (.leaf 5863 .OpArbitraryFloatLog1pINTEL)
+                    (.node 5865
+                      (.leaf 5864 .OpArbitraryFloatExpINTEL)
+                      (.leaf 5865 .OpArbitraryFloatExp2INTEL)))
+                  (.node 5868
+                    (.node 5867
+                      (.leaf 5866 .OpArbitraryFloatExp10INTEL)
+                      (.leaf 5867 .OpArbitraryFloatExpm1INTEL))
+                    (.node 5869
+                      (.leaf 5868 .OpArbitraryFloatSinINTEL)
+                      (.leaf 5869 .OpArbitraryFloatCosINTEL))))
+                (.node 5873
+                  (.node 5871
+                    (.leaf 5870 .OpArbitraryFloatSinCosINTEL)
+                    (.node 5872
+                      (.leaf 5871 .OpArbitraryFloatSinPiINTEL)
+                      (.leaf 5872 .OpArbitraryFloatCosPiINTEL)))
+                  (.node 5875
+                    (.node 5874
+                      (.leaf 5873 .OpArbitraryFloatASinINTEL)
+                      (.leaf 5874 .OpArbitraryFloatASinPiINTEL))
+                    (.node 5876
+                      (.leaf 5875 .OpArbitraryFloatACosINTEL)
+                      (.leaf 5876 .OpArbitraryFloatACosPiINTEL)))))
+              (.node 5911
+                (.node 5880
+                  (.node 5878
+                    (.leaf 5877 .OpArbitraryFloatATanINTEL)
+                    (.node 5879
+                      (.leaf 5878 .OpArbitraryFloatATanPiINTEL)
+                      (.leaf 5879 .OpArbitraryFloatATan2INTEL)))
+                  (.node 5882
+                    (.node 5881
+                      (.leaf 5880 .OpArbitraryFloatPowINTEL)
+                      (.leaf 5881 .OpArbitraryFloatPowRINTEL))
+                    (.node 5887
+                      (.leaf 5882 .OpArbitraryFloatPowNINTEL)
+                      (.leaf 5887 .OpLoopControlINTEL))))
+                (.node 5923
+                  (.node 5912
+                    (.leaf 5911 .OpAliasDomainDeclINTEL)
+                    (.node 5913
+                      (.leaf 5912 .OpAliasScopeDeclINTEL)
+                      (.leaf 5913 .OpAliasScopeListDeclINTEL)))
+                  (.node 5925
+                    (.node 5924
+                      (.leaf 5923 .OpFixedSqrtALTERA)
+                      (.leaf 5924 .OpFixedRecipALTERA))
+                    (.node 5926
+                      (.leaf 5925 .OpFixedRsqrtALTERA)
+                      (.leaf 5926 .OpFixedSinALTERA))))))
+            (.node 6018
+              (.node 5934
+                (.node 5930
+                  (.node 5928
+                    (.leaf 5927 .OpFixedCosALTERA)
+                    (.node 5929
+                      (.leaf 5928 .OpFixedSinCosALTERA)
+                      (.leaf 5929 .OpFixedSinPiALTERA)))
+                  (.node 5932
+                    (.node 5931
+                      (.leaf 5930 .OpFixedCosPiALTERA)
+                      (.leaf 5931 .OpFixedSinCosPiALTERA))
+                    (.node 5933
+                      (.leaf 5932 .OpFixedLogALTERA)
+                      (.leaf 5933 .OpFixedExpALTERA))))
+                (.node 5947
+                  (.node 5938
+                    (.leaf 5934 .OpPtrCastToCrossWorkgroupALTERA)
+                    (.node 5946
+                      (.leaf 5938 .OpCrossWorkgroupCastToPtrALTERA)
+                      (.leaf 5946 .OpReadPipeBlockingALTERA)))
+                  (.node 6016
+                    (.node 5949
+                      (.leaf 5947 .OpWritePipeBlockingALTERA)
+                      (.leaf 5949 .OpFPGARegALTERA))
+                    (.node 6017
+                      (.leaf 6016 .OpRayQueryGetRayTMinKHR)
+                      (.leaf 6017 .OpRayQueryGetRayFlagsKHR)))))
+              (.node 6025
+                (.node 6021
+                  (.node 6019
+                    (.leaf 6018 .OpRayQueryGetIntersectionTKHR)
+                    (.node 6020
+                      (.leaf 6019 .OpRayQueryGetIntersectionInstanceCustomIndexKHR)
+                      (.leaf 6020 .OpRayQueryGetIntersectionInstanceIdKHR)))
+                  (.node 6023
+                    (.node 6022
+                      (.leaf 6021 .OpRayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetKHR)
+                      (.leaf 6022 .OpRayQueryGetIntersectionGeometryIndexKHR))
+                    (.node 6024
+                      (.leaf 6023 .OpRayQueryGetIntersectionPrimitiveIndexKHR)
+                      (.leaf 6024 .OpRayQueryGetIntersectionBarycentricsKHR))))
+                (.node 6028
+                  (.node 6026
+                    (.leaf 6025 .OpRayQueryGetIntersectionFrontFaceKHR)
+                    (.node 6027
+                      (.leaf 6026 .OpRayQueryGetIntersectionCandidateAABBOpaqueKHR)
+                      (.leaf 6027 .OpRayQueryGetIntersectionObjectRayDirectionKHR)))
+                  (.node 6030
+                    (.node 6029
+                      (.leaf 6028 .OpRayQueryGetIntersectionObjectRayOriginKHR)
+                      (.leaf 6029 .OpRayQueryGetWorldRayDirectionKHR))
+                    (.node 6031
+                      (.leaf 6030 .OpRayQueryGetWorldRayOriginKHR)
+                      (.leaf 6031 .OpRayQueryGetIntersectionObjectToWorldKHR)))))))
+          (.node 6244
+            (.node 6165
+              (.node 6116
+                (.node 6090
+                  (.node 6035
+                    (.leaf 6032 .OpRayQueryGetIntersectionWorldToObjectKHR)
+                    (.node 6086
+                      (.leaf 6035 .OpAtomicFAddEXT)
+                      (.leaf 6086 .OpTypeBufferSurfaceINTEL)))
+                  (.node 6092
+                    (.node 6091
+                      (.leaf 6090 .OpTypeStructContinuedINTEL)
+                      (.leaf 6091 .OpConstantCompositeContinuedINTEL))
+                    (.node 6096
+                      (.leaf 6092 .OpSpecConstantCompositeContinuedINTEL)
+                      (.leaf 6096 .OpCompositeConstructContinuedINTEL))))
+                (.node 6143
+                  (.node 6117
+                    (.leaf 6116 .OpConvertFToBF16INTEL)
+                    (.node 6142
+                      (.leaf 6117 .OpConvertBF16ToFINTEL)
+                      (.leaf 6142 .OpControlBarrierArriveEXT)))
+                  (.node 6163
+                    (.node 6145
+                      (.leaf 6143 .OpControlBarrierWaitEXT)
+                      (.leaf 6145 .OpArithmeticFenceEXT))
+                    (.node 6164
+                      (.leaf 6163 .OpTaskSequenceCreateALTERA)
+                      (.leaf 6164 .OpTaskSequenceAsyncALTERA)))))
+              (.node 6231
+                (.node 6208
+                  (.node 6166
+                    (.leaf 6165 .OpTaskSequenceGetALTERA)
+                    (.node 6199
+                      (.leaf 6166 .OpTaskSequenceReleaseALTERA)
+                      (.leaf 6199 .OpTypeTaskSequenceALTERA)))
+                  (.node 6219
+                    (.node 6217
+                      (.leaf 6208 .OpSubgroupBitcastShuffleINTEL)
+                      (.leaf 6217 .OpStochasticRoundFToFINTEL))
+                    (.node 6221
+                      (.leaf 6219 .OpClampStochasticRoundFToSINTEL)
+                      (.leaf 6221 .OpSubgroupBlockPrefetchINTEL))))
+                (.node 6234
+                  (.node 6232
+                    (.leaf 6231 .OpSubgroup2DBlockLoadINTEL)
+                    (.node 6233
+                      (.leaf 6232 .OpSubgroup2DBlockLoadTransformINTEL)
+                      (.leaf 6233 .OpSubgroup2DBlockLoadTransposeINTEL)))
+                  (.node 6237
+                    (.node 6235
+                      (.leaf 6234 .OpSubgroup2DBlockPrefetchINTEL)
+                      (.leaf 6235 .OpSubgroup2DBlockStoreINTEL))
+                    (.node 6242
+                      (.leaf 6237 .OpSubgroupMatrixMultiplyAccumulateINTEL)
+                      (.leaf 6242 .OpBitwiseFunctionINTEL))))))
+            (.node 6404
+              (.node 6254
+                (.node 6250
+                  (.node 6248
+                    (.leaf 6244 .OpUntypedVariableLengthArrayINTEL)
+                    (.node 6249
+                      (.leaf 6248 .OpConditionalExtensionINTEL)
+                      (.leaf 6249 .OpConditionalEntryPointINTEL)))
+                  (.node 6252
+                    (.node 6251
+                      (.leaf 6250 .OpConditionalCapabilityINTEL)
+                      (.leaf 6251 .OpSpecConstantTargetINTEL))
+                    (.node 6253
+                      (.leaf 6252 .OpSpecConstantArchitectureINTEL)
+                      (.leaf 6253 .OpSpecConstantCapabilitiesINTEL))))
+                (.node 6267
+                  (.node 6258
+                    (.leaf 6254 .OpConditionalCopyObjectINTEL)
+                    (.node 6259
+                      (.leaf 6258 .OpPredicatedLoadINTEL)
+                      (.leaf 6259 .OpPredicatedStoreINTEL)))
+                  (.node 6402
+                    (.node 6401
+                      (.leaf 6267 .OpPauseINTEL)
+                      (.leaf 6401 .OpGroupIMulKHR))
+                    (.node 6403
+                      (.leaf 6402 .OpGroupFMulKHR)
+                      (.leaf 6403 .OpGroupBitwiseAndKHR)))))
+              (.node 6428
+                (.node 6407
+                  (.node 6405
+                    (.leaf 6404 .OpGroupBitwiseOrKHR)
+                    (.node 6406
+                      (.leaf 6405 .OpGroupBitwiseXorKHR)
+                      (.leaf 6406 .OpGroupLogicalAndKHR)))
+                  (.node 6424
+                    (.node 6408
+                      (.leaf 6407 .OpGroupLogicalOrKHR)
+                      (.leaf 6408 .OpGroupLogicalXorKHR))
+                    (.node 6426
+                      (.leaf 6424 .OpClampConvertFToSINTEL)
+                      (.leaf 6426 .OpRoundFToTF32INTEL))))
+                (.node 6531
+                  (.node 6529
+                    (.node 6429
+                      (.leaf 6428 .OpMaskedGatherINTEL)
+                      (.leaf 6429 .OpMaskedScatterINTEL))
+                    (.node 6530
+                      (.leaf 6529 .OpConvertHandleToImageINTEL)
+                      (.leaf 6530 .OpConvertHandleToSamplerINTEL)))
+                  (.node 6917
+                    (.node 6916
+                      (.leaf 6531 .OpConvertHandleToSampledImageINTEL)
+                      (.leaf 6916 .OpFDot2MixAcc32VALVE))
+                    (.node 6918
+                      (.leaf 6917 .OpFDot2MixAcc16VALVE)
+                      (.leaf 6918 .OpFDot4MixAcc32VALVE)))))))))))
 
-def ofWord? (w : UInt16) : Option Opcode :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt16) : Option Opcode := byWord.find? w.toNat
 
-theorem candidate_toWord (x : Opcode) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : Opcode) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : Opcode) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt16} {x : Opcode} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt16.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt16} {x : Opcode} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : Opcode} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : Opcode} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end Opcode
 

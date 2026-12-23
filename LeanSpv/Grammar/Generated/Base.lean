@@ -1,4 +1,5 @@
 import LeanSpv.Core.AxiomGate
+import LeanSpv.Core.WordTree
 
 /-!
 # SPIR-V 1.6 (revision 9): operand kinds and capabilities
@@ -1653,992 +1654,666 @@ def toWord : Capability → UInt32
   | .DotProductFloat8AccFloat32VALVE => 6915
   | .IntrinsicSAMSUNG => 7041
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : Capability :=
-  if w < 5297 then
-    if w < 4228 then
-      if w < 42 then
-        if w < 21 then
-          if w < 10 then
-            if w < 5 then
-              if w < 2 then
-                if w < 1 then
-                  .Matrix
-                else
-                  .Shader
-              else
-                if w < 3 then
-                  .Geometry
-                else
-                  if w < 4 then
-                    .Tessellation
-                  else
-                    .Addresses
-            else
-              if w < 7 then
-                if w < 6 then
-                  .Linkage
-                else
-                  .Kernel
-              else
-                if w < 8 then
-                  .Vector16
-                else
-                  if w < 9 then
-                    .Float16Buffer
-                  else
-                    .Float16
-          else
-            if w < 15 then
-              if w < 12 then
-                if w < 11 then
-                  .Float64
-                else
-                  .Int64
-              else
-                if w < 13 then
-                  .Int64Atomics
-                else
-                  if w < 14 then
-                    .ImageBasic
-                  else
-                    .ImageReadWrite
-            else
-              if w < 18 then
-                if w < 17 then
-                  .ImageMipmap
-                else
-                  .Pipes
-              else
-                if w < 19 then
-                  .Groups
-                else
-                  if w < 20 then
-                    .DeviceEnqueue
-                  else
-                    .LiteralSampler
-        else
-          if w < 32 then
-            if w < 27 then
-              if w < 23 then
-                if w < 22 then
-                  .AtomicStorage
-                else
-                  .Int16
-              else
-                if w < 24 then
-                  .TessellationPointSize
-                else
-                  if w < 25 then
-                    .GeometryPointSize
-                  else
-                    .ImageGatherExtended
-            else
-              if w < 29 then
-                if w < 28 then
-                  .StorageImageMultisample
-                else
-                  .UniformBufferArrayDynamicIndexing
-              else
-                if w < 30 then
-                  .SampledImageArrayDynamicIndexing
-                else
-                  if w < 31 then
-                    .StorageBufferArrayDynamicIndexing
-                  else
-                    .StorageImageArrayDynamicIndexing
-          else
-            if w < 37 then
-              if w < 34 then
-                if w < 33 then
-                  .ClipDistance
-                else
-                  .CullDistance
-              else
-                if w < 35 then
-                  .ImageCubeArray
-                else
-                  if w < 36 then
-                    .SampleRateShading
-                  else
-                    .ImageRect
-            else
-              if w < 39 then
-                if w < 38 then
-                  .SampledRect
-                else
-                  .GenericPointer
-              else
-                if w < 40 then
-                  .Int8
-                else
-                  if w < 41 then
-                    .InputAttachment
-                  else
-                    .SparseResidency
-      else
-        if w < 62 then
-          if w < 52 then
-            if w < 47 then
-              if w < 44 then
-                if w < 43 then
-                  .MinLod
-                else
-                  .Sampled1D
-              else
-                if w < 45 then
-                  .Image1D
-                else
-                  if w < 46 then
-                    .SampledCubeArray
-                  else
-                    .SampledBuffer
-            else
-              if w < 49 then
-                if w < 48 then
-                  .ImageBuffer
-                else
-                  .ImageMSArray
-              else
-                if w < 50 then
-                  .StorageImageExtendedFormats
-                else
-                  if w < 51 then
-                    .ImageQuery
-                  else
-                    .DerivativeControl
-          else
-            if w < 57 then
-              if w < 54 then
-                if w < 53 then
-                  .InterpolationFunction
-                else
-                  .TransformFeedback
-              else
-                if w < 55 then
-                  .GeometryStreams
-                else
-                  if w < 56 then
-                    .StorageImageReadWithoutFormat
-                  else
-                    .StorageImageWriteWithoutFormat
-            else
-              if w < 59 then
-                if w < 58 then
-                  .MultiViewport
-                else
-                  .SubgroupDispatch
-              else
-                if w < 60 then
-                  .NamedBarrier
-                else
-                  if w < 61 then
-                    .PipeStorage
-                  else
-                    .GroupNonUniform
-        else
-          if w < 4165 then
-            if w < 67 then
-              if w < 64 then
-                if w < 63 then
-                  .GroupNonUniformVote
-                else
-                  .GroupNonUniformArithmetic
-              else
-                if w < 65 then
-                  .GroupNonUniformBallot
-                else
-                  if w < 66 then
-                    .GroupNonUniformShuffle
-                  else
-                    .GroupNonUniformShuffleRelative
-            else
-              if w < 69 then
-                if w < 68 then
-                  .GroupNonUniformClustered
-                else
-                  .GroupNonUniformQuad
-              else
-                if w < 70 then
-                  .ShaderLayer
-                else
-                  if w < 71 then
-                    .ShaderViewportIndex
-                  else
-                    .UniformDecoration
-          else
-            if w < 4175 then
-              if w < 4167 then
-                if w < 4166 then
-                  .CoreBuiltinsARM
-                else
-                  .TileImageColorReadAccessEXT
-              else
-                if w < 4168 then
-                  .TileImageDepthReadAccessEXT
-                else
-                  if w < 4174 then
-                    .TileImageStencilReadAccessEXT
-                  else
-                    .TensorsARM
-            else
-              if w < 4201 then
-                if w < 4176 then
-                  .StorageTensorArrayDynamicIndexingARM
-                else
-                  if w < 4191 then
-                    .StorageTensorArrayNonUniformIndexingARM
-                  else
-                    .GraphARM
-              else
-                if w < 4212 then
-                  .CooperativeMatrixLayoutsARM
-                else
-                  if w < 4213 then
-                    .Float8EXT
-                  else
-                    .Float8CooperativeMatrixEXT
-    else
-      if w < 4498 then
-        if w < 4445 then
-          if w < 4430 then
-            if w < 4422 then
-              if w < 4230 then
-                if w < 4229 then
-                  .Float6EXT
-                else
-                  .Float4EXT
-              else
-                if w < 4231 then
-                  .Float8UnsignedE8M0EXT
-                else
-                  if w < 4232 then
-                    .MXInt8EXT
-                  else
-                    .BitcastExtractEXT
-            else
-              if w < 4427 then
-                if w < 4423 then
-                  .FragmentShadingRateKHR
-                else
-                  .SubgroupBallotKHR
-              else
-                if w < 4428 then
-                  .DrawParameters
-                else
-                  if w < 4429 then
-                    .WorkgroupMemoryExplicitLayoutKHR
-                  else
-                    .WorkgroupMemoryExplicitLayout8BitAccessKHR
-          else
-            if w < 4436 then
-              if w < 4433 then
-                if w < 4431 then
-                  .WorkgroupMemoryExplicitLayout16BitAccessKHR
-                else
-                  .SubgroupVoteKHR
-              else
-                if w < 4434 then
-                  .StorageBuffer16BitAccess
-                else
-                  if w < 4435 then
-                    .UniformAndStorageBuffer16BitAccess
-                  else
-                    .StoragePushConstant16
-            else
-              if w < 4439 then
-                if w < 4437 then
-                  .StorageInputOutput16
-                else
-                  .DeviceGroup
-              else
-                if w < 4441 then
-                  .MultiView
-                else
-                  if w < 4442 then
-                    .VariablePointersStorageBuffer
-                  else
-                    .VariablePointers
-        else
-          if w < 4471 then
-            if w < 4464 then
-              if w < 4448 then
-                if w < 4447 then
-                  .AtomicStorageOps
-                else
-                  .SampleMaskPostDepthCoverage
-              else
-                if w < 4449 then
-                  .StorageBuffer8BitAccess
-                else
-                  if w < 4450 then
-                    .UniformAndStorageBuffer8BitAccess
-                  else
-                    .StoragePushConstant8
-            else
-              if w < 4466 then
-                if w < 4465 then
-                  .DenormPreserve
-                else
-                  .DenormFlushToZero
-              else
-                if w < 4467 then
-                  .SignedZeroInfNanPreserve
-                else
-                  if w < 4468 then
-                    .RoundingModeRTE
-                  else
-                    .RoundingModeRTZ
-          else
-            if w < 4484 then
-              if w < 4473 then
-                if w < 4472 then
-                  .RayQueryProvisionalKHR
-                else
-                  .RayQueryKHR
-              else
-                if w < 4478 then
-                  .UntypedPointersKHR
-                else
-                  if w < 4479 then
-                    .RayTraversalPrimitiveCullingKHR
-                  else
-                    .RayTracingKHR
-            else
-              if w < 4486 then
-                if w < 4485 then
-                  .TextureSampleWeightedQCOM
-                else
-                  .TextureBoxFilterQCOM
-              else
-                if w < 4495 then
-                  .TextureBlockMatchQCOM
-                else
-                  if w < 4496 then
-                    .TileShadingQCOM
-                  else
-                    .CooperativeMatrixConversionQCOM
-      else
-        if w < 5118 then
-          if w < 5013 then
-            if w < 4543 then
-              if w < 4506 then
-                if w < 4504 then
-                  .TextureBlockMatch2QCOM
-                else
-                  .BFloat16MulAddQCOM
-              else
-                if w < 4509 then
-                  .SubgroupSizeQCOM
-                else
-                  if w < 4539 then
-                    .VectorImageOperationsQCOM
-                  else
-                    .MultipleWaitQueuesQCOM
-            else
-              if w < 5008 then
-                if w < 4544 then
-                  .ImageGatherLinearQCOM
-                else
-                  .ImageGatherExtendedModesQCOM
-              else
-                if w < 5009 then
-                  .Float16ImageAMD
-                else
-                  if w < 5010 then
-                    .ImageGatherBiasLodAMD
-                  else
-                    .FragmentMaskAMD
-          else
-            if w < 5087 then
-              if w < 5016 then
-                if w < 5015 then
-                  .StencilExportEXT
-                else
-                  .ImageReadWriteLodAMD
-              else
-                if w < 5055 then
-                  .Int64ImageEXT
-                else
-                  if w < 5067 then
-                    .ShaderClockKHR
-                  else
-                    .ShaderEnqueueAMDX
-            else
-              if w < 5114 then
-                if w < 5112 then
-                  .QuadControlKHR
-                else
-                  .Int4TypeINTEL
-              else
-                if w < 5116 then
-                  .Int4CooperativeMatrixINTEL
-                else
-                  if w < 5117 then
-                    .BFloat16TypeKHR
-                  else
-                    .BFloat16DotProductKHR
-        else
-          if w < 5254 then
-            if w < 5181 then
-              if w < 5128 then
-                if w < 5120 then
-                  .BFloat16CooperativeMatrixKHR
-                else
-                  .AbortKHR
-              else
-                if w < 5146 then
-                  .DescriptorHeapEXT
-                else
-                  if w < 5156 then
-                    .ConstantDataKHR
-                  else
-                    .PoisonFreezeKHR
-            else
-              if w < 5192 then
-                if w < 5191 then
-                  .WeakLinkageAMD
-                else
-                  .RayTracingMultiLevelAccelerationStructureAMDX
-              else
-                if w < 5249 then
-                  .RayQueryMultiLevelAccelerationStructureAMDX
-                else
-                  if w < 5251 then
-                    .SampleMaskOverrideCoverageNV
-                  else
-                    .GeometryShaderPassthroughNV
-          else
-            if w < 5266 then
-              if w < 5259 then
-                if w < 5255 then
-                  .ShaderViewportIndexLayerEXT
-                else
-                  .ShaderViewportMaskNV
-              else
-                if w < 5260 then
-                  .ShaderStereoViewNV
-                else
-                  if w < 5265 then
-                    .PerViewAttributesNV
-                  else
-                    .FragmentFullyCoveredEXT
-            else
-              if w < 5284 then
-                if w < 5282 then
-                  .MeshShadingNV
-                else
-                  if w < 5283 then
-                    .ImageFootprintNV
-                  else
-                    .MeshShadingEXT
-              else
-                if w < 5288 then
-                  .FragmentBarycentricKHR
-                else
-                  if w < 5291 then
-                    .ComputeDerivativeGroupQuadsKHR
-                  else
-                    .FragmentDensityEXT
-  else
-    if w < 5886 then
-      if w < 5425 then
-        if w < 5353 then
-          if w < 5310 then
-            if w < 5305 then
-              if w < 5302 then
-                if w < 5301 then
-                  .GroupNonUniformPartitionedEXT
-                else
-                  .ShaderNonUniform
-              else
-                if w < 5303 then
-                  .RuntimeDescriptorArray
-                else
-                  if w < 5304 then
-                    .InputAttachmentArrayDynamicIndexing
-                  else
-                    .UniformTexelBufferArrayDynamicIndexing
-            else
-              if w < 5307 then
-                if w < 5306 then
-                  .StorageTexelBufferArrayDynamicIndexing
-                else
-                  .UniformBufferArrayNonUniformIndexing
-              else
-                if w < 5308 then
-                  .SampledImageArrayNonUniformIndexing
-                else
-                  if w < 5309 then
-                    .StorageBufferArrayNonUniformIndexing
-                  else
-                    .StorageImageArrayNonUniformIndexing
-          else
-            if w < 5341 then
-              if w < 5312 then
-                if w < 5311 then
-                  .InputAttachmentArrayNonUniformIndexing
-                else
-                  .UniformTexelBufferArrayNonUniformIndexing
-              else
-                if w < 5336 then
-                  .StorageTexelBufferArrayNonUniformIndexing
-                else
-                  if w < 5340 then
-                    .RayTracingPositionFetchKHR
-                  else
-                    .RayTracingNV
-            else
-              if w < 5346 then
-                if w < 5345 then
-                  .RayTracingMotionBlurNV
-                else
-                  .VulkanMemoryModel
-              else
-                if w < 5347 then
-                  .VulkanMemoryModelDeviceScope
-                else
-                  if w < 5350 then
-                    .PhysicalStorageBufferAddresses
-                  else
-                    .ComputeDerivativeGroupLinearKHR
-        else
-          if w < 5388 then
-            if w < 5378 then
-              if w < 5363 then
-                if w < 5357 then
-                  .RayTracingProvisionalKHR
-                else
-                  .CooperativeMatrixNV
-              else
-                if w < 5372 then
-                  .FragmentShaderSampleInterlockEXT
-                else
-                  if w < 5373 then
-                    .FragmentShaderShadingRateInterlockEXT
-                  else
-                    .ShaderSMBuiltinsNV
-            else
-              if w < 5380 then
-                if w < 5379 then
-                  .FragmentShaderPixelInterlockEXT
-                else
-                  .DemoteToHelperInvocation
-              else
-                if w < 5381 then
-                  .DisplacementMicromapNV
-                else
-                  if w < 5383 then
-                    .RayTracingOpacityMicromapKHR
-                  else
-                    .ShaderInvocationReorderNV
-          else
-            if w < 5409 then
-              if w < 5391 then
-                if w < 5390 then
-                  .ShaderInvocationReorderEXT
-                else
-                  .BindlessTextureNV
-              else
-                if w < 5394 then
-                  .RayQueryPositionFetchKHR
-                else
-                  if w < 5404 then
-                    .CooperativeVectorNV
-                  else
-                    .AtomicFloat16VectorNV
-            else
-              if w < 5418 then
-                if w < 5414 then
-                  .RayTracingDisplacementMicromapNV
-                else
-                  .RawAccessChainsNV
-              else
-                if w < 5419 then
-                  .RayTracingSpheresGeometryNV
-                else
-                  if w < 5423 then
-                    .RayTracingLinearSweptSpheresGeometryNV
-                  else
-                    .PushConstantBanksNV
-      else
-        if w < 5582 then
-          if w < 5438 then
-            if w < 5432 then
-              if w < 5429 then
-                if w < 5426 then
-                  .LongVectorEXT
-                else
-                  .Shader64BitIndexingEXT
-              else
-                if w < 5430 then
-                  .CooperativeMatrixConversionsEXT
-                else
-                  if w < 5431 then
-                    .CooperativeMatrixReductionsEXT
-                  else
-                    .CooperativeMatrixConversionsNV
-            else
-              if w < 5434 then
-                if w < 5433 then
-                  .CooperativeMatrixPerElementOperationsEXT
-                else
-                  .CooperativeMatrixTensorAddressingNV
-              else
-                if w < 5435 then
-                  .CooperativeMatrixBlockLoadsNV
-                else
-                  if w < 5437 then
-                    .CooperativeVectorTrainingNV
-                  else
-                    .RayTracingClusterAccelerationStructureNV
-          else
-            if w < 5455 then
-              if w < 5447 then
-                if w < 5439 then
-                  .CooperativeMatrixGetCoordinateEXT
-                else
-                  .TensorAddressingNV
-              else
-                if w < 5453 then
-                  .CooperativeMatrixDecodeVectorNV
-                else
-                  if w < 5454 then
-                    .ShaderEarlyAndLateFragmentTestsEXT
-                  else
-                    .CooperativeVectorEXT
-            else
-              if w < 5569 then
-                if w < 5568 then
-                  .CooperativeVectorTrainingEXT
-                else
-                  .SubgroupShuffleINTEL
-              else
-                if w < 5570 then
-                  .SubgroupBufferBlockIOINTEL
-                else
-                  if w < 5579 then
-                    .SubgroupImageBlockIOINTEL
-                  else
-                    .SubgroupImageMediaBlockIOINTEL
-        else
-          if w < 5619 then
-            if w < 5606 then
-              if w < 5584 then
-                if w < 5583 then
-                  .RoundToInfinityINTEL
-                else
-                  .FloatingPointModeINTEL
-              else
-                if w < 5603 then
-                  .IntegerFunctions2INTEL
-                else
-                  if w < 5604 then
-                    .FunctionPointersINTEL
-                  else
-                    .IndirectReferencesINTEL
-            else
-              if w < 5613 then
-                if w < 5612 then
-                  .AsmINTEL
-                else
-                  .AtomicFloat32MinMaxEXT
-              else
-                if w < 5616 then
-                  .AtomicFloat64MinMaxEXT
-                else
-                  if w < 5617 then
-                    .AtomicFloat16MinMaxEXT
-                  else
-                    .VectorComputeINTEL
-          else
-            if w < 5817 then
-              if w < 5696 then
-                if w < 5629 then
-                  .VectorAnyINTEL
-                else
-                  .ExpectAssumeKHR
-              else
-                if w < 5697 then
-                  .SubgroupAvcMotionEstimationINTEL
-                else
-                  if w < 5698 then
-                    .SubgroupAvcMotionEstimationIntraINTEL
-                  else
-                    .SubgroupAvcMotionEstimationChromaINTEL
-            else
-              if w < 5837 then
-                if w < 5821 then
-                  .VariableLengthArrayINTEL
-                else
-                  if w < 5824 then
-                    .FunctionFloatControlINTEL
-                  else
-                    .FPGAMemoryAttributesALTERA
-              else
-                if w < 5844 then
-                  .FPFastMathModeINTEL
-                else
-                  if w < 5845 then
-                    .ArbitraryPrecisionIntegersALTERA
-                  else
-                    .ArbitraryPrecisionFloatingPointALTERA
-    else
-      if w < 6162 then
-        if w < 6019 then
-          if w < 5920 then
-            if w < 5904 then
-              if w < 5892 then
-                if w < 5888 then
-                  .UnstructuredLoopControlsINTEL
-                else
-                  .FPGALoopControlsALTERA
-              else
-                if w < 5897 then
-                  .KernelAttributesINTEL
-                else
-                  if w < 5898 then
-                    .FPGAKernelAttributesINTEL
-                  else
-                    .FPGAMemoryAccessesALTERA
-            else
-              if w < 5908 then
-                if w < 5906 then
-                  .FPGAClusterAttributesALTERA
-                else
-                  .LoopFuseALTERA
-              else
-                if w < 5910 then
-                  .FPGADSPControlALTERA
-                else
-                  if w < 5916 then
-                    .MemoryAccessAliasingINTEL
-                  else
-                    .FPGAInvocationPipeliningAttributesALTERA
-          else
-            if w < 5945 then
-              if w < 5935 then
-                if w < 5922 then
-                  .FPGABufferLocationALTERA
-                else
-                  .ArbitraryPrecisionFixedPointALTERA
-              else
-                if w < 5939 then
-                  .USMStorageClassesALTERA
-                else
-                  if w < 5943 then
-                    .RuntimeAlignedAttributeALTERA
-                  else
-                    .IOPipesALTERA
-            else
-              if w < 6016 then
-                if w < 5948 then
-                  .BlockingPipesALTERA
-                else
-                  .FPGARegALTERA
-              else
-                if w < 6017 then
-                  .DotProductInputAll
-                else
-                  if w < 6018 then
-                    .DotProductInput4x8Bit
-                  else
-                    .DotProductInput4x8BitPacked
-        else
-          if w < 6034 then
-            if w < 6026 then
-              if w < 6022 then
-                if w < 6020 then
-                  .DotProduct
-                else
-                  .RayCullMaskKHR
-              else
-                if w < 6024 then
-                  .CooperativeMatrixKHR
-                else
-                  if w < 6025 then
-                    .ReplicatedCompositesEXT
-                  else
-                    .BitInstructions
-            else
-              if w < 6030 then
-                if w < 6029 then
-                  .GroupNonUniformRotateKHR
-                else
-                  .FloatControls2
-              else
-                if w < 6032 then
-                  .FMAKHR
-                else
-                  if w < 6033 then
-                    .RayTracingOpacityMicromapExecutionModeKHR
-                  else
-                    .AtomicFloat32AddEXT
-          else
-            if w < 6115 then
-              if w < 6094 then
-                if w < 6089 then
-                  .AtomicFloat64AddEXT
-                else
-                  .LongCompositesINTEL
-              else
-                if w < 6095 then
-                  .OptNoneEXT
-                else
-                  if w < 6114 then
-                    .AtomicFloat16AddEXT
-                  else
-                    .DebugInfoModuleINTEL
-            else
-              if w < 6144 then
-                if w < 6141 then
-                  .BFloat16ConversionINTEL
-                else
-                  .SplitBarrierEXT
-              else
-                if w < 6150 then
-                  .ArithmeticFenceEXT
-                else
-                  if w < 6161 then
-                    .FPGAClusterAttributesV2ALTERA
-                  else
-                    .FPGAKernelAttributesv2INTEL
-      else
-        if w < 6245 then
-          if w < 6215 then
-            if w < 6187 then
-              if w < 6171 then
-                if w < 6169 then
-                  .TaskSequenceALTERA
-                else
-                  .FPMaxErrorINTEL
-              else
-                if w < 6174 then
-                  .FPGALatencyControlALTERA
-                else
-                  if w < 6185 then
-                    .FPGAArgumentInterfacesALTERA
-                  else
-                    .DeviceBarrierINTEL
-            else
-              if w < 6207 then
-                if w < 6189 then
-                  .GlobalVariableHostAccessINTEL
-                else
-                  .GlobalVariableFPGADecorationsALTERA
-              else
-                if w < 6209 then
-                  .SubgroupBitcastShuffleINTEL
-                else
-                  if w < 6210 then
-                    .Float8MatrixMultiplyAccumulateINTEL
-                  else
-                    .Float4MatrixMultiplyAccumulateINTEL
-          else
-            if w < 6229 then
-              if w < 6220 then
-                if w < 6216 then
-                  .FloatConversionsFToFINTEL
-                else
-                  .FloatConversionsFToSINTEL
-              else
-                if w < 6226 then
-                  .SubgroupBufferPrefetchINTEL
-                else
-                  if w < 6228 then
-                    .BFloat16ArithmeticEXT
-                  else
-                    .Subgroup2DBlockIOINTEL
-            else
-              if w < 6236 then
-                if w < 6230 then
-                  .Subgroup2DBlockTransformINTEL
-                else
-                  .Subgroup2DBlockTransposeINTEL
-              else
-                if w < 6241 then
-                  .SubgroupMatrixMultiplyAccumulateINTEL
-                else
-                  if w < 6243 then
-                    .TernaryBitwiseFunctionINTEL
-                  else
-                    .UntypedVariableLengthArrayINTEL
-        else
-          if w < 6400 then
-            if w < 6260 then
-              if w < 6255 then
-                if w < 6246 then
-                  .SpecConditionalINTEL
-                else
-                  .FunctionVariantsINTEL
-              else
-                if w < 6256 then
-                  .AtomicBFloat16AddINTEL
-                else
-                  if w < 6257 then
-                    .AtomicBFloat16MinMaxINTEL
-                  else
-                    .PredicatedIOINTEL
-            else
-              if w < 6262 then
-                if w < 6261 then
-                  .AtomicInt16CompareExchangeINTEL
-                else
-                  .Int16AtomicsINTEL
-              else
-                if w < 6265 then
-                  .AtomicBFloat16LoadStoreINTEL
-                else
-                  if w < 6266 then
-                    .RoundedDivideSqrtINTEL
-                  else
-                    .PauseINTEL
-          else
-            if w < 6528 then
-              if w < 6427 then
-                if w < 6425 then
-                  .GroupUniformArithmeticKHR
-                else
-                  .TensorFloat32RoundingINTEL
-              else
-                if w < 6441 then
-                  .MaskedGatherScatterINTEL
-                else
-                  if w < 6460 then
-                    .CacheControlsINTEL
-                  else
-                    .RegisterLimitsINTEL
-            else
-              if w < 6914 then
-                if w < 6912 then
-                  .BindlessImagesINTEL
-                else
-                  if w < 6913 then
-                    .DotProductFloat16AccFloat32VALVE
-                  else
-                    .DotProductFloat16AccFloat16VALVE
-              else
-                if w < 6915 then
-                  .DotProductBFloat16AccVALVE
-                else
-                  if w < 7041 then
-                    .DotProductFloat8AccFloat32VALVE
-                  else
-                    .IntrinsicSAMSUNG
+/-- The constructors by value. -/
+def byWord : Core.WordTree Capability :=
+  (.node 5297
+    (.node 4228
+      (.node 42
+        (.node 21
+          (.node 10
+            (.node 5
+              (.node 2
+                (.node 1
+                  (.leaf 0 .Matrix)
+                  (.leaf 1 .Shader))
+                (.node 3
+                  (.leaf 2 .Geometry)
+                  (.node 4
+                    (.leaf 3 .Tessellation)
+                    (.leaf 4 .Addresses))))
+              (.node 7
+                (.node 6
+                  (.leaf 5 .Linkage)
+                  (.leaf 6 .Kernel))
+                (.node 8
+                  (.leaf 7 .Vector16)
+                  (.node 9
+                    (.leaf 8 .Float16Buffer)
+                    (.leaf 9 .Float16)))))
+            (.node 15
+              (.node 12
+                (.node 11
+                  (.leaf 10 .Float64)
+                  (.leaf 11 .Int64))
+                (.node 13
+                  (.leaf 12 .Int64Atomics)
+                  (.node 14
+                    (.leaf 13 .ImageBasic)
+                    (.leaf 14 .ImageReadWrite))))
+              (.node 18
+                (.node 17
+                  (.leaf 15 .ImageMipmap)
+                  (.leaf 17 .Pipes))
+                (.node 19
+                  (.leaf 18 .Groups)
+                  (.node 20
+                    (.leaf 19 .DeviceEnqueue)
+                    (.leaf 20 .LiteralSampler))))))
+          (.node 32
+            (.node 27
+              (.node 23
+                (.node 22
+                  (.leaf 21 .AtomicStorage)
+                  (.leaf 22 .Int16))
+                (.node 24
+                  (.leaf 23 .TessellationPointSize)
+                  (.node 25
+                    (.leaf 24 .GeometryPointSize)
+                    (.leaf 25 .ImageGatherExtended))))
+              (.node 29
+                (.node 28
+                  (.leaf 27 .StorageImageMultisample)
+                  (.leaf 28 .UniformBufferArrayDynamicIndexing))
+                (.node 30
+                  (.leaf 29 .SampledImageArrayDynamicIndexing)
+                  (.node 31
+                    (.leaf 30 .StorageBufferArrayDynamicIndexing)
+                    (.leaf 31 .StorageImageArrayDynamicIndexing)))))
+            (.node 37
+              (.node 34
+                (.node 33
+                  (.leaf 32 .ClipDistance)
+                  (.leaf 33 .CullDistance))
+                (.node 35
+                  (.leaf 34 .ImageCubeArray)
+                  (.node 36
+                    (.leaf 35 .SampleRateShading)
+                    (.leaf 36 .ImageRect))))
+              (.node 39
+                (.node 38
+                  (.leaf 37 .SampledRect)
+                  (.leaf 38 .GenericPointer))
+                (.node 40
+                  (.leaf 39 .Int8)
+                  (.node 41
+                    (.leaf 40 .InputAttachment)
+                    (.leaf 41 .SparseResidency)))))))
+        (.node 62
+          (.node 52
+            (.node 47
+              (.node 44
+                (.node 43
+                  (.leaf 42 .MinLod)
+                  (.leaf 43 .Sampled1D))
+                (.node 45
+                  (.leaf 44 .Image1D)
+                  (.node 46
+                    (.leaf 45 .SampledCubeArray)
+                    (.leaf 46 .SampledBuffer))))
+              (.node 49
+                (.node 48
+                  (.leaf 47 .ImageBuffer)
+                  (.leaf 48 .ImageMSArray))
+                (.node 50
+                  (.leaf 49 .StorageImageExtendedFormats)
+                  (.node 51
+                    (.leaf 50 .ImageQuery)
+                    (.leaf 51 .DerivativeControl)))))
+            (.node 57
+              (.node 54
+                (.node 53
+                  (.leaf 52 .InterpolationFunction)
+                  (.leaf 53 .TransformFeedback))
+                (.node 55
+                  (.leaf 54 .GeometryStreams)
+                  (.node 56
+                    (.leaf 55 .StorageImageReadWithoutFormat)
+                    (.leaf 56 .StorageImageWriteWithoutFormat))))
+              (.node 59
+                (.node 58
+                  (.leaf 57 .MultiViewport)
+                  (.leaf 58 .SubgroupDispatch))
+                (.node 60
+                  (.leaf 59 .NamedBarrier)
+                  (.node 61
+                    (.leaf 60 .PipeStorage)
+                    (.leaf 61 .GroupNonUniform))))))
+          (.node 4165
+            (.node 67
+              (.node 64
+                (.node 63
+                  (.leaf 62 .GroupNonUniformVote)
+                  (.leaf 63 .GroupNonUniformArithmetic))
+                (.node 65
+                  (.leaf 64 .GroupNonUniformBallot)
+                  (.node 66
+                    (.leaf 65 .GroupNonUniformShuffle)
+                    (.leaf 66 .GroupNonUniformShuffleRelative))))
+              (.node 69
+                (.node 68
+                  (.leaf 67 .GroupNonUniformClustered)
+                  (.leaf 68 .GroupNonUniformQuad))
+                (.node 70
+                  (.leaf 69 .ShaderLayer)
+                  (.node 71
+                    (.leaf 70 .ShaderViewportIndex)
+                    (.leaf 71 .UniformDecoration)))))
+            (.node 4175
+              (.node 4167
+                (.node 4166
+                  (.leaf 4165 .CoreBuiltinsARM)
+                  (.leaf 4166 .TileImageColorReadAccessEXT))
+                (.node 4168
+                  (.leaf 4167 .TileImageDepthReadAccessEXT)
+                  (.node 4174
+                    (.leaf 4168 .TileImageStencilReadAccessEXT)
+                    (.leaf 4174 .TensorsARM))))
+              (.node 4201
+                (.node 4176
+                  (.leaf 4175 .StorageTensorArrayDynamicIndexingARM)
+                  (.node 4191
+                    (.leaf 4176 .StorageTensorArrayNonUniformIndexingARM)
+                    (.leaf 4191 .GraphARM)))
+                (.node 4212
+                  (.leaf 4201 .CooperativeMatrixLayoutsARM)
+                  (.node 4213
+                    (.leaf 4212 .Float8EXT)
+                    (.leaf 4213 .Float8CooperativeMatrixEXT))))))))
+      (.node 4498
+        (.node 4445
+          (.node 4430
+            (.node 4422
+              (.node 4230
+                (.node 4229
+                  (.leaf 4228 .Float6EXT)
+                  (.leaf 4229 .Float4EXT))
+                (.node 4231
+                  (.leaf 4230 .Float8UnsignedE8M0EXT)
+                  (.node 4232
+                    (.leaf 4231 .MXInt8EXT)
+                    (.leaf 4232 .BitcastExtractEXT))))
+              (.node 4427
+                (.node 4423
+                  (.leaf 4422 .FragmentShadingRateKHR)
+                  (.leaf 4423 .SubgroupBallotKHR))
+                (.node 4428
+                  (.leaf 4427 .DrawParameters)
+                  (.node 4429
+                    (.leaf 4428 .WorkgroupMemoryExplicitLayoutKHR)
+                    (.leaf 4429 .WorkgroupMemoryExplicitLayout8BitAccessKHR)))))
+            (.node 4436
+              (.node 4433
+                (.node 4431
+                  (.leaf 4430 .WorkgroupMemoryExplicitLayout16BitAccessKHR)
+                  (.leaf 4431 .SubgroupVoteKHR))
+                (.node 4434
+                  (.leaf 4433 .StorageBuffer16BitAccess)
+                  (.node 4435
+                    (.leaf 4434 .UniformAndStorageBuffer16BitAccess)
+                    (.leaf 4435 .StoragePushConstant16))))
+              (.node 4439
+                (.node 4437
+                  (.leaf 4436 .StorageInputOutput16)
+                  (.leaf 4437 .DeviceGroup))
+                (.node 4441
+                  (.leaf 4439 .MultiView)
+                  (.node 4442
+                    (.leaf 4441 .VariablePointersStorageBuffer)
+                    (.leaf 4442 .VariablePointers))))))
+          (.node 4471
+            (.node 4464
+              (.node 4448
+                (.node 4447
+                  (.leaf 4445 .AtomicStorageOps)
+                  (.leaf 4447 .SampleMaskPostDepthCoverage))
+                (.node 4449
+                  (.leaf 4448 .StorageBuffer8BitAccess)
+                  (.node 4450
+                    (.leaf 4449 .UniformAndStorageBuffer8BitAccess)
+                    (.leaf 4450 .StoragePushConstant8))))
+              (.node 4466
+                (.node 4465
+                  (.leaf 4464 .DenormPreserve)
+                  (.leaf 4465 .DenormFlushToZero))
+                (.node 4467
+                  (.leaf 4466 .SignedZeroInfNanPreserve)
+                  (.node 4468
+                    (.leaf 4467 .RoundingModeRTE)
+                    (.leaf 4468 .RoundingModeRTZ)))))
+            (.node 4484
+              (.node 4473
+                (.node 4472
+                  (.leaf 4471 .RayQueryProvisionalKHR)
+                  (.leaf 4472 .RayQueryKHR))
+                (.node 4478
+                  (.leaf 4473 .UntypedPointersKHR)
+                  (.node 4479
+                    (.leaf 4478 .RayTraversalPrimitiveCullingKHR)
+                    (.leaf 4479 .RayTracingKHR))))
+              (.node 4486
+                (.node 4485
+                  (.leaf 4484 .TextureSampleWeightedQCOM)
+                  (.leaf 4485 .TextureBoxFilterQCOM))
+                (.node 4495
+                  (.leaf 4486 .TextureBlockMatchQCOM)
+                  (.node 4496
+                    (.leaf 4495 .TileShadingQCOM)
+                    (.leaf 4496 .CooperativeMatrixConversionQCOM)))))))
+        (.node 5118
+          (.node 5013
+            (.node 4543
+              (.node 4506
+                (.node 4504
+                  (.leaf 4498 .TextureBlockMatch2QCOM)
+                  (.leaf 4504 .BFloat16MulAddQCOM))
+                (.node 4509
+                  (.leaf 4506 .SubgroupSizeQCOM)
+                  (.node 4539
+                    (.leaf 4509 .VectorImageOperationsQCOM)
+                    (.leaf 4539 .MultipleWaitQueuesQCOM))))
+              (.node 5008
+                (.node 4544
+                  (.leaf 4543 .ImageGatherLinearQCOM)
+                  (.leaf 4544 .ImageGatherExtendedModesQCOM))
+                (.node 5009
+                  (.leaf 5008 .Float16ImageAMD)
+                  (.node 5010
+                    (.leaf 5009 .ImageGatherBiasLodAMD)
+                    (.leaf 5010 .FragmentMaskAMD)))))
+            (.node 5087
+              (.node 5016
+                (.node 5015
+                  (.leaf 5013 .StencilExportEXT)
+                  (.leaf 5015 .ImageReadWriteLodAMD))
+                (.node 5055
+                  (.leaf 5016 .Int64ImageEXT)
+                  (.node 5067
+                    (.leaf 5055 .ShaderClockKHR)
+                    (.leaf 5067 .ShaderEnqueueAMDX))))
+              (.node 5114
+                (.node 5112
+                  (.leaf 5087 .QuadControlKHR)
+                  (.leaf 5112 .Int4TypeINTEL))
+                (.node 5116
+                  (.leaf 5114 .Int4CooperativeMatrixINTEL)
+                  (.node 5117
+                    (.leaf 5116 .BFloat16TypeKHR)
+                    (.leaf 5117 .BFloat16DotProductKHR))))))
+          (.node 5254
+            (.node 5181
+              (.node 5128
+                (.node 5120
+                  (.leaf 5118 .BFloat16CooperativeMatrixKHR)
+                  (.leaf 5120 .AbortKHR))
+                (.node 5146
+                  (.leaf 5128 .DescriptorHeapEXT)
+                  (.node 5156
+                    (.leaf 5146 .ConstantDataKHR)
+                    (.leaf 5156 .PoisonFreezeKHR))))
+              (.node 5192
+                (.node 5191
+                  (.leaf 5181 .WeakLinkageAMD)
+                  (.leaf 5191 .RayTracingMultiLevelAccelerationStructureAMDX))
+                (.node 5249
+                  (.leaf 5192 .RayQueryMultiLevelAccelerationStructureAMDX)
+                  (.node 5251
+                    (.leaf 5249 .SampleMaskOverrideCoverageNV)
+                    (.leaf 5251 .GeometryShaderPassthroughNV)))))
+            (.node 5266
+              (.node 5259
+                (.node 5255
+                  (.leaf 5254 .ShaderViewportIndexLayerEXT)
+                  (.leaf 5255 .ShaderViewportMaskNV))
+                (.node 5260
+                  (.leaf 5259 .ShaderStereoViewNV)
+                  (.node 5265
+                    (.leaf 5260 .PerViewAttributesNV)
+                    (.leaf 5265 .FragmentFullyCoveredEXT))))
+              (.node 5284
+                (.node 5282
+                  (.leaf 5266 .MeshShadingNV)
+                  (.node 5283
+                    (.leaf 5282 .ImageFootprintNV)
+                    (.leaf 5283 .MeshShadingEXT)))
+                (.node 5288
+                  (.leaf 5284 .FragmentBarycentricKHR)
+                  (.node 5291
+                    (.leaf 5288 .ComputeDerivativeGroupQuadsKHR)
+                    (.leaf 5291 .FragmentDensityEXT)))))))))
+    (.node 5886
+      (.node 5425
+        (.node 5353
+          (.node 5310
+            (.node 5305
+              (.node 5302
+                (.node 5301
+                  (.leaf 5297 .GroupNonUniformPartitionedEXT)
+                  (.leaf 5301 .ShaderNonUniform))
+                (.node 5303
+                  (.leaf 5302 .RuntimeDescriptorArray)
+                  (.node 5304
+                    (.leaf 5303 .InputAttachmentArrayDynamicIndexing)
+                    (.leaf 5304 .UniformTexelBufferArrayDynamicIndexing))))
+              (.node 5307
+                (.node 5306
+                  (.leaf 5305 .StorageTexelBufferArrayDynamicIndexing)
+                  (.leaf 5306 .UniformBufferArrayNonUniformIndexing))
+                (.node 5308
+                  (.leaf 5307 .SampledImageArrayNonUniformIndexing)
+                  (.node 5309
+                    (.leaf 5308 .StorageBufferArrayNonUniformIndexing)
+                    (.leaf 5309 .StorageImageArrayNonUniformIndexing)))))
+            (.node 5341
+              (.node 5312
+                (.node 5311
+                  (.leaf 5310 .InputAttachmentArrayNonUniformIndexing)
+                  (.leaf 5311 .UniformTexelBufferArrayNonUniformIndexing))
+                (.node 5336
+                  (.leaf 5312 .StorageTexelBufferArrayNonUniformIndexing)
+                  (.node 5340
+                    (.leaf 5336 .RayTracingPositionFetchKHR)
+                    (.leaf 5340 .RayTracingNV))))
+              (.node 5346
+                (.node 5345
+                  (.leaf 5341 .RayTracingMotionBlurNV)
+                  (.leaf 5345 .VulkanMemoryModel))
+                (.node 5347
+                  (.leaf 5346 .VulkanMemoryModelDeviceScope)
+                  (.node 5350
+                    (.leaf 5347 .PhysicalStorageBufferAddresses)
+                    (.leaf 5350 .ComputeDerivativeGroupLinearKHR))))))
+          (.node 5388
+            (.node 5378
+              (.node 5363
+                (.node 5357
+                  (.leaf 5353 .RayTracingProvisionalKHR)
+                  (.leaf 5357 .CooperativeMatrixNV))
+                (.node 5372
+                  (.leaf 5363 .FragmentShaderSampleInterlockEXT)
+                  (.node 5373
+                    (.leaf 5372 .FragmentShaderShadingRateInterlockEXT)
+                    (.leaf 5373 .ShaderSMBuiltinsNV))))
+              (.node 5380
+                (.node 5379
+                  (.leaf 5378 .FragmentShaderPixelInterlockEXT)
+                  (.leaf 5379 .DemoteToHelperInvocation))
+                (.node 5381
+                  (.leaf 5380 .DisplacementMicromapNV)
+                  (.node 5383
+                    (.leaf 5381 .RayTracingOpacityMicromapKHR)
+                    (.leaf 5383 .ShaderInvocationReorderNV)))))
+            (.node 5409
+              (.node 5391
+                (.node 5390
+                  (.leaf 5388 .ShaderInvocationReorderEXT)
+                  (.leaf 5390 .BindlessTextureNV))
+                (.node 5394
+                  (.leaf 5391 .RayQueryPositionFetchKHR)
+                  (.node 5404
+                    (.leaf 5394 .CooperativeVectorNV)
+                    (.leaf 5404 .AtomicFloat16VectorNV))))
+              (.node 5418
+                (.node 5414
+                  (.leaf 5409 .RayTracingDisplacementMicromapNV)
+                  (.leaf 5414 .RawAccessChainsNV))
+                (.node 5419
+                  (.leaf 5418 .RayTracingSpheresGeometryNV)
+                  (.node 5423
+                    (.leaf 5419 .RayTracingLinearSweptSpheresGeometryNV)
+                    (.leaf 5423 .PushConstantBanksNV)))))))
+        (.node 5582
+          (.node 5438
+            (.node 5432
+              (.node 5429
+                (.node 5426
+                  (.leaf 5425 .LongVectorEXT)
+                  (.leaf 5426 .Shader64BitIndexingEXT))
+                (.node 5430
+                  (.leaf 5429 .CooperativeMatrixConversionsEXT)
+                  (.node 5431
+                    (.leaf 5430 .CooperativeMatrixReductionsEXT)
+                    (.leaf 5431 .CooperativeMatrixConversionsNV))))
+              (.node 5434
+                (.node 5433
+                  (.leaf 5432 .CooperativeMatrixPerElementOperationsEXT)
+                  (.leaf 5433 .CooperativeMatrixTensorAddressingNV))
+                (.node 5435
+                  (.leaf 5434 .CooperativeMatrixBlockLoadsNV)
+                  (.node 5437
+                    (.leaf 5435 .CooperativeVectorTrainingNV)
+                    (.leaf 5437 .RayTracingClusterAccelerationStructureNV)))))
+            (.node 5455
+              (.node 5447
+                (.node 5439
+                  (.leaf 5438 .CooperativeMatrixGetCoordinateEXT)
+                  (.leaf 5439 .TensorAddressingNV))
+                (.node 5453
+                  (.leaf 5447 .CooperativeMatrixDecodeVectorNV)
+                  (.node 5454
+                    (.leaf 5453 .ShaderEarlyAndLateFragmentTestsEXT)
+                    (.leaf 5454 .CooperativeVectorEXT))))
+              (.node 5569
+                (.node 5568
+                  (.leaf 5455 .CooperativeVectorTrainingEXT)
+                  (.leaf 5568 .SubgroupShuffleINTEL))
+                (.node 5570
+                  (.leaf 5569 .SubgroupBufferBlockIOINTEL)
+                  (.node 5579
+                    (.leaf 5570 .SubgroupImageBlockIOINTEL)
+                    (.leaf 5579 .SubgroupImageMediaBlockIOINTEL))))))
+          (.node 5619
+            (.node 5606
+              (.node 5584
+                (.node 5583
+                  (.leaf 5582 .RoundToInfinityINTEL)
+                  (.leaf 5583 .FloatingPointModeINTEL))
+                (.node 5603
+                  (.leaf 5584 .IntegerFunctions2INTEL)
+                  (.node 5604
+                    (.leaf 5603 .FunctionPointersINTEL)
+                    (.leaf 5604 .IndirectReferencesINTEL))))
+              (.node 5613
+                (.node 5612
+                  (.leaf 5606 .AsmINTEL)
+                  (.leaf 5612 .AtomicFloat32MinMaxEXT))
+                (.node 5616
+                  (.leaf 5613 .AtomicFloat64MinMaxEXT)
+                  (.node 5617
+                    (.leaf 5616 .AtomicFloat16MinMaxEXT)
+                    (.leaf 5617 .VectorComputeINTEL)))))
+            (.node 5817
+              (.node 5696
+                (.node 5629
+                  (.leaf 5619 .VectorAnyINTEL)
+                  (.leaf 5629 .ExpectAssumeKHR))
+                (.node 5697
+                  (.leaf 5696 .SubgroupAvcMotionEstimationINTEL)
+                  (.node 5698
+                    (.leaf 5697 .SubgroupAvcMotionEstimationIntraINTEL)
+                    (.leaf 5698 .SubgroupAvcMotionEstimationChromaINTEL))))
+              (.node 5837
+                (.node 5821
+                  (.leaf 5817 .VariableLengthArrayINTEL)
+                  (.node 5824
+                    (.leaf 5821 .FunctionFloatControlINTEL)
+                    (.leaf 5824 .FPGAMemoryAttributesALTERA)))
+                (.node 5844
+                  (.leaf 5837 .FPFastMathModeINTEL)
+                  (.node 5845
+                    (.leaf 5844 .ArbitraryPrecisionIntegersALTERA)
+                    (.leaf 5845 .ArbitraryPrecisionFloatingPointALTERA))))))))
+      (.node 6162
+        (.node 6019
+          (.node 5920
+            (.node 5904
+              (.node 5892
+                (.node 5888
+                  (.leaf 5886 .UnstructuredLoopControlsINTEL)
+                  (.leaf 5888 .FPGALoopControlsALTERA))
+                (.node 5897
+                  (.leaf 5892 .KernelAttributesINTEL)
+                  (.node 5898
+                    (.leaf 5897 .FPGAKernelAttributesINTEL)
+                    (.leaf 5898 .FPGAMemoryAccessesALTERA))))
+              (.node 5908
+                (.node 5906
+                  (.leaf 5904 .FPGAClusterAttributesALTERA)
+                  (.leaf 5906 .LoopFuseALTERA))
+                (.node 5910
+                  (.leaf 5908 .FPGADSPControlALTERA)
+                  (.node 5916
+                    (.leaf 5910 .MemoryAccessAliasingINTEL)
+                    (.leaf 5916 .FPGAInvocationPipeliningAttributesALTERA)))))
+            (.node 5945
+              (.node 5935
+                (.node 5922
+                  (.leaf 5920 .FPGABufferLocationALTERA)
+                  (.leaf 5922 .ArbitraryPrecisionFixedPointALTERA))
+                (.node 5939
+                  (.leaf 5935 .USMStorageClassesALTERA)
+                  (.node 5943
+                    (.leaf 5939 .RuntimeAlignedAttributeALTERA)
+                    (.leaf 5943 .IOPipesALTERA))))
+              (.node 6016
+                (.node 5948
+                  (.leaf 5945 .BlockingPipesALTERA)
+                  (.leaf 5948 .FPGARegALTERA))
+                (.node 6017
+                  (.leaf 6016 .DotProductInputAll)
+                  (.node 6018
+                    (.leaf 6017 .DotProductInput4x8Bit)
+                    (.leaf 6018 .DotProductInput4x8BitPacked))))))
+          (.node 6034
+            (.node 6026
+              (.node 6022
+                (.node 6020
+                  (.leaf 6019 .DotProduct)
+                  (.leaf 6020 .RayCullMaskKHR))
+                (.node 6024
+                  (.leaf 6022 .CooperativeMatrixKHR)
+                  (.node 6025
+                    (.leaf 6024 .ReplicatedCompositesEXT)
+                    (.leaf 6025 .BitInstructions))))
+              (.node 6030
+                (.node 6029
+                  (.leaf 6026 .GroupNonUniformRotateKHR)
+                  (.leaf 6029 .FloatControls2))
+                (.node 6032
+                  (.leaf 6030 .FMAKHR)
+                  (.node 6033
+                    (.leaf 6032 .RayTracingOpacityMicromapExecutionModeKHR)
+                    (.leaf 6033 .AtomicFloat32AddEXT)))))
+            (.node 6115
+              (.node 6094
+                (.node 6089
+                  (.leaf 6034 .AtomicFloat64AddEXT)
+                  (.leaf 6089 .LongCompositesINTEL))
+                (.node 6095
+                  (.leaf 6094 .OptNoneEXT)
+                  (.node 6114
+                    (.leaf 6095 .AtomicFloat16AddEXT)
+                    (.leaf 6114 .DebugInfoModuleINTEL))))
+              (.node 6144
+                (.node 6141
+                  (.leaf 6115 .BFloat16ConversionINTEL)
+                  (.leaf 6141 .SplitBarrierEXT))
+                (.node 6150
+                  (.leaf 6144 .ArithmeticFenceEXT)
+                  (.node 6161
+                    (.leaf 6150 .FPGAClusterAttributesV2ALTERA)
+                    (.leaf 6161 .FPGAKernelAttributesv2INTEL)))))))
+        (.node 6245
+          (.node 6215
+            (.node 6187
+              (.node 6171
+                (.node 6169
+                  (.leaf 6162 .TaskSequenceALTERA)
+                  (.leaf 6169 .FPMaxErrorINTEL))
+                (.node 6174
+                  (.leaf 6171 .FPGALatencyControlALTERA)
+                  (.node 6185
+                    (.leaf 6174 .FPGAArgumentInterfacesALTERA)
+                    (.leaf 6185 .DeviceBarrierINTEL))))
+              (.node 6207
+                (.node 6189
+                  (.leaf 6187 .GlobalVariableHostAccessINTEL)
+                  (.leaf 6189 .GlobalVariableFPGADecorationsALTERA))
+                (.node 6209
+                  (.leaf 6207 .SubgroupBitcastShuffleINTEL)
+                  (.node 6210
+                    (.leaf 6209 .Float8MatrixMultiplyAccumulateINTEL)
+                    (.leaf 6210 .Float4MatrixMultiplyAccumulateINTEL)))))
+            (.node 6229
+              (.node 6220
+                (.node 6216
+                  (.leaf 6215 .FloatConversionsFToFINTEL)
+                  (.leaf 6216 .FloatConversionsFToSINTEL))
+                (.node 6226
+                  (.leaf 6220 .SubgroupBufferPrefetchINTEL)
+                  (.node 6228
+                    (.leaf 6226 .BFloat16ArithmeticEXT)
+                    (.leaf 6228 .Subgroup2DBlockIOINTEL))))
+              (.node 6236
+                (.node 6230
+                  (.leaf 6229 .Subgroup2DBlockTransformINTEL)
+                  (.leaf 6230 .Subgroup2DBlockTransposeINTEL))
+                (.node 6241
+                  (.leaf 6236 .SubgroupMatrixMultiplyAccumulateINTEL)
+                  (.node 6243
+                    (.leaf 6241 .TernaryBitwiseFunctionINTEL)
+                    (.leaf 6243 .UntypedVariableLengthArrayINTEL))))))
+          (.node 6400
+            (.node 6260
+              (.node 6255
+                (.node 6246
+                  (.leaf 6245 .SpecConditionalINTEL)
+                  (.leaf 6246 .FunctionVariantsINTEL))
+                (.node 6256
+                  (.leaf 6255 .AtomicBFloat16AddINTEL)
+                  (.node 6257
+                    (.leaf 6256 .AtomicBFloat16MinMaxINTEL)
+                    (.leaf 6257 .PredicatedIOINTEL))))
+              (.node 6262
+                (.node 6261
+                  (.leaf 6260 .AtomicInt16CompareExchangeINTEL)
+                  (.leaf 6261 .Int16AtomicsINTEL))
+                (.node 6265
+                  (.leaf 6262 .AtomicBFloat16LoadStoreINTEL)
+                  (.node 6266
+                    (.leaf 6265 .RoundedDivideSqrtINTEL)
+                    (.leaf 6266 .PauseINTEL)))))
+            (.node 6528
+              (.node 6427
+                (.node 6425
+                  (.leaf 6400 .GroupUniformArithmeticKHR)
+                  (.leaf 6425 .TensorFloat32RoundingINTEL))
+                (.node 6441
+                  (.leaf 6427 .MaskedGatherScatterINTEL)
+                  (.node 6460
+                    (.leaf 6441 .CacheControlsINTEL)
+                    (.leaf 6460 .RegisterLimitsINTEL))))
+              (.node 6914
+                (.node 6912
+                  (.leaf 6528 .BindlessImagesINTEL)
+                  (.node 6913
+                    (.leaf 6912 .DotProductFloat16AccFloat32VALVE)
+                    (.leaf 6913 .DotProductFloat16AccFloat16VALVE)))
+                (.node 6915
+                  (.leaf 6914 .DotProductBFloat16AccVALVE)
+                  (.node 7041
+                    (.leaf 6915 .DotProductFloat8AccFloat32VALVE)
+                    (.leaf 7041 .IntrinsicSAMSUNG))))))))))
 
-def ofWord? (w : UInt32) : Option Capability :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option Capability := byWord.find? w.toNat
 
-theorem candidate_toWord (x : Capability) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : Capability) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : Capability) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : Capability} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : Capability} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : Capability} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : Capability} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end Capability
 

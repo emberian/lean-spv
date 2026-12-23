@@ -214,11 +214,13 @@ of the pointer it goes through, so one storage buffer can hold a structure of 8-
 members, and a value written at one width can be read back at another. Multi-byte integers are little
 endian, as Vulkan requires. -/
 
-/-- One variable or descriptor binding. `none` bytes are uninitialized. -/
+/-- One variable or descriptor binding. `none` bytes are uninitialized. A buffer is read-only if no shader of the
+dispatch can write it, like push constants. Its contents are fixed then, and every load returns them. -/
 structure Buffer where
-  sc      : StorageClass
-  binding : Nat
-  bytes   : List (Option (BitVec 8))
+  sc       : StorageClass
+  binding  : Nat
+  bytes    : List (Option (BitVec 8))
+  readOnly : Bool := false
   deriving DecidableEq, Repr, Inhabited
 
 abbrev Mem := List Buffer
@@ -251,11 +253,11 @@ def elemBytes (ty : ElemTy) : Option (BitVec 64) → List (Option (BitVec 8))
 
 /-- A buffer holding an array of `ty`. -/
 def Buffer.ofWords (sc : StorageClass) (binding : Nat) (ty : ElemTy)
-    (cells : List (Option (BitVec 64))) : Buffer := ⟨sc, binding, cells.flatMap (elemBytes ty)⟩
+    (cells : List (Option (BitVec 64))) : Buffer := ⟨sc, binding, cells.flatMap (elemBytes ty), false⟩
 
-/-- Store `v` as a `ty` at byte `off`. -/
+/-- Store `v` as a `ty` at byte `off`; a read-only buffer stays as it is. -/
 def Buffer.store (b : Buffer) (off : Nat) (ty : ElemTy) (v : BitVec 64) : Buffer :=
-  { b with bytes := splice b.bytes off (leBytes ty.bytes v) }
+  { b with bytes := if b.readOnly then b.bytes else splice b.bytes off (leBytes ty.bytes v) }
 
 /-! ### Device addresses
 
@@ -301,8 +303,8 @@ def set (m : Mem) (p : Ptr) (v : BitVec 64) : Mem :=
   m.map fun b => if isAt p b then b.store p.offset p.ty v else b
 
 def write (m : Mem) (p : Ptr) (v : BitVec 64) : Res Mem := do
-  let _ ← m.resolve p
-  .ok (m.set p v)
+  let b ← m.resolve p
+  if b.readOnly then .ub .illTyped else .ok (m.set p v)
 
 end Mem
 

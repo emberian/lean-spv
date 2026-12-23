@@ -86,8 +86,8 @@ structure Emits (prog : Prog) (th : Thread) (rv : Oracle) (es : List LaneEvent) 
   bar   : wgPoint prog (here th) = true → ∃ e, barrierAt prog (here th) = some e ∧ es = [e] ∧ isWgBarrier e.kind = true
   other : wgPoint prog (here th) = false → ∀ e ∈ es, isWgBarrier e.kind = false
 
-theorem resolve_class {M : Mem} (hM : sharedOnly M = true) {p : Ptr} {b : Buffer} (h : M.resolve p = .ok b) :
-    (SemClass.ofStorage? p.sc).isSome = true := by
+theorem resolve_shared {M : Mem} (hM : sharedOnly M = true) {p : Ptr} {b : Buffer} (h : M.resolve p = .ok b) :
+    b.readOnly = false ∧ (SemClass.ofStorage? p.sc).isSome = true := by
   unfold Mem.resolve Mem.at? at h
   split at h
   · cases h
@@ -96,8 +96,12 @@ theorem resolve_class {M : Mem} (hM : sharedOnly M = true) {p : Ptr} {b : Buffer
     · cases hb
     · have h1 := List.find?_some hb
       have h2 := List.all_eq_true.mp hM b' (List.mem_of_find?_eq_some hb)
-      simp only [Mem.isAt, Bool.and_eq_true, beq_iff_eq] at h1 h2
-      rw [← h1.1]; exact h2.2
+      simp only [Mem.isAt, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h1 h2
+      split at h
+      · cases h
+      · split at h
+        · cases h; exact ⟨h2.1.1, h1.1 ▸ h2.2⟩
+        · cases h
 
 theorem trunc_lt (ty : ElemTy) (v : BitVec 64) : (ty.trunc v).toNat < 2 ^ (8 * ty.bytes) := by
   cases ty <;> simp only [ElemTy.trunc, ElemTy.bits, ElemTy.bytes, BitVec.toNat_setWidth] <;> omega
@@ -169,6 +173,7 @@ theorem laneF_emits {prog : Prog} (hp : steady prog = true) {M : Mem} (hM : shar
         rename_i hpr
         simp only [loadCell, hpr, Bool.false_eq_true, ite_false, Res.bind_eq_ok] at g3
         obtain ⟨b', g5, g6⟩ := g3
+        rw [ite_eq_right (by simp [(resolve_shared hM g5).1])] at g6
         cases g6
         simp only [Instr.steady, Bool.and_eq_true, Bool.not_eq_true'] at hi
         have hq : loadPtr prog th = some q := by
@@ -179,7 +184,7 @@ theorem laneF_emits {prog : Prog} (hp : steady prog = true) {M : Mem} (hM : shar
           subst he
           simp only [Legal, laneEvent, hi.1]
           refine ⟨hi.2, ?_, rfl, fun h => (by cases h)⟩
-          have hc := resolve_class hM g5
+          have hc := (resolve_shared hM g5).2
           have hv := trunc_lt q.ty (BitVec.ofNat 64 rv)
           have h0 : 0 < 2 ^ (8 * q.ty.bytes) := Nat.two_pow_pos _
           simp only [accessOk, MemEvent.width, MemEvent.readVal, MemEvent.writtenVal, MemEvent.semClass?, MemEvent.loc,
@@ -216,7 +221,7 @@ theorem laneF_emits {prog : Prog} (hp : steady prog = true) {M : Mem} (hM : shar
           subst he
           simp only [Legal, laneEvent, hi.1]
           refine ⟨hi.2, ?_, rfl, fun h => (by cases h)⟩
-          have hc := resolve_class hM g7
+          have hc := (resolve_shared hM g7).2
           have hv := toCell_lt g4
           have h0 : 0 < 2 ^ (8 * q.ty.bytes) := Nat.two_pow_pos _
           simp only [accessOk, MemEvent.width, MemEvent.readVal, MemEvent.writtenVal, MemEvent.semClass?, MemEvent.loc,
@@ -456,8 +461,8 @@ theorem next_evs (W : World D) (S : Fin D.numWg → Fin D.sgPerWg → Part D) (a
     (W.next S).evs a = W.evs a ++ newEvs S a := by
   simp only [World.evs, World.next, newEvs]
   split
-  · rename_i h; simp only [h, lane_events_append]
-  · rename_i h; simp only [h, List.append_nil]
+  · simp only [lane_events_append]
+  · simp only [List.append_nil]
 
 /-- What an invocation does in an instant: nothing, or a step of its run at the place `y` of its subgroup. -/
 theorem lane_part (hp : steady D.prog = true) (hM : sharedOnly M = true) {β : Cell → Nat}
@@ -825,8 +830,12 @@ theorem Good.finish {σ : Fin D.numWg → List (Dyn × Nat)} (hs : Scheduled D M
         · exact absurd ⟨a, hx⟩ hr⟩
 
 theorem sharedOnly_shape {M' : Mem} (h : SameShape M' M) (hM : sharedOnly M' = true) : sharedOnly M = true := by
-  have key : ∀ m : Mem, sharedOnly m = (m.map bufShape).all fun s => !s.1.isInvocationPrivate && (SemClass.ofStorage? s.1).isSome := by
-    intro m; simp only [sharedOnly, List.all_map]; rfl
+  have key : ∀ m : Mem, sharedOnly m = (m.map bufShape).all fun s => !s.2.2.2.isSome && !s.1.isInvocationPrivate && (SemClass.ofStorage? s.1).isSome := by
+    intro m
+    simp only [sharedOnly, List.all_map]
+    congr 1; funext b
+    obtain ⟨sc, i, bs, r⟩ := b
+    cases r <;> rfl
   rw [key] at hM ⊢
   rw [← show M'.map bufShape = M.map bufShape from h]; exact hM
 
@@ -862,7 +871,7 @@ theorem exists_exec {σ : Fin D.numWg → List (Dyn × Nat)} (hs : Scheduled D M
     events := h1.events, refs := h1.refs, layout := h1.layout, ssw := h1.ssw, chains := h2
     init := fun b hb hp => by
       have := List.all_eq_true.mp hs.shared b hb
-      rw [hp] at this; cases this
+      simp [hp] at this
     consistent := h4 }
   obtain ⟨R', -, -, -, -, h5⟩ := vulkanDispatch_mono (lockstep_weakensTo pol) he
   exact ⟨R', ex, h5⟩

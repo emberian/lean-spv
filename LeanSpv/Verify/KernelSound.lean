@@ -1,12 +1,12 @@
-import LeanSpv.Binary.Vulkan
+import LeanSpv.Binary.ValidateComplete
 import LeanSpv.Lift.LiftModule
 import LeanSpv.Verify.Epochs
 
 /-!
 # From a `.spv` binary to theorems about its executions (`LeanSpv.Verify.KernelSound`)
 
-`compile` takes the words of a binary through the decoder, the validator of the Vulkan environment, the check
-of SSA form and structured control flow, and the lifter. It evaluates in the kernel, so `compile ws = some …`
+`compile` takes the words of a binary through the decoder, the complete validator (`validateVulkanComplete`) and the
+lifter. It evaluates in the kernel, so `compile ws = some …`
 is a theorem about the binary itself.
 
 `Certified` is what remains to be shown of a dispatch of the lifted program. Every condition is about one
@@ -30,18 +30,16 @@ structure Compiled where
 
 def compile (ws : Array UInt32) : Option Compiled := do
   let m ← (decodeWords ws).toOption
-  let v ← (validateVulkan m).toOption
-  let _ ← (checkSsaAndCfg v).toOption
-  let k ← (lift v).toOption
-  some ⟨m, v, k⟩
+  let r ← (validateVulkanComplete m).toOption
+  let k ← (lift r.view).toOption
+  some ⟨m, r.view, k⟩
 
 /-- What `compile` has checked. -/
 structure Compiled.Ok (ws : Array UInt32) (c : Compiled) : Prop where
   decoded : decodeWords ws = .ok c.module
-  accepted : validateVulkan c.module = .ok c.view
-  valid   : ValidVulkanView c.module c.view
-  /-- Structured control flow and SSA form of every function with a body. -/
-  shape   : ∀ f ∈ c.view.functions, f.blocks ≠ [] → StructurallyValid (ofFunction f) ∧ SsaValid c.view f
+  accepted : validateVulkanComplete c.module = .ok ⟨c.module, c.view, .ofView c.view⟩
+  /-- Every rule of the complete validator: layout, structured control flow, SSA form, types, interfaces. -/
+  valid   : ValidVulkanComplete c.module c.view
   lifted  : lift c.view = .ok c.kernel
 
 theorem compile_ok {ws : Array UInt32} {c : Compiled} (h : compile ws = some c) : c.Ok ws := by
@@ -51,9 +49,14 @@ theorem compile_ok {ws : Array UInt32} {c : Compiled} (h : compile ws = some c) 
     | ok b => cases hx; rfl
     | error e => cases hx
   simp only [compile, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-  obtain ⟨m, h1, v, h2, u, h3, k, h4, h5⟩ := h
-  cases h5
-  exact ⟨opt h1, opt h2, validateVulkan_sound (opt h2), (checkSsaAndCfg_sound (opt h3)).2, opt h4⟩
+  obtain ⟨m, h1, r, h2, k, h3, h4⟩ := h
+  cases h4
+  have h2' := opt h2
+  obtain ⟨h5, h6, h7⟩ := validateVulkanComplete_sound h2'
+  obtain ⟨m', v, Γ⟩ := r
+  dsimp only at h5 h6 h7 h3
+  subst h5 h6
+  exact ⟨opt h1, h2', h7, opt h3⟩
 
 /-- The parts of a lifted kernel that determine its dispatches. -/
 structure Entry where
@@ -70,7 +73,7 @@ def _root_.LeanSpv.Lift.LiftedKernel.entry (k : LiftedKernel) : Entry :=
   ⟨k.prog, k.consts, k.builtIns.map fun r => (r.reg, r.var, r.comp), k.localSize,
     k.buffers.map fun b => (b.sc, b.index, b.set, b.binding)⟩
 
-/-- `ws` is a valid Vulkan compute module, and `e` is its entry point. -/
+/-- `ws` is a Vulkan compute module that satisfies every rule of the complete validator, and `e` is its entry point. -/
 def CompilesTo (ws : Array UInt32) (e : Entry) : Prop := ∃ c : Compiled, c.Ok ws ∧ c.kernel.entry = e
 
 theorem compilesTo {ws : Array UInt32} {e : Entry} (h : (compile ws).map (·.kernel.entry) = some e) :
@@ -78,6 +81,12 @@ theorem compilesTo {ws : Array UInt32} {e : Entry} (h : (compile ws).map (·.ker
   rw [Option.map_eq_some_iff] at h
   obtain ⟨c, h1, h2⟩ := h
   exact ⟨c, compile_ok h1, h2⟩
+
+/-- A binary with a compiled entry point is valid. -/
+theorem CompilesTo.valid {ws : Array UInt32} {e : Entry} (h : CompilesTo ws e) :
+    ∃ m v, decodeWords ws = .ok m ∧ validateVulkanComplete m = .ok ⟨m, v, .ofView v⟩ ∧ ValidVulkanComplete m v :=
+  let ⟨c, hc, _⟩ := h
+  ⟨c.module, c.view, hc.decoded, hc.accepted, hc.valid⟩
 
 /-- Registers of an invocation of a dispatch of `numWg` workgroups in a row. -/
 def Entry.regs (e : Entry) (sgSize w g t : Nat) : List (Id × Value) :=
@@ -151,14 +160,12 @@ theorem Certified.raceFree (h : Certified D M dec part O) {pol : SimtStepPolicy}
   have := epoch_disjoint_dispatch_raceFree_and_deterministic he hb.1 ((h.owned_runs he).disjoint he.staged h.barriers)
   exact ⟨this.1, this.2.1⟩
 
-/-- **A binary whose dispatch is certified is safe.** The binary passes the Vulkan validator, and its control
-flow is structured and in SSA form. Under every subgroup model, no subgroup execution of the
+/-- **A binary whose dispatch is certified is safe.** The binary passes the complete validator. Under every subgroup model, no subgroup execution of the
 dispatch is undefined, no consistent execution has a data race, and in each a read returns the value of the
 last write in an earlier epoch. -/
 theorem kernel_sound {ws : Array UInt32} {en : Entry} (hc : CompilesTo ws en) (hp : D.prog = en.prog)
     (h : Certified D M dec part O) :
-    (∃ m v, decodeWords ws = .ok m ∧ ValidVulkanView m v ∧
-      (∀ f ∈ v.functions, f.blocks ≠ [] → StructurallyValid (ofFunction f) ∧ SsaValid v f) ∧
+    (∃ m v, decodeWords ws = .ok m ∧ ValidVulkanComplete m v ∧
       ∃ k, lift v = .ok k ∧ D.prog = k.prog) ∧
     (∀ pol (w : Fin D.numWg) (g : Fin D.sgPerWg), Safe pol (D.env w g) D.prog (D.start w g)) ∧
     ∀ {pol : SimtStepPolicy} {R : D.Runs} {ex : Memory.Exec}, VulkanDispatchExec pol D R ex →
@@ -169,13 +176,14 @@ theorem kernel_sound {ws : Array UInt32} {en : Entry} (hc : CompilesTo ws en) (h
           D.stage R r < D.stage R w' ∨ ex.po r w') →
         (ex.ev r).readVal = (ex.ev w).writtenVal := by
   obtain ⟨c, hok, he⟩ := hc
-  refine ⟨⟨c.module, c.view, hok.decoded, hok.valid, hok.shape, c.kernel, hok.lifted, ?_⟩, h.safe, fun hx => ?_⟩
+  refine ⟨⟨c.module, c.view, hok.decoded, hok.valid, c.kernel, hok.lifted, ?_⟩, h.safe, fun hx => ?_⟩
   · rw [hp, ← he]; rfl
   · have hb := h.barriers
     simp only [fullBarriers, Bool.and_eq_true] at hb
     exact epoch_disjoint_dispatch_raceFree_and_deterministic hx hb.1 ((h.owned_runs hx).disjoint hx.staged h.barriers)
 
 #leanspv_verify_axioms compile_ok
+#leanspv_verify_axioms CompilesTo.valid
 #leanspv_verify_axioms Certified.runs
 #leanspv_verify_axioms kernel_sound
 

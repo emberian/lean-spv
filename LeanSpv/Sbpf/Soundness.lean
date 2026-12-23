@@ -36,8 +36,8 @@ def initState (p : SbpfCfgProg) (g : Nat) (c : Cells) : State 32 :=
   init (compileSbpfWave32 p) (fun _ => true) (fun u => (sbpfInterface p).regs (builtins g u)) (ssbo c)
 
 theorem compileSbpf_structured {p : SbpfCfgProg} (h : p.WellFormed) :
-    Cfg.checkStructuredCfg (compileSbpfWave32 p) = true := by
-  rw [← (compile_shape p).checkStructuredCfg]; exact h.structured
+    Cfg.checkStructuredCfgFast (compileSbpfWave32 p) = true := by
+  rw [← (compile_shape p).checkStructuredCfgFast]; exact h.structured
 
 theorem lanes_disjoint (p : SbpfCfgProg) (g : Nat) (u v : Fin 32) (i : Nat) (h : u ≠ v)
     (hi : owns p g u i = true) : owns p g v i = false :=

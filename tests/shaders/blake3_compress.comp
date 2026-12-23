@@ -1,9 +1,8 @@
 #version 460
 #extension GL_EXT_control_flow_attributes : require
 
-// One BLAKE3 compression per invocation. `rotr32`, `G`, `ROUND7` and `blake3_rounds` are those of the LtHash shader
-// (emberdancer, src/ballet/gpu/blake3_lthash.comp), without the `do … while (false)` around the two macros. Input i is 28 words: chaining value,
-// message block, counter (low, high), block length, flags. Output i is the whole 16-word state after the feed-forward.
+// One BLAKE3 compression per invocation. `rotr32`, `G`, `ROUND7` and `blake3_rounds` are copied verbatim from the LtHash
+// shader (emberdancer, src/ballet/gpu/blake3_lthash.comp). Input i is 28 words: chaining value, message block, counter (low, high), block length, flags. Output i is the whole 16-word state after the feed-forward.
 layout(local_size_x = 32) in;
 layout(std430, binding = 0) readonly buffer In  { uint x[]; };
 layout(std430, binding = 1) writeonly buffer Out { uint y[]; };
@@ -18,7 +17,7 @@ uint rotr32(uint x, uint n) {
 }
 
 #define G(s0, s1, s2, s3, mx, my) \
-    { \
+    do { \
         s0 = s0 + s1 + (mx); \
         s3 = rotr32(s3 ^ s0, 16u); \
         s2 = s2 + s3; \
@@ -27,10 +26,10 @@ uint rotr32(uint x, uint n) {
         s3 = rotr32(s3 ^ s0, 8u); \
         s2 = s2 + s3; \
         s1 = rotr32(s1 ^ s2, 7u); \
-    }
+    } while (false)
 
 #define ROUND7(s, m0,m1,m2,m3,m4,m5,m6,m7,m8,m9,m10,m11,m12,m13,m14,m15) \
-    { \
+    do { \
         G(s[0], s[4], s[ 8], s[12], m0,  m1); \
         G(s[1], s[5], s[ 9], s[13], m2,  m3); \
         G(s[2], s[6], s[10], s[14], m4,  m5); \
@@ -39,7 +38,7 @@ uint rotr32(uint x, uint n) {
         G(s[1], s[6], s[11], s[12], m10, m11); \
         G(s[2], s[7], s[ 8], s[13], m12, m13); \
         G(s[3], s[4], s[ 9], s[14], m14, m15); \
-    }
+    } while (false)
 
 void blake3_rounds(inout uint s[16], uint m[16]) {
     ROUND7(s, m[ 0],m[ 1],m[ 2],m[ 3],m[ 4],m[ 5],m[ 6],m[ 7],m[ 8],m[ 9],m[10],m[11],m[12],m[13],m[14],m[15]);

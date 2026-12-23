@@ -48,8 +48,8 @@ any subgroup size, any SIMT-Step policy and any consistent execution, of which t
 undefined behaviour and no data race, and the record of each lane describes the final state of the flat run. -/
 theorem compileFlatSbpfBytes_vulkan_refines_flat {p : FlatSbpfProg} (hv : p.Verified) {opts : Options}
     {bs : ByteArray} (h : compileFlatSbpfBytes p opts = .ok bs) :
-    ∃ m v k, decodeBytes bs = .ok (.little, m) ∧ validateVulkan m = .ok v ∧ ValidVulkanView m v ∧
-      (∀ f ∈ v.functions, f.blocks ≠ [] → Cfg.StructurallyValid (Cfg.ofFunction f) ∧ Lift.SsaValid v f) ∧ Lift.lift v = .ok k ∧
+    ∃ m v k, decodeBytes bs = .ok (.little, m) ∧ validateVulkanComplete m = .ok ⟨m, v, .ofView v⟩ ∧
+      ValidVulkanComplete m v ∧ Lift.lift v = .ok k ∧
       ∀ (numWg n : Nat) (inputs : Nat → Nat → SbpfInit) (c : Cells), 0 < n → Loads p.structured numWg inputs c →
         let D := rowDispatch k numWg n c
         (∀ pol (w : Fin D.numWg) (g : Fin D.sgPerWg), Safe pol (D.env w g) D.prog (D.start w g)) ∧
@@ -69,8 +69,8 @@ theorem compileFlatSbpfBytes_vulkan_refines_flat {p : FlatSbpfProg} (hv : p.Veri
   have hsize : p.inline.code.size < 2 ^ 31 := by
     have := hf.code
     rw [FlatSbpfProg.inline_size]; simp only [FlatSbpfProg.maxCode] at this; omega
-  obtain ⟨m, v, k, h1, h2, h3, h4, h5, -, h6⟩ := compileSbpfBytes_vulkan_refines_sbpf hrun h
-  refine ⟨m, v, k, h1, h2, h3, h4, h5, fun numWg n inputs c hn hi => ⟨(h6 numWg n inputs c hn hi).1, (h6 numWg n inputs c hn hi).2.1, fun hex => ?_⟩⟩
+  obtain ⟨m, v, k, h1, h2, h3, h5, -, h6⟩ := compileSbpfBytes_vulkan_refines_sbpf hrun h
+  refine ⟨m, v, k, h1, h2, h3, h5, fun numWg n inputs c hn hi => ⟨(h6 numWg n inputs c hn hi).1, (h6 numWg n inputs c hn hi).2.1, fun hex => ?_⟩⟩
   obtain ⟨r1, r2, r3, -⟩ := (h6 numWg n inputs c hn hi).2.2 hex
   refine ⟨r1, r2, fun w hw u hu' => ?_⟩
   have hc := FlatSbpfProg.inline_refines hv hf (inputs w u)
@@ -96,10 +96,10 @@ theorem compileFlatSbpfBytes_vulkan_refines_flat {p : FlatSbpfProg} (hv : p.Veri
 SIMT-Step policy. -/
 theorem compileFlatSbpfBytes_inhabited {p : FlatSbpfProg} (hv : p.Verified) {opts : Options} {bs : ByteArray}
     (h : compileFlatSbpfBytes p opts = .ok bs) :
-    ∃ m v k, decodeBytes bs = .ok (.little, m) ∧ validateVulkan m = .ok v ∧ Lift.lift v = .ok k ∧
+    ∃ m v k, decodeBytes bs = .ok (.little, m) ∧ validateVulkanComplete m = .ok ⟨m, v, .ofView v⟩ ∧ Lift.lift v = .ok k ∧
       ∀ (numWg n : Nat) (inputs : Nat → Nat → SbpfInit) (c : Cells), 0 < n → Loads p.structured numWg inputs c →
         ∀ pol, ∃ R ex, VulkanDispatchExec pol (rowDispatch k numWg n c) R ex :=
-  let ⟨m, v, k, h1, h2, _, _, h4, h5⟩ := compileFlatSbpfBytes_vulkan_refines_flat hv h
+  let ⟨m, v, k, h1, h2, _, h4, h5⟩ := compileFlatSbpfBytes_vulkan_refines_flat hv h
   ⟨m, v, k, h1, h2, h4, fun numWg n inputs c hn hi => (h5 numWg n inputs c hn hi).2.1⟩
 
 #leanspv_verify_axioms compileFlatSbpfBytes_vulkan_refines_flat

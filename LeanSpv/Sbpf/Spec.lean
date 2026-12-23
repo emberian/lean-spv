@@ -1,4 +1,4 @@
-import LeanSpv.Cfg.StructuredCfg
+import LeanSpv.Cfg.FastSound
 
 /-!
 # An sBPF compute machine (`LeanSpv.Sbpf.Spec`)

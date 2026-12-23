@@ -476,15 +476,16 @@ abbrev Proto := EventKind × Access
 of the value, however wide it is. -/
 abbrev Oracle := Nat
 
-/-- Load through `p`: the value, from the lane's own memory, shared memory or the oracle. -/
+/-- Load through `p`: the value, from the lane's own memory, shared memory or the oracle. Even free loads return the
+contents of read-only memory. -/
 def loadCell (mode : MemMode) (rv : Oracle) (th : Thread) (mem : Mem) (p : Ptr) :
     Res (BitVec 64) :=
   if p.isPrivate then th.priv.read p
   else match mode with
     | .sc => mem.read p
     | .free => do
-      let _ ← mem.resolve p
-      .ok (p.ty.trunc (BitVec.ofNat 64 rv))
+      let b ← mem.resolve p
+      if b.readOnly then mem.read p else .ok (p.ty.trunc (BitVec.ofNat 64 rv))
 
 def readEvent (p : Ptr) (v : BitVec 64) (acc : Access) : List Proto :=
   if p.isPrivate then [] else [(.read p.loc p.ty.bytes ⟨v⟩ acc.atomic, acc)]

@@ -358,263 +358,180 @@ def toWord : GlslStd450Op → UInt32
   | .NMax => 80
   | .NClamp => 81
 
-/-- Binary search for the only constructor that can carry `w`. -/
-def candidate (w : UInt32) : GlslStd450Op :=
-  if w < 41 then
-    if w < 21 then
-      if w < 11 then
-        if w < 6 then
-          if w < 3 then
-            if w < 2 then
-              .Round
-            else
-              .RoundEven
-          else
-            if w < 4 then
-              .Trunc
-            else
-              if w < 5 then
-                .FAbs
-              else
-                .SAbs
-        else
-          if w < 8 then
-            if w < 7 then
-              .FSign
-            else
-              .SSign
-          else
-            if w < 9 then
-              .Floor
-            else
-              if w < 10 then
-                .Ceil
-              else
-                .Fract
-      else
-        if w < 16 then
-          if w < 13 then
-            if w < 12 then
-              .Radians
-            else
-              .Degrees
-          else
-            if w < 14 then
-              .Sin
-            else
-              if w < 15 then
-                .Cos
-              else
-                .Tan
-        else
-          if w < 18 then
-            if w < 17 then
-              .Asin
-            else
-              .Acos
-          else
-            if w < 19 then
-              .Atan
-            else
-              if w < 20 then
-                .Sinh
-              else
-                .Cosh
-    else
-      if w < 31 then
-        if w < 26 then
-          if w < 23 then
-            if w < 22 then
-              .Tanh
-            else
-              .Asinh
-          else
-            if w < 24 then
-              .Acosh
-            else
-              if w < 25 then
-                .Atanh
-              else
-                .Atan2
-        else
-          if w < 28 then
-            if w < 27 then
-              .Pow
-            else
-              .Exp
-          else
-            if w < 29 then
-              .Log
-            else
-              if w < 30 then
-                .Exp2
-              else
-                .Log2
-      else
-        if w < 36 then
-          if w < 33 then
-            if w < 32 then
-              .Sqrt
-            else
-              .InverseSqrt
-          else
-            if w < 34 then
-              .Determinant
-            else
-              if w < 35 then
-                .MatrixInverse
-              else
-                .Modf
-        else
-          if w < 38 then
-            if w < 37 then
-              .ModfStruct
-            else
-              .FMin
-          else
-            if w < 39 then
-              .UMin
-            else
-              if w < 40 then
-                .SMin
-              else
-                .FMax
-  else
-    if w < 61 then
-      if w < 51 then
-        if w < 46 then
-          if w < 43 then
-            if w < 42 then
-              .UMax
-            else
-              .SMax
-          else
-            if w < 44 then
-              .FClamp
-            else
-              if w < 45 then
-                .UClamp
-              else
-                .SClamp
-        else
-          if w < 48 then
-            if w < 47 then
-              .FMix
-            else
-              .IMix
-          else
-            if w < 49 then
-              .Step
-            else
-              if w < 50 then
-                .SmoothStep
-              else
-                .Fma
-      else
-        if w < 56 then
-          if w < 53 then
-            if w < 52 then
-              .Frexp
-            else
-              .FrexpStruct
-          else
-            if w < 54 then
-              .Ldexp
-            else
-              if w < 55 then
-                .PackSnorm4x8
-              else
-                .PackUnorm4x8
-        else
-          if w < 58 then
-            if w < 57 then
-              .PackSnorm2x16
-            else
-              .PackUnorm2x16
-          else
-            if w < 59 then
-              .PackHalf2x16
-            else
-              if w < 60 then
-                .PackDouble2x32
-              else
-                .UnpackSnorm2x16
-    else
-      if w < 71 then
-        if w < 66 then
-          if w < 63 then
-            if w < 62 then
-              .UnpackUnorm2x16
-            else
-              .UnpackHalf2x16
-          else
-            if w < 64 then
-              .UnpackSnorm4x8
-            else
-              if w < 65 then
-                .UnpackUnorm4x8
-              else
-                .UnpackDouble2x32
-        else
-          if w < 68 then
-            if w < 67 then
-              .Length
-            else
-              .Distance
-          else
-            if w < 69 then
-              .Cross
-            else
-              if w < 70 then
-                .Normalize
-              else
-                .FaceForward
-      else
-        if w < 76 then
-          if w < 73 then
-            if w < 72 then
-              .Reflect
-            else
-              .Refract
-          else
-            if w < 74 then
-              .FindILsb
-            else
-              if w < 75 then
-                .FindSMsb
-              else
-                .FindUMsb
-        else
-          if w < 79 then
-            if w < 77 then
-              .InterpolateAtCentroid
-            else
-              if w < 78 then
-                .InterpolateAtSample
-              else
-                .InterpolateAtOffset
-          else
-            if w < 80 then
-              .NMin
-            else
-              if w < 81 then
-                .NMax
-              else
-                .NClamp
+/-- The constructors by value. -/
+def byWord : Core.WordTree GlslStd450Op :=
+  (.node 41
+    (.node 21
+      (.node 11
+        (.node 6
+          (.node 3
+            (.node 2
+              (.leaf 1 .Round)
+              (.leaf 2 .RoundEven))
+            (.node 4
+              (.leaf 3 .Trunc)
+              (.node 5
+                (.leaf 4 .FAbs)
+                (.leaf 5 .SAbs))))
+          (.node 8
+            (.node 7
+              (.leaf 6 .FSign)
+              (.leaf 7 .SSign))
+            (.node 9
+              (.leaf 8 .Floor)
+              (.node 10
+                (.leaf 9 .Ceil)
+                (.leaf 10 .Fract)))))
+        (.node 16
+          (.node 13
+            (.node 12
+              (.leaf 11 .Radians)
+              (.leaf 12 .Degrees))
+            (.node 14
+              (.leaf 13 .Sin)
+              (.node 15
+                (.leaf 14 .Cos)
+                (.leaf 15 .Tan))))
+          (.node 18
+            (.node 17
+              (.leaf 16 .Asin)
+              (.leaf 17 .Acos))
+            (.node 19
+              (.leaf 18 .Atan)
+              (.node 20
+                (.leaf 19 .Sinh)
+                (.leaf 20 .Cosh))))))
+      (.node 31
+        (.node 26
+          (.node 23
+            (.node 22
+              (.leaf 21 .Tanh)
+              (.leaf 22 .Asinh))
+            (.node 24
+              (.leaf 23 .Acosh)
+              (.node 25
+                (.leaf 24 .Atanh)
+                (.leaf 25 .Atan2))))
+          (.node 28
+            (.node 27
+              (.leaf 26 .Pow)
+              (.leaf 27 .Exp))
+            (.node 29
+              (.leaf 28 .Log)
+              (.node 30
+                (.leaf 29 .Exp2)
+                (.leaf 30 .Log2)))))
+        (.node 36
+          (.node 33
+            (.node 32
+              (.leaf 31 .Sqrt)
+              (.leaf 32 .InverseSqrt))
+            (.node 34
+              (.leaf 33 .Determinant)
+              (.node 35
+                (.leaf 34 .MatrixInverse)
+                (.leaf 35 .Modf))))
+          (.node 38
+            (.node 37
+              (.leaf 36 .ModfStruct)
+              (.leaf 37 .FMin))
+            (.node 39
+              (.leaf 38 .UMin)
+              (.node 40
+                (.leaf 39 .SMin)
+                (.leaf 40 .FMax)))))))
+    (.node 61
+      (.node 51
+        (.node 46
+          (.node 43
+            (.node 42
+              (.leaf 41 .UMax)
+              (.leaf 42 .SMax))
+            (.node 44
+              (.leaf 43 .FClamp)
+              (.node 45
+                (.leaf 44 .UClamp)
+                (.leaf 45 .SClamp))))
+          (.node 48
+            (.node 47
+              (.leaf 46 .FMix)
+              (.leaf 47 .IMix))
+            (.node 49
+              (.leaf 48 .Step)
+              (.node 50
+                (.leaf 49 .SmoothStep)
+                (.leaf 50 .Fma)))))
+        (.node 56
+          (.node 53
+            (.node 52
+              (.leaf 51 .Frexp)
+              (.leaf 52 .FrexpStruct))
+            (.node 54
+              (.leaf 53 .Ldexp)
+              (.node 55
+                (.leaf 54 .PackSnorm4x8)
+                (.leaf 55 .PackUnorm4x8))))
+          (.node 58
+            (.node 57
+              (.leaf 56 .PackSnorm2x16)
+              (.leaf 57 .PackUnorm2x16))
+            (.node 59
+              (.leaf 58 .PackHalf2x16)
+              (.node 60
+                (.leaf 59 .PackDouble2x32)
+                (.leaf 60 .UnpackSnorm2x16))))))
+      (.node 71
+        (.node 66
+          (.node 63
+            (.node 62
+              (.leaf 61 .UnpackUnorm2x16)
+              (.leaf 62 .UnpackHalf2x16))
+            (.node 64
+              (.leaf 63 .UnpackSnorm4x8)
+              (.node 65
+                (.leaf 64 .UnpackUnorm4x8)
+                (.leaf 65 .UnpackDouble2x32))))
+          (.node 68
+            (.node 67
+              (.leaf 66 .Length)
+              (.leaf 67 .Distance))
+            (.node 69
+              (.leaf 68 .Cross)
+              (.node 70
+                (.leaf 69 .Normalize)
+                (.leaf 70 .FaceForward)))))
+        (.node 76
+          (.node 73
+            (.node 72
+              (.leaf 71 .Reflect)
+              (.leaf 72 .Refract))
+            (.node 74
+              (.leaf 73 .FindILsb)
+              (.node 75
+                (.leaf 74 .FindSMsb)
+                (.leaf 75 .FindUMsb))))
+          (.node 79
+            (.node 77
+              (.leaf 76 .InterpolateAtCentroid)
+              (.node 78
+                (.leaf 77 .InterpolateAtSample)
+                (.leaf 78 .InterpolateAtOffset)))
+            (.node 80
+              (.leaf 79 .NMin)
+              (.node 81
+                (.leaf 80 .NMax)
+                (.leaf 81 .NClamp))))))))
 
-def ofWord? (w : UInt32) : Option GlslStd450Op :=
-  if (candidate w).toWord = w then some (candidate w) else none
+def ofWord? (w : UInt32) : Option GlslStd450Op := byWord.find? w.toNat
 
-theorem candidate_toWord (x : GlslStd450Op) : candidate x.toWord = x := by cases x <;> rfl
+@[simp] theorem ofWord?_toWord (x : GlslStd450Op) : ofWord? x.toWord = some x := by cases x <;> rfl
 
-@[simp] theorem ofWord?_toWord (x : GlslStd450Op) : ofWord? x.toWord = some x := by
-  simp [ofWord?, candidate_toWord]
+theorem toWord_of_ofWord? {w : UInt32} {x : GlslStd450Op} (h : ofWord? w = some x) : x.toWord = w :=
+  UInt32.toNat_inj.mp (Nat.eq_of_beq_eq_true
+    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))
 
-theorem toWord_of_ofWord? {w : UInt32} {x : GlslStd450Op} (h : ofWord? w = some x) : x.toWord = w := by
-  unfold ofWord? at h; split at h <;> simp_all
-
-theorem toWord_injective {x y : GlslStd450Op} (h : x.toWord = y.toWord) : x = y := by
-  rw [← candidate_toWord x, h, candidate_toWord]
+theorem toWord_injective {x y : GlslStd450Op} (h : x.toWord = y.toWord) : x = y :=
+  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))
 
 end GlslStd450Op
 

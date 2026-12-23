@@ -30,8 +30,8 @@ def returnBeforeBarrier (exec : Scope) : Prog := ⟨[
 
 theorem divergentBarrier_valid (e : Scope) : StructurallyValid (divergentBarrier e) ∧
     StructurallyValid (returnBeforeBarrier e) :=
-  ⟨checkStructuredCfg_sound _ (by cases e <;> decide +kernel),
-    checkStructuredCfg_sound _ (by cases e <;> decide +kernel)⟩
+  ⟨checkStructuredCfgFast_sound _ (by cases e <;> decide +kernel),
+    checkStructuredCfgFast_sound _ (by cases e <;> decide +kernel)⟩
 
 /-- Whatever the schedule, a run is never complete and never stuck without `divergentBarrier`, and
 under every policy some run reaches it. -/
@@ -86,7 +86,7 @@ def barrierLoop : Prog := ⟨[
   { label := 17, term := .return_ }]⟩
 
 theorem barrierLoop_valid : StructurallyValid barrierLoop :=
-  checkStructuredCfg_sound _ (by decide +kernel)
+  checkStructuredCfgFast_sound _ (by decide +kernel)
 
 def barrierLoopStart : State 2 :=
   init barrierLoop (fun _ => true) (fun t => regs t ++ [(6, u32 2)]) []
@@ -161,7 +161,7 @@ def fallToDefault : Prog := ⟨[
   { label := 14, term := .return_ }]⟩
 
 theorem fallThrough_valid : StructurallyValid fallThrough ∧ StructurallyValid fallToDefault :=
-  ⟨checkStructuredCfg_sound _ (by decide +kernel), checkStructuredCfg_sound _ (by decide +kernel)⟩
+  ⟨checkStructuredCfgFast_sound _ (by decide +kernel), checkStructuredCfgFast_sound _ (by decide +kernel)⟩
 
 /-- Both lanes count two. -/
 def bothCounted (s : State 2) : Bool :=
@@ -208,8 +208,8 @@ def callSites : Prog := link callSitesMain [sum]
 
 theorem calls_valid : StructurallyValid count.body ∧ StructurallyValid callSitesMain ∧
     StructurallyValid sum.body :=
-  ⟨checkStructuredCfg_sound _ (by decide +kernel), checkStructuredCfg_sound _ (by decide +kernel),
-    checkStructuredCfg_sound _ (by decide +kernel)⟩
+  ⟨checkStructuredCfgFast_sound _ (by decide +kernel), checkStructuredCfgFast_sound _ (by decide +kernel),
+    checkStructuredCfgFast_sound _ (by decide +kernel)⟩
 
 /-- In lane 0 register `r` ends as `a` and register 24 as 2, in lane 1 as `b` and 2. -/
 def callResult (r : Id) (a b : Nat) (s : State 2) : Bool := s.core.ub.isNone && (!isDone s ||

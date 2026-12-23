@@ -14,14 +14,16 @@ WIDTH = 116
 
 
 def fill(text, indent, first=""):
-    # keep string-free Lean terms readable: break at spaces only
-    return textwrap.fill(text, WIDTH, initial_indent=first, subsequent_indent=indent, break_long_words=False, break_on_hyphens=False)
+    # break at spaces only, and not inside a terminator, whose last operand would be read as another field
+    text = re.sub(r"term := [^}]*", lambda m: m[0].replace(" ", "\0"), text)
+    return textwrap.fill(text, WIDTH, initial_indent=first, subsequent_indent=indent, break_long_words=False, break_on_hyphens=False).replace("\0", " ")
 
 
 def compact(s):
     s = re.sub(r"LeanSpv\.(Core\.StorageClass|Core\.Scope|Core\.\w+|Simt\.\w+|Cfg\.\w+|Lift\.\w+)\.", ".", s)
     s = re.sub(r"\((\.\w+)\)", r"\1", s)
-    access = {(".queueFamily", "0"): "plain", (".workgroup", "16384"): "ldsR", (".workgroup", "8192"): "ldsW"}
+    access = {(".queueFamily", "0"): "plain", (".workgroup", "16384"): "ldsR", (".workgroup", "8192"): "ldsW",
+              (".queueFamily", "16384"): "coherentR", (".queueFamily", "8192"): "coherentW"}
     s = re.sub(r"\{ atomic := false, scope := (\.\w+), sem := \{ bits := (\d+) \}, isPriv := false \}",
                lambda m: access[m.groups()], s)
     s = re.sub(r"\{ idx := (\d+), stride := (\d+), bound := none, signed := (\w+) \}", r"⟨\1, \2, none, \3⟩", s)
@@ -37,6 +39,11 @@ def compact(s):
 out = subprocess.run([ROOT / ".lake/build/bin/leanspv-inspect", "--lift-program", path], capture_output=True, text=True, check=True).stdout
 blocks, rest = out.split("\n\n")
 consts, built_ins, size, buffers = rest.splitlines()
+blocks = blocks.splitlines()
+text = ",\n".join(fill(compact(b), "    ", "  ") for b in blocks)
+coherent = """def coherentR : Access := { sem := .makeVisible }
+def coherentW : Access := { sem := .makeAvailable }
+"""
 data = path.read_bytes()
 words = struct.unpack(f"<{len(data) // 4}I", data)
 if len(words) <= 1000:
@@ -61,13 +68,13 @@ open LeanSpv.Core LeanSpv.Cfg LeanSpv.Simt LeanSpv.Memory LeanSpv.Vulkan LeanSpv
 /-- `{command}`. -/
 def words : Array UInt32 := {literal}
 
-/-- Attributes of accesses to descriptors, and of loads and stores of `shared` variables. -/
+/-- Attributes of accesses to descriptors, and of loads and stores of `shared` variables{" and `coherent` buffers" if "coherent" in text else ""}. -/
 def plain : Access := {{}}
 def ldsR : Access := {{ scope := .workgroup, sem := .makeVisible }}
 def ldsW : Access := {{ scope := .workgroup, sem := .makeAvailable }}
-
-{"set_option maxRecDepth 100000 in" + chr(10) if len(blocks.splitlines()) > 50 else ""}def prog : Prog := ⟨[""")
-print(",\n".join(fill(compact(b), "    ", "  ") for b in blocks.splitlines()) + "]⟩")
+{coherent if "coherent" in text else ""}
+{"set_option maxRecDepth 100000 in" + chr(10) if len(blocks) > 50 else ""}def prog : Prog := ⟨[""")
+print(text + "]⟩")
 print(f"""
 /-- What the lifter makes of the entry point. -/
 def entry : Entry where
@@ -78,11 +85,11 @@ def entry : Entry where
   localSize := {size}
   buffers := {compact(buffers)}
 
-set_option maxRecDepth 1000000 in
-/-- **The program proved correct is the binary**: `words` is a valid Vulkan module in SSA form with structured
-control flow, and lifting it gives `entry`. -/
-theorem binary : CompilesTo words entry := compilesTo_list (by decide +kernel)
-
+set_option maxRecDepth 1000000 in""")
+print("""/-- **The program proved correct is the binary**: `words` satisfies every rule of the complete validator, and lifting it
+gives `entry`. -/
+theorem binary : CompilesTo words entry := compilesTo_list (by decide +kernel)""")
+print(f"""
 #leanspv_verify_axioms binary
 
 end LeanSpv.Verify.{name}""")

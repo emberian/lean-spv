@@ -483,7 +483,7 @@ structure SbpfCfgProg.Runnable (p : SbpfCfgProg) : Prop where
 /-- Conditions on the source program. -/
 structure SbpfCfgProg.WellFormed (p : SbpfCfgProg) : Prop extends p.Runnable where
   /-- The program's graph is structured in the sense of SPIR-V. -/
-  structured : Cfg.checkStructuredCfg p.cfg = true
+  structured : Cfg.checkStructuredCfgFast p.cfg = true
 
 /-- The condition `exits` for a given table. -/
 def exitsOk (p : SbpfCfgProg) (t : DrainTable) : Bool :=
@@ -527,7 +527,7 @@ theorem SbpfCfgProg.runnable?_iff (p : SbpfCfgProg) : p.runnable? = true ↔ p.R
 instance (p : SbpfCfgProg) : Decidable p.Runnable := decidable_of_iff _ p.runnable?_iff
 
 instance (p : SbpfCfgProg) : Decidable p.WellFormed :=
-  decidable_of_iff (p.Runnable ∧ Cfg.checkStructuredCfg p.cfg = true)
+  decidable_of_iff (p.Runnable ∧ Cfg.checkStructuredCfgFast p.cfg = true)
     ⟨fun h => ⟨h.1, h.2⟩, fun h => ⟨h.toRunnable, h.structured⟩⟩
 
 end LeanSpv.Sbpf

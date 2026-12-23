@@ -240,9 +240,13 @@ theorem run1_free {prog : Prog} {b : Block Instr} {i : Instr} {σ σ' : LC} {d :
                 · simp only [Option.some.injEq] at hw; exact hw.symm
                 · cases hw
               subst hwv
+              have hr := hw'
               simp only [Mem.read, Res.bind_eq_ok] at hw'
               obtain ⟨b', g7, -⟩ := hw'
               simp only [g7, Res.ok_bind, ElemTy.trunc_u64]
+              split
+              · exact hr
+              · rfl
             · cases own
           · cases own
         · cases own
@@ -251,7 +255,7 @@ theorem run1_free {prog : Prog} {b : Block Instr} {i : Instr} {σ σ' : LC} {d :
       rw [Verify.plain_mode hi (fun r p a e => hl ⟨r, p, a, e⟩) rv rv]; exact h1
   have hM' : SameShape (ssbo (havoc σ i (BitVec.ofNat 64 rv)).cells) M := by
     refine Eq.trans ?_ hM
-    simp only [ssbo, List.map_cons, List.map_nil, bufShape, Buffer.ofWords_length, havoc_length]
+    simp only [ssbo, List.map_cons, List.map_nil, bufShape, frozen, Buffer.ofWords_length, havoc_length]
     rfl
   have hf := laneExec_free (prog := prog) hM' rv (σ.th d pc prev stack po)
   rw [same] at hf
@@ -281,7 +285,7 @@ theorem wpF_ends {prog : Prog} {b : Block Instr} {d : Dyn} {prev : Id} {stack : 
     refine wpF_ends is (pc + 1) po' ?_ (fun j i' hj => by rw [Nat.add_right_comm]; exact hs (j + 1) i' (by simpa using hj)) h2
       fun σ'' po'' h6 h7 => ?_
     · refine Eq.trans ?_ hM
-      simp only [ssbo, List.map_cons, List.map_nil, bufShape, Buffer.ofWords_length, run1_length h1, havoc_length]
+      simp only [ssbo, List.map_cons, List.map_nil, bufShape, frozen, Buffer.ofWords_length, run1_length h1, havoc_length]
       rfl
     · have := hk σ'' po'' h6 h7
       rwa [List.length_cons, show pc + (is.length + 1) = pc + 1 + is.length by omega] at this

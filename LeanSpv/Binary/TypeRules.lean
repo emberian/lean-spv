@@ -529,9 +529,142 @@ instance decGo : ∀ xs, Decidable (Rule.Holds.go Γ rt xs)
   | [_] => .isFalse id
   | _ :: _ :: rest => by unfold Rule.Holds.go; exact @instDecidableAnd _ _ _ (decGo rest)
 
-instance (r : Rule) (ws : List UInt32) : Decidable (r.Holds Γ ret rt ws) := by
-  unfold Rule.Holds
-  split <;> decide_cases
+/-! One decision procedure for each rule. A single one for all would have every rule in its type, and the kernel would copy them
+all for each instruction. -/
+
+/-- Decide `r.Holds` for a given rule: look at the operands until the rule applies. -/
+macro "decide_rule" : tactic => `(tactic| (
+  intro ws
+  rcases ws with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, _ | ⟨e, _ | ⟨f, _ | ⟨g, ws⟩⟩⟩⟩⟩⟩⟩ <;> dsimp only [Rule.Holds] <;> decide_cases))
+
+def Rule.dec_ints (arity : Nat) : ∀ ws, Decidable ((Rule.ints arity).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_unsigned2 : ∀ ws, Decidable ((Rule.unsigned2).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_floats (arity : Nat) : ∀ ws, Decidable ((Rule.floats arity).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_shift : ∀ ws, Decidable ((Rule.shift).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_bitInsert : ∀ ws, Decidable ((Rule.bitInsert).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_bitExtract : ∀ ws, Decidable ((Rule.bitExtract).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_bitReverse : ∀ ws, Decidable ((Rule.bitReverse).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_bitCount : ∀ ws, Decidable ((Rule.bitCount).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_bools (arity : Nat) : ∀ ws, Decidable ((Rule.bools arity).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_anyAll : ∀ ws, Decidable ((Rule.anyAll).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_compareInts : ∀ ws, Decidable ((Rule.compareInts).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_compareFloats : ∀ ws, Decidable ((Rule.compareFloats).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_testFloat : ∀ ws, Decidable ((Rule.testFloat).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_convert (source target : NumKind) (u differ : Bool) : ∀ ws, Decidable ((Rule.convert source target u differ).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_bitcast : ∀ ws, Decidable ((Rule.bitcast).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_pointerToInt : ∀ ws, Decidable ((Rule.pointerToInt).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_intToPointer : ∀ ws, Decidable ((Rule.intToPointer).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_select : ∀ ws, Decidable ((Rule.select).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_extended (unsignedOnly : Bool) : ∀ ws, Decidable ((Rule.extended unsignedOnly).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_dot : ∀ ws, Decidable ((Rule.dot).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_scale : ∀ ws, Decidable ((Rule.scale).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_construct : ∀ ws, Decidable ((Rule.construct).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_extract : ∀ ws, Decidable ((Rule.extract).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_insert : ∀ ws, Decidable ((Rule.insert).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_shuffle : ∀ ws, Decidable ((Rule.shuffle).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_extractDynamic : ∀ ws, Decidable ((Rule.extractDynamic).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_insertDynamic : ∀ ws, Decidable ((Rule.insertDynamic).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_copyObject : ∀ ws, Decidable ((Rule.copyObject).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_copyLogical : ∀ ws, Decidable ((Rule.copyLogical).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_load : ∀ ws, Decidable ((Rule.load).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_store : ∀ ws, Decidable ((Rule.store).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_copyMemory : ∀ ws, Decidable ((Rule.copyMemory).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_accessChain : ∀ ws, Decidable ((Rule.accessChain).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_arrayLength : ∀ ws, Decidable ((Rule.arrayLength).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_variable : ∀ ws, Decidable ((Rule.variable).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_atomic (kind : NumKind) (values : Nat) : ∀ ws, Decidable ((Rule.atomic kind values).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_atomicLoad : ∀ ws, Decidable ((Rule.atomicLoad).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_atomicStore : ∀ ws, Decidable ((Rule.atomicStore).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_atomicExchange : ∀ ws, Decidable ((Rule.atomicExchange).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_atomicCompare : ∀ ws, Decidable ((Rule.atomicCompare).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_elect : ∀ ws, Decidable ((Rule.elect).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_vote : ∀ ws, Decidable ((Rule.vote).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_voteEqual : ∀ ws, Decidable ((Rule.voteEqual).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_ballot : ∀ ws, Decidable ((Rule.ballot).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_inverseBallot : ∀ ws, Decidable ((Rule.inverseBallot).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_ballotBit : ∀ ws, Decidable ((Rule.ballotBit).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_ballotCount : ∀ ws, Decidable ((Rule.ballotCount).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_ballotFind : ∀ ws, Decidable ((Rule.ballotFind).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_broadcast : ∀ ws, Decidable ((Rule.broadcast).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_laneShuffle : ∀ ws, Decidable ((Rule.laneShuffle).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_broadcastFirst : ∀ ws, Decidable ((Rule.broadcastFirst).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_groupArith (kind : NumKind) (unsignedOnly : Bool) : ∀ ws, Decidable ((Rule.groupArith kind unsignedOnly).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_controlBarrier : ∀ ws, Decidable ((Rule.controlBarrier).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_memoryBarrier : ∀ ws, Decidable ((Rule.memoryBarrier).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_phi : ∀ ws, Decidable ((Rule.phi).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_branchConditional : ∀ ws, Decidable ((Rule.branchConditional).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_switch : ∀ ws, Decidable ((Rule.switch).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_return_ : ∀ ws, Decidable ((Rule.return_).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_returnValue : ∀ ws, Decidable ((Rule.returnValue).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_call : ∀ ws, Decidable ((Rule.call).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_extInst : ∀ ws, Decidable ((Rule.extInst).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_undef : ∀ ws, Decidable ((Rule.undef).Holds Γ ret rt ws) := by decide_rule
+def Rule.dec_none_ : ∀ ws, Decidable ((Rule.none_).Holds Γ ret rt ws) := by decide_rule
+
+instance decRule : ∀ (r : Rule) (ws : List UInt32), Decidable (r.Holds Γ ret rt ws)
+  | .ints arity => Rule.dec_ints Γ ret rt arity
+  | .unsigned2 => Rule.dec_unsigned2 Γ ret rt
+  | .floats arity => Rule.dec_floats Γ ret rt arity
+  | .shift => Rule.dec_shift Γ ret rt
+  | .bitInsert => Rule.dec_bitInsert Γ ret rt
+  | .bitExtract => Rule.dec_bitExtract Γ ret rt
+  | .bitReverse => Rule.dec_bitReverse Γ ret rt
+  | .bitCount => Rule.dec_bitCount Γ ret rt
+  | .bools arity => Rule.dec_bools Γ ret rt arity
+  | .anyAll => Rule.dec_anyAll Γ ret rt
+  | .compareInts => Rule.dec_compareInts Γ ret rt
+  | .compareFloats => Rule.dec_compareFloats Γ ret rt
+  | .testFloat => Rule.dec_testFloat Γ ret rt
+  | .convert source target u differ => Rule.dec_convert Γ ret rt source target u differ
+  | .bitcast => Rule.dec_bitcast Γ ret rt
+  | .pointerToInt => Rule.dec_pointerToInt Γ ret rt
+  | .intToPointer => Rule.dec_intToPointer Γ ret rt
+  | .select => Rule.dec_select Γ ret rt
+  | .extended unsignedOnly => Rule.dec_extended Γ ret rt unsignedOnly
+  | .dot => Rule.dec_dot Γ ret rt
+  | .scale => Rule.dec_scale Γ ret rt
+  | .construct => Rule.dec_construct Γ ret rt
+  | .extract => Rule.dec_extract Γ ret rt
+  | .insert => Rule.dec_insert Γ ret rt
+  | .shuffle => Rule.dec_shuffle Γ ret rt
+  | .extractDynamic => Rule.dec_extractDynamic Γ ret rt
+  | .insertDynamic => Rule.dec_insertDynamic Γ ret rt
+  | .copyObject => Rule.dec_copyObject Γ ret rt
+  | .copyLogical => Rule.dec_copyLogical Γ ret rt
+  | .load => Rule.dec_load Γ ret rt
+  | .store => Rule.dec_store Γ ret rt
+  | .copyMemory => Rule.dec_copyMemory Γ ret rt
+  | .accessChain => Rule.dec_accessChain Γ ret rt
+  | .arrayLength => Rule.dec_arrayLength Γ ret rt
+  | .variable => Rule.dec_variable Γ ret rt
+  | .atomic kind values => Rule.dec_atomic Γ ret rt kind values
+  | .atomicLoad => Rule.dec_atomicLoad Γ ret rt
+  | .atomicStore => Rule.dec_atomicStore Γ ret rt
+  | .atomicExchange => Rule.dec_atomicExchange Γ ret rt
+  | .atomicCompare => Rule.dec_atomicCompare Γ ret rt
+  | .elect => Rule.dec_elect Γ ret rt
+  | .vote => Rule.dec_vote Γ ret rt
+  | .voteEqual => Rule.dec_voteEqual Γ ret rt
+  | .ballot => Rule.dec_ballot Γ ret rt
+  | .inverseBallot => Rule.dec_inverseBallot Γ ret rt
+  | .ballotBit => Rule.dec_ballotBit Γ ret rt
+  | .ballotCount => Rule.dec_ballotCount Γ ret rt
+  | .ballotFind => Rule.dec_ballotFind Γ ret rt
+  | .broadcast => Rule.dec_broadcast Γ ret rt
+  | .laneShuffle => Rule.dec_laneShuffle Γ ret rt
+  | .broadcastFirst => Rule.dec_broadcastFirst Γ ret rt
+  | .groupArith kind unsignedOnly => Rule.dec_groupArith Γ ret rt kind unsignedOnly
+  | .controlBarrier => Rule.dec_controlBarrier Γ ret rt
+  | .memoryBarrier => Rule.dec_memoryBarrier Γ ret rt
+  | .phi => Rule.dec_phi Γ ret rt
+  | .branchConditional => Rule.dec_branchConditional Γ ret rt
+  | .switch => Rule.dec_switch Γ ret rt
+  | .return_ => Rule.dec_return_ Γ ret rt
+  | .returnValue => Rule.dec_returnValue Γ ret rt
+  | .call => Rule.dec_call Γ ret rt
+  | .extInst => Rule.dec_extInst Γ ret rt
+  | .undef => Rule.dec_undef Γ ret rt
+  | .none_ => Rule.dec_none_ Γ ret rt
 
 end
 

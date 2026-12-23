@@ -33,7 +33,7 @@ def fig5 : Prog := ⟨[
   { label := 16, term := .branch 11, body := [.bin 31 .iAdd 20 3] },
   { label := 17, term := .return_ }]⟩
 
-theorem fig5_valid : StructurallyValid fig5 := checkStructuredCfg_sound _ (by decide +kernel)
+theorem fig5_valid : StructurallyValid fig5 := checkStructuredCfgFast_sound _ (by decide +kernel)
 
 /-- Lane 0 is alone in iteration 0, lane 1 in iteration 1, and both take part in iteration 2: each
 lane records a 1 and then a 2. -/
@@ -55,7 +55,7 @@ def exitLoop : Prog := ⟨[
   { label := 17, term := .return_, body := [.group 40 (.arith .iAdd .reduce) [3]] }]⟩
 
 theorem exitLoop_valid : StructurallyValid exitLoop :=
-  checkStructuredCfg_sound _ (by decide +kernel)
+  checkStructuredCfgFast_sound _ (by decide +kernel)
 
 /-- Both lanes execute the `subgroupAdd` in the loop, in different iterations, hence in different
 dynamic blocks: `a = 1`. The one after the loop waits for both lanes, although they left in different

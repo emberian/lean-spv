@@ -84,13 +84,13 @@ class Emitter:
     def search_tree(self, entries, lo, hi, indent):
         pad = "  " * indent
         if hi - lo == 1:
-            self(f"{pad}.{ident(entries[lo]['name'])}")
+            self(f"{pad}(.leaf {entries[lo]['value']} .{ident(entries[lo]['name'])})")
             return
         mid = (lo + hi) // 2
-        self(f"{pad}if w < {entries[mid]['value']} then")
+        self(f"{pad}(.node {entries[mid]['value']}")
         self.search_tree(entries, lo, mid, indent + 1)
-        self(f"{pad}else")
         self.search_tree(entries, mid, hi, indent + 1)
+        self.lines[-1] += ")"
 
     def enum(self, ty, entries, word, doc):
         """Inductive + name/aliases/toWord/ofWord? + both round-trip laws."""
@@ -125,23 +125,20 @@ class Emitter:
         for e in entries:
             self(f"  | .{ident(e['name'])} => {e['value']}")
         self()
-        self("/-- Binary search for the only constructor that can carry `w`. -/")
-        self(f"def candidate (w : {word}) : {ty} :=")
+        self("/-- The constructors by value. -/")
+        self(f"def byWord : Core.WordTree {ty} :=")
         self.search_tree(entries, 0, len(entries), 1)
         self()
-        self(f"def ofWord? (w : {word}) : Option {ty} :=")
-        self("  if (candidate w).toWord = w then some (candidate w) else none")
+        self(f"def ofWord? (w : {word}) : Option {ty} := byWord.find? w.toNat")
         self()
-        self(f"theorem candidate_toWord (x : {ty}) : candidate x.toWord = x := by cases x <;> rfl")
+        self(f"@[simp] theorem ofWord?_toWord (x : {ty}) : ofWord? x.toWord = some x := by cases x <;> rfl")
         self()
-        self(f"@[simp] theorem ofWord?_toWord (x : {ty}) : ofWord? x.toWord = some x := by")
-        self("  simp [ofWord?, candidate_toWord]")
+        self(f"theorem toWord_of_ofWord? {{w : {word}}} {{x : {ty}}} (h : ofWord? w = some x) : x.toWord = w :=")
+        self(f"  {word}.toNat_inj.mp (Nat.eq_of_beq_eq_true")
+        self("    (Core.WordTree.of_find? (p := fun k x => Nat.beq x.toWord.toNat k) (by decide +kernel) h))")
         self()
-        self(f"theorem toWord_of_ofWord? {{w : {word}}} {{x : {ty}}} (h : ofWord? w = some x) : x.toWord = w := by")
-        self("  unfold ofWord? at h; split at h <;> simp_all")
-        self()
-        self(f"theorem toWord_injective {{x y : {ty}}} (h : x.toWord = y.toWord) : x = y := by")
-        self("  rw [← candidate_toWord x, h, candidate_toWord]")
+        self(f"theorem toWord_injective {{x y : {ty}}} (h : x.toWord = y.toWord) : x = y :=")
+        self("  Option.some.inj ((ofWord?_toWord x).symm.trans ((congrArg ofWord? h).trans (ofWord?_toWord y)))")
         self()
         self(f"end {ty}")
         self()
@@ -238,7 +235,7 @@ def generate():
     core, glsl = json.loads(CORE.read_text()), json.loads(GLSL.read_text())
     gen = "LeanSpv.Grammar.Generated"
     spec_name = f"SPIR-V {core['major_version']}.{core['minor_version']} (revision {core['revision']})"
-    e = base = Part("Base", f"{spec_name}: operand kinds and capabilities", ["LeanSpv.Core.AxiomGate"])
+    e = base = Part("Base", f"{spec_name}: operand kinds and capabilities", ["LeanSpv.Core.AxiomGate", "LeanSpv.Core.WordTree"])
     e(f"def specMajor : Nat := {core['major_version']}")
     e(f"def specMinor : Nat := {core['minor_version']}")
     e(f"def specRevision : Nat := {core['revision']}")

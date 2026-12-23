@@ -211,8 +211,12 @@ theorem priv_write {p : Ptr} (hp : p.isPrivate = true) {X P Q : Mem} (hX : ∀ x
     Mem.write (X ++ P.map (shiftBuf n)) (shiftPtr n p) v = .ok (X ++ Q.map (shiftBuf n)) := by
   simp only [Mem.write, Res.bind_eq_ok] at h
   obtain ⟨b, h1, h2⟩ := h
+  split at h2
+  · cases h2
+  rename_i hr
   cases h2
   simp only [Mem.write, priv_resolve hp hX h1, Res.ok_bind, Mem.set, List.map_append, List.map_map]
+  rw [ite_eq_right (show ¬ (shiftBuf n b).readOnly = true from hr)]
   have h1 : X.map (fun b => if Mem.isAt (shiftPtr n p) b = true then b.store p.offset p.ty v else b) = X := by
     refine (List.map_congr_left (g := id) fun x hx => ?_).trans (List.map_id X)
     have := hX x hx

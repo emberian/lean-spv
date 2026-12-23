@@ -1,10 +1,10 @@
 import LeanSpv.Binary.Validate
-import LeanSpv.Cfg.StructuredCfg
+import LeanSpv.Cfg.FastSound
 
 /-!
 # Control-flow graphs of decoded modules (`LeanSpv.Cfg.OfModule`)
 
-From the basic blocks `LeanSpv.Binary.validate` recovers to the CFGs `checkStructuredCfg` judges.
+From the basic blocks `LeanSpv.Binary.validate` recovers to the CFGs `checkStructuredCfgFast` judges.
 SPIR-V imposes the structured rules on modules that declare the `Shader` capability.
 -/
 
@@ -53,14 +53,14 @@ def ofFunction (f : Function) : Fn Inst := ⟨f.blocks.map ofBasicBlock⟩
 
 /-- Every function with a body has a structured CFG. -/
 def checkModuleCfg (v : ModuleView) : Bool :=
-  v.functions.all fun f => f.blocks.isEmpty || checkStructuredCfg (ofFunction f)
+  v.functions.all fun f => f.blocks.isEmpty || checkStructuredCfgFast (ofFunction f)
 
 theorem checkModuleCfg_sound {v : ModuleView} (h : checkModuleCfg v = true) :
     ∀ f ∈ v.functions, f.blocks ≠ [] → StructurallyValid (ofFunction f) := by
   intro f hf hne
   have := List.all_eq_true.mp h f hf
   simp only [Bool.or_eq_true, List.isEmpty_iff, hne, false_or] at this
-  exact checkStructuredCfg_sound _ this
+  exact checkStructuredCfgFast_sound _ this
 
 #leanspv_verify_axioms checkModuleCfg_sound
 

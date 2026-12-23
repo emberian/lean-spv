@@ -1,5 +1,6 @@
 import LeanSpv.Verify.Lanes
 import LeanSpv.Verify.LtHashReduceBinary
+import LeanSpv.Verify.LtHashSwar
 
 /-!
 # The lanes of `LtHashReduce` (`LeanSpv.Verify.LtHashReduceLanes`)
@@ -33,7 +34,7 @@ def mem₀ : Mem := [
   .ofWords .storageBuffer 1 .u32 (List.replicate 128 none)]
 
 theorem extent (x : Fin 512 → UInt32) : SameShape (dispatch x).mem mem₀ := by
-  simp only [SameShape, mem₀, dispatch, bufShape, Buffer.ofWords, flatMap_elemBytes_length, List.map_cons,
+  simp only [SameShape, mem₀, dispatch, bufShape, frozen, Buffer.ofWords, flatMap_elemBytes_length, List.map_cons,
     List.map_nil, List.length_ofFn, List.length_replicate]
 
 /-! ## One lane -/
@@ -46,9 +47,6 @@ def outAt (n : Nat) : MemLoc := ⟨.storageBuffer, 1, 4 * n⟩
 def dec : Results := fun _ _ => .scalar .poison
 
 def lane₀ (g t : Nat) : Thread := { dyn := .entry prog.entry, regs := entry.regs 32 0 g t }
-
-/-- The shader's addition of two words as pairs of 16-bit integers. -/
-def swar (a x : BitVec 32) : BitVec 32 := ((a &&& 4294901760#32) + (x &&& 4294901760#32)) ||| ((a + x) &&& 65535#32)
 
 /-- Round `w` of lane `t` of a subgroup `g > 0`: copy a word. Its load is step `23 + 15 * w`. -/
 def copyRound (g t w : Nat) (o : Nat → Oracle) : List LaneEvent := [

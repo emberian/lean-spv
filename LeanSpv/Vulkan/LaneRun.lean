@@ -29,9 +29,15 @@ elab "kernel_rfl" : tactic => Lean.Elab.Tactic.liftMetaTactic fun g => g.withCon
 
 /-! ## Extent of memory -/
 
-def bufShape (b : Buffer) : StorageClass × Nat × Nat := (b.sc, b.binding, b.bytes.length)
+/-- The contents of a read-only buffer. -/
+def frozen (b : Buffer) : Option (List (Option (BitVec 8))) := match b.readOnly with
+  | true => some b.bytes
+  | false => none
 
-/-- The same buffers with the same extents. -/
+def bufShape (b : Buffer) : StorageClass × Nat × Nat × Option (List (Option (BitVec 8))) :=
+  (b.sc, b.binding, b.bytes.length, frozen b)
+
+/-- The same buffers with the same extents, and read-only buffers with the same contents. -/
 def SameShape (m m' : Mem) : Prop := m.map bufShape = m'.map bufShape
 
 theorem SameShape.symm {m m' : Mem} (h : SameShape m m') : SameShape m' m := Eq.symm h
@@ -61,22 +67,29 @@ theorem at_shape {m m' : Mem} (h : SameShape m m') (p : Ptr) :
   · rfl
   · exact find_shape h
 
+theorem readOnly_shape {b b' : Buffer} (h : bufShape b = bufShape b') : b.readOnly = b'.readOnly ∧ (b.readOnly = true → b = b') := by
+  obtain ⟨sc, i, bs, r⟩ := b
+  obtain ⟨sc', i', bs', r'⟩ := b'
+  simp only [bufShape, frozen, Prod.mk.injEq] at h
+  cases r <;> cases r' <;> simp_all
+
 /-- Whether a pointer may be dereferenced depends on the extent only. -/
 theorem resolve_shape {m m' : Mem} (h : SameShape m m') (p : Ptr) :
     (∃ r, m.resolve p = .ub r ∧ m'.resolve p = .ub r) ∨
-      ∃ b b', m.resolve p = .ok b ∧ m'.resolve p = .ok b' := by
+      ∃ b b', m.resolve p = .ok b ∧ m'.resolve p = .ok b' ∧ b.readOnly = b'.readOnly ∧ (b.readOnly = true → b = b') := by
   have hf := at_shape h p
   unfold Mem.resolve
   cases h1 : m.at? p <;> cases h2 : m'.at? p <;> rw [h1, h2] at hf <;>
-    simp only [Option.map_none, Option.map_some, reduceCtorEq, Option.some.injEq, bufShape,
-      Prod.mk.injEq] at hf
+    simp only [Option.map_none, Option.map_some, reduceCtorEq, Option.some.injEq] at hf
   · exact .inl ⟨_, rfl, rfl⟩
-  · obtain ⟨-, -, h4⟩ := hf
+  · have hr := readOnly_shape hf
+    simp only [bufShape, Prod.mk.injEq] at hf
+    obtain ⟨-, -, h4, -⟩ := hf
     simp only [h4]
     split
     · exact .inl ⟨_, rfl, rfl⟩
     · split
-      · exact .inr ⟨_, _, rfl, rfl⟩
+      · exact .inr ⟨_, _, rfl, rfl, hr⟩
       · exact .inl ⟨_, rfl, rfl⟩
 
 theorem set_shape (m : Mem) (p : Ptr) (v : BitVec 64) : SameShape (m.set p v) m := by
@@ -85,15 +98,22 @@ theorem set_shape (m : Mem) (p : Ptr) (v : BitVec 64) : SameShape (m.set p v) m 
   apply List.map_congr_left
   intro b _
   simp only [Function.comp]
-  split <;> simp [bufShape, Buffer.store, splice_length]
+  split
+  · obtain ⟨sc, i, bs, r⟩ := b
+    cases r <;> simp [bufShape, frozen, Buffer.store, splice_length]
+  · rfl
 
 theorem write_shape {m m' : Mem} (h : SameShape m m') (p : Ptr) (v : BitVec 64) :
     (∃ r, m.write p v = .ub r ∧ m'.write p v = .ub r) ∨
       ∃ n n', m.write p v = .ok n ∧ m'.write p v = .ok n' ∧ SameShape n m ∧ SameShape n' m' := by
   unfold Mem.write
-  rcases resolve_shape h p with ⟨r, h1, h2⟩ | ⟨b, b', h1, h2⟩
+  rcases resolve_shape h p with ⟨r, h1, h2⟩ | ⟨b, b', h1, h2, h3, -⟩
   · exact .inl ⟨r, by simp [h1], by simp [h2]⟩
-  · exact .inr ⟨_, _, by simp only [h1]; rfl, by simp only [h2]; rfl, set_shape .., set_shape ..⟩
+  · rw [h1, h2]
+    simp only [Res.ok_bind, ← h3]
+    cases b.readOnly with
+    | true => exact .inl ⟨_, rfl, rfl⟩
+    | false => exact .inr ⟨_, _, rfl, rfl, set_shape .., set_shape ..⟩
 
 /-- Two outcomes that differ in the contents of shared memory only. -/
 def SameUpTo (m : Mem) : Res (Thread × Mem × List Proto) → Res (Thread × Mem × List Proto) → Prop
@@ -163,7 +183,12 @@ theorem loadCell_free {m m' : Mem} (h : SameShape m m') (rv : Oracle) (th : Thre
   unfold loadCell
   split
   · rfl
-  · rcases resolve_shape h p with ⟨r, h1, h2⟩ | ⟨b, b', h1, h2⟩ <;> simp [h1, h2]
+  · rcases resolve_shape h p with ⟨r, h1, h2⟩ | ⟨b, b', h1, h2, h3, h4⟩
+    · simp [h1, h2]
+    · simp only [h1, h2, Res.ok_bind, ← h3]
+      cases hr : b.readOnly with
+      | false => rfl
+      | true => simp only [Mem.read, h1, h2, Res.ok_bind, h4 hr]
 
 theorem loadAll_free {m m' : Mem} (h : SameShape m m') (rv : Oracle) (th : Thread) (p : Ptr) (acc : Access) :
     ∀ l : MemLayout, loadAll .free rv th m p acc l = loadAll .free rv th m' p acc l

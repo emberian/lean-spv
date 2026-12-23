@@ -1,5 +1,5 @@
 import LeanSpv.Simt.Outline
-import LeanSpv.Cfg.StructuredCfg
+import LeanSpv.Cfg.FastSound
 
 /-!
 # A Wave32 bin-depletion kernel (`LeanSpv.Examples.Wave32BinPrefix`)
@@ -67,7 +67,7 @@ def prog : Prog := ⟨[
   { label := 104, term := .return_,
     body := [.accessChain 40 6 1, .store 40 35 acc] }]⟩
 
-theorem prog_valid : StructurallyValid prog := checkStructuredCfg_sound _ (by decide +kernel)
+theorem prog_valid : StructurallyValid prog := checkStructuredCfgFast_sound _ (by decide +kernel)
 
 def ptr (b : Nat) : Scalar := .ptr ⟨.storageBuffer, b, 0, .u32⟩
 

@@ -105,7 +105,7 @@ def evs (i : Nat) (v : Nat → BitVec 32) : List LaneEvent := evsWith i (fun r =
 def mem₀ : Mem := (dispatch fun _ => 0).mem
 
 theorem mem_shape (x : Fin 8 → UInt32) : SameShape (dispatch x).mem mem₀ := by
-  simp only [SameShape, mem₀, dispatch, bufShape, Buffer.ofWords, flatMap_elemBytes_length, List.map_cons,
+  simp only [SameShape, mem₀, dispatch, bufShape, frozen, Buffer.ofWords, flatMap_elemBytes_length, List.map_cons,
     List.map_nil, List.length_ofFn]
 
 /-- The values the four loads return, which are steps 11, 21, 35 and 51. -/

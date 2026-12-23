@@ -20,20 +20,50 @@ namespace Trie
 
 variable {α : Type}
 
-/-- Node `0` is the root; the children of `k` are `2k + 1` and `2k + 2`. -/
+/-- Node `0` is the root; the children of `k` are `2k + 1` and `2k + 2`. Matching on numerals and `Nat.mod` itself are
+what the kernel evaluates fastest: `if k = 0` would cost it six times as much. -/
 def get? : Trie α → Nat → Option α
   | leaf, _ => none
-  | node l v r, k => if k = 0 then v else if k % 2 = 1 then l.get? (k / 2) else r.get? (k / 2 - 1)
+  | node l v r, k => match k with
+    | 0 => v
+    | j + 1 => bif Nat.beq (Nat.mod j 2) 0 then l.get? (Nat.div j 2) else r.get? (Nat.div j 2)
 
 def insert (a : α) : Nat → Trie α → Nat → Trie α
   | 0, t, _ => t
-  | fuel + 1, t, k =>
-    let (l, v, r) := match t with
-      | leaf => (leaf, none, leaf)
-      | node l v r => (l, v, r)
-    if k = 0 then node l (some a) r
-    else if k % 2 = 1 then node (insert a fuel l (k / 2)) v r
-    else node l v (insert a fuel r (k / 2 - 1))
+  | fuel + 1, leaf, k => match k with
+    | 0 => node leaf (some a) leaf
+    | j + 1 => bif Nat.beq (Nat.mod j 2) 0 then node (insert a fuel leaf (Nat.div j 2)) none leaf
+      else node leaf none (insert a fuel leaf (Nat.div j 2))
+  | fuel + 1, node l v r, k => match k with
+    | 0 => node l (some a) r
+    | j + 1 => bif Nat.beq (Nat.mod j 2) 0 then node (insert a fuel l (Nat.div j 2)) v r
+      else node l v (insert a fuel r (Nat.div j 2))
+
+theorem get?_node (l : Trie α) (v : Option α) (r : Trie α) (k : Nat) : (node l v r).get? k =
+    if k = 0 then v else if k % 2 = 1 then l.get? (k / 2) else r.get? (k / 2 - 1) := by
+  cases k with
+  | zero => rfl
+  | succ j =>
+    show (bif Nat.beq (j % 2) 0 then l.get? (j / 2) else r.get? (j / 2)) = _
+    rw [ite_eq_right (by omega)]
+    by_cases h : j % 2 = 0
+    · rw [h, ite_eq_left (show (j + 1) % 2 = 1 by omega), show (j + 1) / 2 = j / 2 by omega]; rfl
+    · rw [show j % 2 = 1 by omega, ite_eq_right (show ¬ (j + 1) % 2 = 1 by omega), show (j + 1) / 2 - 1 = j / 2 by omega]; rfl
+
+theorem insert_node (a : α) (fuel : Nat) (l : Trie α) (v : Option α) (r : Trie α) (k : Nat) :
+    (node l v r).insert a (fuel + 1) k = if k = 0 then node l (some a) r
+      else if k % 2 = 1 then node (insert a fuel l (k / 2)) v r else node l v (insert a fuel r (k / 2 - 1)) := by
+  cases k with
+  | zero => rfl
+  | succ j =>
+    show (bif Nat.beq (j % 2) 0 then node (insert a fuel l (j / 2)) v r else node l v (insert a fuel r (j / 2))) = _
+    rw [ite_eq_right (by omega)]
+    by_cases h : j % 2 = 0
+    · rw [h, ite_eq_left (show (j + 1) % 2 = 1 by omega), show (j + 1) / 2 = j / 2 by omega]; rfl
+    · rw [show j % 2 = 1 by omega, ite_eq_right (show ¬ (j + 1) % 2 = 1 by omega), show (j + 1) / 2 - 1 = j / 2 by omega]; rfl
+
+theorem insert_leaf (a : α) (fuel k : Nat) :
+    (leaf : Trie α).insert a (fuel + 1) k = (node leaf none leaf).insert a (fuel + 1) k := by cases k <;> rfl
 
 theorem get?_insert (a : α) : ∀ (fuel : Nat) (t : Trie α) (k j : Nat), k < 2 ^ fuel - 1 →
     (t.insert a fuel k).get? j = if j = k then some a else t.get? j
@@ -48,11 +78,11 @@ theorem get?_insert (a : α) : ∀ (fuel : Nat) (t : Trie α) (k j : Nat), k < 2
       intro l v r
       by_cases h0 : k = 0
       · by_cases hj : j = 0
-        · simp [h0, hj, get?]
-        · simp [h0, hj, get?]
+        · simp [h0, hj, get?_node]
+        · simp [h0, hj, get?_node]
       · by_cases h1 : k % 2 = 1
         · rw [ite_eq_right h0, ite_eq_left h1]
-          simp only [get?]
+          simp only [get?_node]
           by_cases hj : j = 0
           · rw [ite_eq_left hj, ite_eq_left hj, ite_eq_right (by omega)]
           · by_cases hj1 : j % 2 = 1
@@ -63,7 +93,7 @@ theorem get?_insert (a : α) : ∀ (fuel : Nat) (t : Trie α) (k j : Nat), k < 2
             · simp only [hj, ite_false, hj1]
               rw [ite_eq_right (show ¬ j = k by omega)]
         · rw [ite_eq_right h0, ite_eq_right h1]
-          simp only [get?]
+          simp only [get?_node]
           by_cases hj : j = 0
           · rw [ite_eq_left hj, ite_eq_left hj, ite_eq_right (by omega)]
           · by_cases hj1 : j % 2 = 1
@@ -75,9 +105,9 @@ theorem get?_insert (a : α) : ∀ (fuel : Nat) (t : Trie α) (k j : Nat), k < 2
               · rw [ite_eq_right (show ¬ j / 2 - 1 = k / 2 - 1 by omega), ite_eq_right he]
     cases t with
     | leaf =>
-      have h' : (leaf : Trie α).get? j = (node leaf none leaf).get? j := by simp [get?]
-      rw [h']; exact key leaf none leaf
-    | node l v r => exact key l v r
+      have h' : (leaf : Trie α).get? j = (node leaf none leaf).get? j := by cases j <;> simp [get?]
+      rw [h', insert_leaf, insert_node]; exact key leaf none leaf
+    | node l v r => rw [insert_node]; exact key l v r
 
 end Trie
 

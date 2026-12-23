@@ -28,11 +28,11 @@ def dispatch (start cap : UInt32) (fee : Fin 128 → UInt32) : Dispatch where
     .ofWords .storageBuffer 1 .u32 (List.replicate 128 (some 0))]
 
 /-- Memory of the right extent. -/
-def mem₀ : Mem := [⟨.storageBuffer, 0, List.replicate 520 none⟩, ⟨.workgroup, 42, List.replicate 16 none⟩,
-  ⟨.storageBuffer, 1, List.replicate 512 none⟩]
+def mem₀ : Mem := [⟨.storageBuffer, 0, List.replicate 520 none, false⟩, ⟨.workgroup, 42, List.replicate 16 none, false⟩,
+  ⟨.storageBuffer, 1, List.replicate 512 none, false⟩]
 
 theorem extent (s c : UInt32) (x : Fin 128 → UInt32) : SameShape (dispatch s c x).mem mem₀ := by
-  simp only [SameShape, mem₀, dispatch, bufShape, Buffer.ofWords, flatMap_elemBytes_length, List.map_cons,
+  simp only [SameShape, mem₀, dispatch, bufShape, frozen, Buffer.ofWords, flatMap_elemBytes_length, List.map_cons,
     List.map_nil, List.length_cons, List.length_ofFn, List.length_replicate, ElemTy.bytes]
 
 /-! ## One lane -/
