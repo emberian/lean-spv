@@ -14,9 +14,10 @@ latest bytes of a `Log`. `Good.progress` finds the next step, because a subgroup
 (`Lock.progress`) and the invocations of a workgroup come to the same barriers (`Scheduled.barriers`). There is no infinite
 run, because each invocation ends whatever it loads.
 
-This needs little of the program beyond what `Certified` asks: no atomics, no accesses to whole composites, no
-calls, and no barriers but control barriers of the workgroup (`steady`). Those are the instructions of the kernels in
-`LeanSpv.Verify.VerifiedKernels` and of compiled sBPF.
+This needs little of the program beyond what `Certified` asks: no calls, and where an invocation comes, no atomics, no
+accesses to whole composites, and no barriers but control barriers of the workgroup (`SteadyRuns`). Those are the
+instructions of the kernels in `LeanSpv.Verify.VerifiedKernels` and of compiled sBPF. Push constants are read from initial
+memory.
 -/
 
 namespace LeanSpv.Verify
@@ -75,19 +76,24 @@ def loadPtr (prog : Prog) (th : Thread) : Option Ptr := match siteAt prog th.dyn
     | .ub _ => none
   | _ => none
 
-/-- What a step of a lane at `th` emits, if its oracle value is `rv`. -/
-structure Emits (prog : Prog) (th : Thread) (rv : Oracle) (es : List LaneEvent) : Prop where
+/-- What a step of a lane at `th` emits, if its oracle value is `rv`. A load from a read-only buffer returns the contents. -/
+structure Emits (prog : Prog) (M : Mem) (th : Thread) (rv : Oracle) (es : List LaneEvent) : Prop where
   one   : es.length ≤ 1
   legal : ∀ e ∈ es, Legal e
   read  : ∀ e ∈ es, ∀ l w v, readOf e.kind = some (l, w, v) →
     (∃ b r p acc, siteAt prog th.dyn.label th.pc = some (.instr b (.load r p acc))) ∧
-    ∃ q, loadPtr prog th = some q ∧ l = q.loc ∧ w = q.ty.bytes ∧ v = ⟨q.ty.trunc (BitVec.ofNat 64 rv)⟩
-  write : ∀ e ∈ es, writeOf e.kind ≠ none → ∃ b p v acc, siteAt prog th.dyn.label th.pc = some (.instr b (.store p v acc))
+    ∃ q, loadPtr prog th = some q ∧ l = q.loc ∧ w = q.ty.bytes ∧
+      (v = ⟨q.ty.trunc (BitVec.ofNat 64 rv)⟩ ∨ ∃ b x, M.resolve q = .ok b ∧ b.readOnly = true ∧ M.read q = .ok x ∧ v = ⟨x⟩)
+  write : ∀ e ∈ es, ∀ x, writeOf e.kind = some x → x.1.storageClass.isInvocationPrivate = false ∧
+    ∃ b p v acc, siteAt prog th.dyn.label th.pc = some (.instr b (.store p v acc))
   bar   : wgPoint prog (here th) = true → ∃ e, barrierAt prog (here th) = some e ∧ es = [e] ∧ isWgBarrier e.kind = true
   other : wgPoint prog (here th) = false → ∀ e ∈ es, isWgBarrier e.kind = false
 
-theorem resolve_shared {M : Mem} (hM : sharedOnly M = true) {p : Ptr} {b : Buffer} (h : M.resolve p = .ok b) :
-    b.readOnly = false ∧ (SemClass.ofStorage? p.sc).isSome = true := by
+/-- A buffer that a pointer resolves to is one that shaders may write, or an input of the invocation. -/
+theorem resolve_kind {M : Mem} (hM : sharedOrInput M = true) {p : Ptr} {b : Buffer} (h : M.resolve p = .ok b) :
+    b ∈ M ∧ b.sc = p.sc ∧ b.binding = p.binding ∧
+      (b.readOnly = false ∧ p.sc.isInvocationPrivate = false ∧ (SemClass.ofStorage? p.sc).isSome = true ∨
+        b.readOnly = true ∧ p.sc.isInvocationPrivate = true) := by
   unfold Mem.resolve Mem.at? at h
   split at h
   · cases h
@@ -95,13 +101,35 @@ theorem resolve_shared {M : Mem} (hM : sharedOnly M = true) {p : Ptr} {b : Buffe
     split at hb
     · cases hb
     · have h1 := List.find?_some hb
-      have h2 := List.all_eq_true.mp hM b' (List.mem_of_find?_eq_some hb)
-      simp only [Mem.isAt, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h1 h2
-      split at h
-      · cases h
-      · split at h
-        · cases h; exact ⟨h2.1.1, h1.1 ▸ h2.2⟩
+      have h0 := List.mem_of_find?_eq_some hb
+      have h2 := List.all_eq_true.mp hM b' h0
+      simp only [Mem.isAt, Bool.and_eq_true, beq_iff_eq] at h1
+      have hb' : b' = b := by
+        split at h
         · cases h
+        · split at h
+          · cases h; rfl
+          · cases h
+      subst hb'
+      refine ⟨h0, h1.1, h1.2, ?_⟩
+      rw [← h1.1]
+      split at h2
+      · rename_i hp; exact .inr ⟨h2, hp⟩
+      · rename_i hp
+        simp only [Bool.and_eq_true, Bool.not_eq_true'] at h2
+        exact .inl ⟨h2.1, by simpa using hp, h2.2⟩
+
+theorem read_lt {M : Mem} {q : Ptr} {x : BitVec 64} (h : M.read q = .ok x) : x.toNat < 2 ^ (8 * q.ty.bytes) := by
+  simp only [Mem.read, Res.bind_eq_ok] at h
+  obtain ⟨b, -, h⟩ := h
+  split at h
+  · rename_i bs hi
+    cases h
+    have h1 := initialized_length hi
+    have h2 : bs.length ≤ q.ty.bytes := by rw [h1, List.length_take]; exact Nat.min_le_left _ _
+    have h3 := bytes_le q.ty
+    exact Nat.lt_of_lt_of_le (ofLeBytes_lt bs (by omega)) (Nat.pow_le_pow_right (by decide) (by omega))
+  · cases h
 
 theorem trunc_lt (ty : ElemTy) (v : BitVec 64) : (ty.trunc v).toNat < 2 ^ (8 * ty.bytes) := by
   cases ty <;> simp only [ElemTy.trunc, ElemTy.bits, ElemTy.bytes, BitVec.toNat_setWidth] <;> omega
@@ -117,10 +145,10 @@ theorem toCell_lt {ty : ElemTy} {s : Scalar} {v : BitVec 64} (h : s.toCell ty = 
 theorem width_ok (ty : ElemTy) : (ty.bytes == 1 || ty.bytes == 2 || ty.bytes == 4 || ty.bytes == 8) = true := by
   cases ty <;> rfl
 
-theorem laneF_emits {prog : Prog} (hp : steady prog = true) {M : Mem} (hM : sharedOnly M = true) {dec : Results}
-    {rv : Oracle} {th : Thread} {r : Thread × List LaneEvent} (h : laneF prog M dec rv th = some r) :
-    Emits prog th rv r.2 := by
-  have quiet : wgPoint prog (here th) = false → Emits prog th rv [] := fun hn =>
+theorem laneF_emits {prog : Prog} {M : Mem} (hM : sharedOrInput M = true) {dec : Results} {rv : Oracle} {th : Thread}
+    (hp : ∀ b i, siteAt prog th.dyn.label th.pc = some (.instr b i) → i.steady = true)
+    {r : Thread × List LaneEvent} (h : laneF prog M dec rv th = some r) : Emits prog M th rv r.2 := by
+  have quiet : wgPoint prog (here th) = false → Emits prog M th rv [] := fun hn =>
     ⟨by simp, by simp, by simp, by simp, fun hx => (by rw [hn] at hx; cases hx), by simp⟩
   have point : ∀ {s}, siteAt prog th.dyn.label th.pc = some s → (∀ b m x, s ≠ .instr b (.controlBarrier .workgroup m x)) →
       wgPoint prog (here th) = false := by
@@ -136,7 +164,7 @@ theorem laneF_emits {prog : Prog} (hp : steady prog = true) {M : Mem} (hM : shar
   · cases h
   · rename_i b x m s _ hs
     cases h
-    have hi := allInstrs_barrier hp (siteAt_mem hs).1 (siteAt_mem hs).2
+    have hi := hp _ _ hs
     simp only [Instr.steady, Bool.and_eq_true, beq_iff_eq] at hi
     obtain ⟨rfl, hi⟩ := hi
     have hb : barrierAt prog (here th) = some ⟨.controlBarrier 0 .workgroup, m, s, false⟩ := by simp only [barrierAt, here, hs]
@@ -144,7 +172,7 @@ theorem laneF_emits {prog : Prog} (hp : steady prog = true) {M : Mem} (hM : shar
     refine ⟨by simp, ?_, ?_, ?_, fun _ => ⟨_, hb, rfl, rfl⟩, fun hx => by rw [hw] at hx; cases hx⟩
     · intro e he; rw [List.mem_singleton] at he; subst he; exact ⟨hi, rfl, rfl, fun _ => rfl⟩
     · intro e he; rw [List.mem_singleton] at he; subst he; intro _ _ _ hr; cases hr
-    · intro e he; rw [List.mem_singleton] at he; subst he; intro hr; exact absurd rfl hr
+    · intro e he; rw [List.mem_singleton] at he; subst he; intro _ hr; cases hr
   · rename_i hs
     split at h
     · cases h
@@ -160,7 +188,7 @@ theorem laneF_emits {prog : Prog} (hp : steady prog = true) {M : Mem} (hM : shar
       obtain ⟨_, -, hx⟩ := hx
       cases hx; exact quiet (point hs (by simp))
     · rename_i b i hs
-      have hi := allInstrs_barrier hp (siteAt_mem hs).1 (siteAt_mem hs).2
+      have hi := hp _ _ hs
       by_cases hl : ∃ r p a, i = .load r p a
       · obtain ⟨r, p, acc, rfl⟩ := hl
         have hw := point hs (by simp)
@@ -173,8 +201,12 @@ theorem laneF_emits {prog : Prog} (hp : steady prog = true) {M : Mem} (hM : shar
         rename_i hpr
         simp only [loadCell, hpr, Bool.false_eq_true, ite_false, Res.bind_eq_ok] at g3
         obtain ⟨b', g5, g6⟩ := g3
-        rw [ite_eq_right (by simp [(resolve_shared hM g5).1])] at g6
-        cases g6
+        have hv : v.toNat < 2 ^ (8 * q.ty.bytes) ∧ (v = q.ty.trunc (BitVec.ofNat 64 rv) ∨
+            ∃ b x, M.resolve q = .ok b ∧ b.readOnly = true ∧ M.read q = .ok x ∧ v = x) := by
+          split at g6
+          · rename_i hr; exact ⟨read_lt g6, .inr ⟨b', v, g5, hr, g6, rfl⟩⟩
+          · cases g6; exact ⟨trunc_lt _ _, .inl rfl⟩
+        obtain ⟨hv, hw'⟩ := hv
         simp only [Instr.steady, Bool.and_eq_true, Bool.not_eq_true'] at hi
         have hq : loadPtr prog th = some q := by
           simp only [loadPtr, hs, g1, Res.ok_bind, g2]
@@ -184,21 +216,21 @@ theorem laneF_emits {prog : Prog} (hp : steady prog = true) {M : Mem} (hM : shar
           subst he
           simp only [Legal, laneEvent, hi.1]
           refine ⟨hi.2, ?_, rfl, fun h => (by cases h)⟩
-          have hc := (resolve_shared hM g5).2
-          have hv := trunc_lt q.ty (BitVec.ofNat 64 rv)
+          have hc : (SemClass.ofStorage? q.sc).isSome = true ∨ q.sc.isInvocationPrivate = true :=
+            (resolve_kind hM g5).2.2.2.imp (·.2.2) (·.2)
           have h0 : 0 < 2 ^ (8 * q.ty.bytes) := Nat.two_pow_pos _
           simp only [accessOk, MemEvent.width, MemEvent.readVal, MemEvent.writtenVal, MemEvent.semClass?, MemEvent.loc,
-            Ptr.loc, width_ok, hc, Bool.or_true, Bool.true_or, Bool.and_true, Bool.true_and, Bool.or_eq_true,
+            Ptr.loc, width_ok, Bool.true_and, Bool.or_eq_true,
             Bool.and_eq_true, Nat.blt, Nat.ble_eq]
-          exact .inr ⟨hv, h0⟩
+          exact .inr ⟨⟨hv, h0⟩, hc.elim (fun h => .inl (.inr h)) .inr⟩
         · intro e he l w v hr
           simp only [List.map_cons, List.map_nil, List.mem_singleton] at he
           subst he
           cases hr
-          exact ⟨⟨b, r, p, acc, hs⟩, q, hq, rfl, rfl, rfl⟩
-        · intro e he hr
+          exact ⟨⟨b, r, p, acc, hs⟩, q, hq, rfl, rfl, hw'.imp (congrArg _) fun ⟨b, x, h1, h2, h3, h4⟩ => ⟨b, x, h1, h2, h3, congrArg _ h4⟩⟩
+        · intro e he x hr
           simp only [List.map_cons, List.map_nil, List.mem_singleton] at he
-          subst he; exact absurd rfl hr
+          subst he; cases hr
         · intro _ e he
           simp only [List.map_cons, List.map_nil, List.mem_singleton] at he
           subst he; rfl
@@ -213,7 +245,11 @@ theorem laneF_emits {prog : Prog} (hp : steady prog = true) {M : Mem} (hM : shar
         · exact quiet hw
         rename_i hpr
         simp only [storeCell, hpr, Bool.false_eq_true, ite_false, Res.bind_eq_ok, Mem.write] at g5
-        obtain ⟨_, ⟨b', g7, -⟩, -⟩ := g5
+        obtain ⟨_, ⟨b', g7, g8⟩, -⟩ := g5
+        have hk : q.sc.isInvocationPrivate = false ∧ (SemClass.ofStorage? q.sc).isSome = true := by
+          rcases (resolve_kind hM g7).2.2.2 with h | h
+          · exact h.2
+          · rw [ite_eq_left h.1] at g8; cases g8
         simp only [Instr.steady, Bool.and_eq_true, Bool.not_eq_true'] at hi
         refine ⟨by simp, ?_, ?_, ?_, fun hx => (by rw [hw] at hx; cases hx), ?_⟩
         · intro e he
@@ -221,7 +257,7 @@ theorem laneF_emits {prog : Prog} (hp : steady prog = true) {M : Mem} (hM : shar
           subst he
           simp only [Legal, laneEvent, hi.1]
           refine ⟨hi.2, ?_, rfl, fun h => (by cases h)⟩
-          have hc := (resolve_shared hM g7).2
+          have hc := hk.2
           have hv := toCell_lt g4
           have h0 : 0 < 2 ^ (8 * q.ty.bytes) := Nat.two_pow_pos _
           simp only [accessOk, MemEvent.width, MemEvent.readVal, MemEvent.writtenVal, MemEvent.semClass?, MemEvent.loc,
@@ -231,8 +267,10 @@ theorem laneF_emits {prog : Prog} (hp : steady prog = true) {M : Mem} (hM : shar
         · intro e he l w v hr
           simp only [List.map_cons, List.map_nil, List.mem_singleton] at he
           subst he; cases hr
-        · intro e he _
-          exact ⟨b, p, x, acc, hs⟩
+        · intro e he y hy
+          simp only [List.map_cons, List.map_nil, List.mem_singleton] at he
+          subst he; cases hy
+          exact ⟨hk.1, b, p, x, acc, hs⟩
         · intro _ e he
           simp only [List.map_cons, List.map_nil, List.mem_singleton] at he
           subst he; rfl
@@ -342,10 +380,19 @@ def evs (W : World D) (a : Inv D) : List LaneEvent := (ofThread (W.tr a.w a.g) a
 
 end World
 
+/-- Every run of an invocation executes only instructions that `Instr.steady` allows, and there are no calls. -/
+structure SteadyRuns (D : Dispatch) (M : Mem) (dec : Inv D → Results) : Prop where
+  calls : callFree D.prog = true
+  along : ∀ (a : Inv D) o k r, laneN D.prog M (dec a) o k ((D.start a.w a.g).core.threads a.t) = some r → r.1.running = true →
+    ∀ b i, siteAt D.prog r.1.dyn.label r.1.pc = some (.instr b i) → i.steady = true
+
+theorem SteadyRuns.of_prog {M : Mem} {dec : Inv D → Results} (h : Verify.steady D.prog = true) : SteadyRuns D M dec :=
+  ⟨steady_callFree h, fun _ _ _ _ _ _ _ _ hs => allInstrs_barrier h (siteAt_mem hs).1 (siteAt_mem hs).2⟩
+
 /-- What the dispatch has to satisfy besides `Certified`. -/
 structure Scheduled (D : Dispatch) (M : Mem) (dec : Inv D → Results) (σ : Fin D.numWg → List (Dyn × Nat)) : Prop where
-  steady   : steady D.prog = true
-  shared   : sharedOnly D.mem = true
+  steady   : SteadyRuns D M dec
+  buffers  : sharedOrInput D.mem = true
   distinct : Distinct D
   /-- Every invocation of workgroup `w` comes to the barriers `σ w`, whatever it loads. -/
   barriers : ∀ (a : Inv D) o K es l, laneRows D.prog M (dec a) o K ((D.start a.w a.g).core.threads a.t) = some (false, es, l) →
@@ -365,6 +412,8 @@ structure Good (M : Mem) (dec : Inv D → Results) (W : World D) (T : Inv D → 
   trail : ∀ a, ∃ o k es l, laneTrail D.prog M (dec a) o k ((D.start a.w a.g).core.threads a.t) = some (W.th a, es, l) ∧
     barriersOf D.prog l.reverse = W.sites a.w a.g
   count : ∀ a, (W.evs a).countP (fun e => isWgBarrier e.kind) = (W.sites a.w a.g).length
+  /-- Nobody has written an input. -/
+  wrote : ∀ a, ∀ e ∈ W.evs a, ∀ x, writeOf e.kind = some x → x.1.storageClass.isInvocationPrivate = false
 
 /-- The subgroup `g` of `w` executes the instruction at `y`, with loads from the memory `β`. -/
 structure Moves (M : Mem) (dec : Inv D → Results) (W : World D) (β : Cell → Nat) (w : Fin D.numWg) (g : Fin D.sgPerWg)
@@ -383,7 +432,7 @@ structure Moves (M : Mem) (dec : Inv D → Results) (W : World D) (β : Cell →
 variable {part : Fin D.numWg → Fin D.sgPerWg → Dyn × Nat → Fin D.sgSize → Bool} {W : World D} {T : Inv D → Nat → Nat} {now : Nat}
 
 /-- **A subgroup with a running lane can go on.** -/
-theorem Good.moves (h : Good M dec W T now) (hp : steady D.prog = true) (hext : SameShape D.mem M)
+theorem Good.moves (h : Good M dec W T now) (hp : callFree D.prog = true) (hext : SameShape D.mem M)
     (hm : ∀ (w : Fin D.numWg) (g : Fin D.sgPerWg), Meets (D.env w g) D.prog M (fun t => dec ⟨w, g, t⟩) (D.start w g).core.threads (part w g))
     (β : Cell → Nat) (w : Fin D.numWg) (g : Fin D.sgPerWg) {t₀ : Fin D.sgSize}
     (h₀ : ((W.st w g).core.threads t₀).running = true) :
@@ -402,7 +451,7 @@ theorem Good.moves (h : Good M dec W T now) (hp : steady D.prog = true) (hext : 
     at_iff.2 ⟨ht, rfl, rfl⟩
   by_cases hx : Meeting D.prog (here ((W.st w g).core.threads t))
   · obtain ⟨s', ev, rv, h1, h2, h3, h4, h5⟩ := lockstep_group (env := D.env w g) rfl (hm w g) hr ht hal hx
-    refine ⟨_, s', ev, ⟨t, ht, rfl⟩, ⟨.group t, h1, ?_⟩, h2, (h.lock w g).move (steady_callFree hp) hal (fun u hu => ⟨_, _, h4 u hu⟩)
+    refine ⟨_, s', ev, ⟨t, ht, rfl⟩, ⟨.group t, h1, ?_⟩, h2, (h.lock w g).move hp hal (fun u hu => ⟨_, _, h4 u hu⟩)
       (fun u hu => (h5 u hu).1), fun u => ?_, t, _, _, h4 t self⟩
     · unfold wgSite wgPoint
       simp only [here]
@@ -431,7 +480,7 @@ theorem Good.moves (h : Good M dec W T now) (hp : steady D.prog = true) (hext : 
       cases hb : wgPoint D.prog (here ((W.st w g).core.threads t))
       · rfl
       · exact absurd (wgPoint_meeting hb) hx
-    refine ⟨_, s', ev, ⟨t, ht, rfl⟩, ⟨c, h1, by rw [h2, hb]; rfl⟩, h3, (h.lock w g).move (steady_callFree hp) hal
+    refine ⟨_, s', ev, ⟨t, ht, rfl⟩, ⟨c, h1, by rw [h2, hb]; rfl⟩, h3, (h.lock w g).move hp hal
       (fun u hu => ⟨_, _, h4 u hu⟩) (fun u hu => (h5 u hu).1), fun u => ?_, t, _, _, h4 t self⟩
     cases hu : (W.st w g).core.atSite ((W.st w g).core.threads t).dyn ((W.st w g).core.threads t).pc u
     · exact .inl ⟨(h5 u hu).1, (h5 u hu).2, hb⟩
@@ -464,13 +513,20 @@ theorem next_evs (W : World D) (S : Fin D.numWg → Fin D.sgPerWg → Part D) (a
   · simp only [lane_events_append]
   · simp only [List.append_nil]
 
+/-- The instruction at which a running invocation stands is steady. -/
+theorem Good.steady_at (h : Good M dec W T now) (hp : SteadyRuns D M dec) {a : Inv D} (hr : (W.th a).running = true) {b : Block Instr}
+    {i : Instr} (hs : siteAt D.prog (W.th a).dyn.label (W.th a).pc = some (.instr b i)) : i.steady = true :=
+  let ⟨_, _, _, _, h1, _⟩ := h.trail a
+  hp.along a _ _ _ (laneTrail_spec h1).1 hr b i hs
+
 /-- What an invocation does in an instant: nothing, or a step of its run at the place `y` of its subgroup. -/
-theorem lane_part (hp : steady D.prog = true) (hM : sharedOnly M = true) {β : Cell → Nat}
+theorem lane_part (hp : ∀ a : Inv D, (W.th a).running = true → ∀ b i, siteAt D.prog (W.th a).dyn.label (W.th a).pc = some (.instr b i) →
+      i.steady = true) (hM : sharedOrInput M = true) {β : Cell → Nat}
     {S : Fin D.numWg → Fin D.sgPerWg → Part D}
     (hS : ∀ w g s ev y, S w g = some (s, ev, y) → Moves M dec W β w g s ev y) (a : Inv D) :
     ((W.next S).th a = W.th a ∧ newEvs S a = [] ∧ siteOf D.prog (S a.w a.g) = []) ∨
       ∃ s ev y rv, S a.w a.g = some (s, ev, y) ∧ here (W.th a) = y ∧
-        laneF D.prog M (dec a) rv (W.th a) = some ((W.next S).th a, newEvs S a) ∧ Emits D.prog (W.th a) rv (newEvs S a) ∧
+        laneF D.prog M (dec a) rv (W.th a) = some ((W.next S).th a, newEvs S a) ∧ Emits D.prog M (W.th a) rv (newEvs S a) ∧
         ∀ q, loadPtr D.prog (W.th a) = some q → rv = natOf q.ty.bytes fun k => β (cellAt a q.loc k) := by
   cases h : S a.w a.g with
   | none => exact .inl ⟨by simp only [World.th, World.next, h], by simp only [newEvs, h], rfl⟩
@@ -481,18 +537,109 @@ theorem lane_part (hp : steady D.prog = true) (hM : sharedOnly M = true) {β : C
     rcases (hS _ _ _ _ _ h).lanes a.t with ⟨h1, h2, h3⟩ | ⟨h1, rv, h2, h3⟩
     · exact .inl ⟨hth.trans h1, by rw [hev]; exact congrArg (List.map erase) h2, by simp [siteOf, h3]⟩
     · have h2' : laneF D.prog M (dec a) rv (W.th a) = some ((W.next S).th a, newEvs S a) := by rw [hth, hev]; exact h2
-      exact .inr ⟨s, ev, y, rv, rfl, h1, h2', laneF_emits hp hM h2', h3⟩
+      exact .inr ⟨s, ev, y, rv, rfl, h1, h2', laneF_emits hM (hp a (laneF_running (by rw [h2']; rfl))) h2', h3⟩
+
+theorem ofLeBytes_byte : ∀ {bs : List (BitVec 8)} {k : Nat} {b : BitVec 8}, bs.length ≤ 8 → bs[k]? = some b →
+    byteOf ⟨ofLeBytes bs⟩ k = b.toNat := by
+  have cons : ∀ (b : BitVec 8) (bs : List (BitVec 8)), bs.length < 8 → (ofLeBytes (b :: bs)).toNat = b.toNat + 256 * (ofLeBytes bs).toNat := by
+    intro b bs hl
+    have h1 := ofLeBytes_lt bs (by omega)
+    have h2 : 2 ^ (8 * bs.length) ≤ 2 ^ 56 := Nat.pow_le_pow_right (by decide) (by omega)
+    have h3 := b.isLt
+    rw [ofLeBytes, BitVec.toNat_or, BitVec.toNat_setWidth, BitVec.toNat_shiftLeft, Nat.mod_eq_of_lt (by omega), Nat.shiftLeft_eq,
+      Nat.mod_eq_of_lt (by omega), Nat.or_comm, Nat.mul_comm _ (2 ^ 8), ← Nat.two_pow_add_eq_or_of_lt (by omega)]
+    omega
+  intro bs
+  induction bs with
+  | nil => intro k b _ h; simp at h
+  | cons c bs ih =>
+    intro k b hl h
+    simp only [List.length_cons] at hl
+    have hc := c.isLt
+    show ((ofLeBytes (c :: bs)).toNat >>> (8 * k)) % 256 = b.toNat
+    rw [cons c bs (by omega)]
+    cases k with
+    | zero => simp only [List.getElem?_cons_zero, Option.some.injEq] at h; subst h; simp only [Nat.mul_zero, Nat.shiftRight_zero]; omega
+    | succ k =>
+      have := ih (by omega) (by simpa using h)
+      rw [show 8 * (k + 1) = 8 + 8 * k by omega, Nat.shiftRight_add, show (c.toNat + 256 * (ofLeBytes bs).toNat) >>> 8 = (ofLeBytes bs).toNat by
+        rw [Nat.shiftRight_eq_div_pow]; omega]
+      exact this
+
+theorem initialized_get : ∀ {l : List (Option (BitVec 8))} {bs : List (BitVec 8)}, initialized l = some bs → ∀ {k : Nat} {b : BitVec 8},
+    bs[k]? = some b → l[k]? = some (some b)
+  | [], _, h, k, b, hk => by cases h; simp at hk
+  | none :: _, _, h, _, _, _ => by cases h
+  | some c :: l, bs, h, k, b, hk => by
+    simp only [initialized, Option.map_eq_some_iff] at h
+    obtain ⟨bs', h1, rfl⟩ := h
+    cases k with
+    | zero => simpa using hk
+    | succ k => simpa using initialized_get h1 (by simpa using hk)
+
+theorem mem_shape {m m' : Mem} (h : SameShape m m') {b : Buffer} (hb : b ∈ m') (hr : b.readOnly = true) : b ∈ m := by
+  have h1 : bufShape b ∈ m.map bufShape := by rw [show m.map bufShape = m'.map bufShape from h]; exact List.mem_map_of_mem hb
+  obtain ⟨b', h2, h3⟩ := List.mem_map.mp h1
+  obtain ⟨h4, h5⟩ := readOnly_shape h3
+  exact h5 (h4.trans hr) ▸ h2
+
+/-- The latest bytes of a read-only buffer are its contents. -/
+theorem Good.input (h : Good M dec W T now) (hext : SameShape D.mem M) (hM : sharedOrInput M = true) (hd : Distinct D) {β : Cell → Nat}
+    (hβ : ∀ c, Latest (hostByte D) W.evs T c now (β c)) {q : Ptr} {b : Buffer} {x : BitVec 64} (h1 : M.resolve q = .ok b)
+    (h2 : b.readOnly = true) (h3 : M.read q = .ok x) (a : Inv D) {k : Nat} (hk : k < q.ty.bytes) : β (cellAt a q.loc k) = byteOf ⟨x⟩ k := by
+  obtain ⟨hb, e1, e2, h4⟩ := resolve_kind hM h1
+  have hp : q.sc.isInvocationPrivate = true := by
+    rcases h4 with h4 | h4
+    · rw [h4.1] at h2; cases h2
+    · exact h4.2
+  have hc : cellAt a q.loc k = ⟨.invocation a.tid, .bound b.sc b.binding, q.offset + k⟩ := by
+    simp only [cellAt, Ptr.loc, Home.of, hp, ite_true, e1, e2]
+  have hz : β (cellAt a q.loc k) = hostByte D (cellAt a q.loc k) := by
+    rcases hβ (cellAt a q.loc k) with h5 | ⟨b', p, ⟨f, l, w, v, k', g1, g2, -, g4, -⟩, -⟩
+    · exact h5.1
+    · exfalso
+      have := h.wrote b' f (List.mem_of_getElem? g1) _ g2
+      simp only [cellAt, Cell.mk.injEq, ObjId.bound.injEq, Ptr.loc] at g4
+      rw [← g4.2.1.1, hp] at this; cases this
+  have hs : hostByte D (cellAt a q.loc k) = startByte D (cellAt a q.loc k) := by
+    unfold hostByte
+    rw [dite_eq_right]
+    rintro ⟨_, l, w, u, k', g1, -, g3, -⟩
+    have hv := (cell_facts g1).2.1
+    simp only [cellAt, Cell.mk.injEq, ObjId.bound.injEq, Ptr.loc] at g3
+    rw [Dispatch.hostVisible, ← g3.2.1.1, hp] at hv; cases hv
+  simp only [Mem.read, h1, Res.ok_bind] at h3
+  split at h3
+  · rename_i bs hi
+    cases h3
+    have hl := initialized_length hi
+    have hlen : bs.length = q.ty.bytes := by
+      have : q.offset + q.ty.bytes ≤ b.bytes.length := by
+        unfold Mem.resolve at h1
+        split at h1
+        · cases h1
+        · split at h1
+          · cases h1
+          · split at h1
+            · rename_i hle; cases h1; exact hle
+            · cases h1
+      rw [hl, List.length_take, List.length_drop]; omega
+    obtain ⟨y, hy⟩ : ∃ y, bs[k]? = some y := ⟨_, List.getElem?_eq_getElem (by omega)⟩
+    have hy' := initialized_get hi hy
+    rw [List.getElem?_take_of_lt hk, List.getElem?_drop] at hy'
+    rw [hz, hs, hc, startByte_eq hd (mem_shape hext hb h2) (e1 ▸ hp) hy', ofLeBytes_byte (by rw [hlen]; exact bytes_le _) hy]
+  · cases h3
 
 /-- **One instant.** Either one subgroup executes an instruction, or several execute workgroup barriers; and the
 subgroups of a workgroup execute the same ones. -/
-theorem Good.advance (h : Good M dec W T now) (hp : steady D.prog = true) (hM : sharedOnly M = true) {β : Cell → Nat}
+theorem Good.advance (h : Good M dec W T now) (hp : SteadyRuns D M dec) (hext : SameShape D.mem M) (hd : Distinct D) (hM : sharedOrInput M = true) {β : Cell → Nat}
     (hβ : ∀ c, Latest (hostByte D) W.evs T c now (β c)) {S : Fin D.numWg → Fin D.sgPerWg → Part D}
     (hS : ∀ w g s ev y, S w g = some (s, ev, y) → Moves M dec W β w g s ev y)
     (same : ∀ w g g', siteOf D.prog (S w g) = siteOf D.prog (S w g'))
     (apart : ∀ w g w' g' s ev y s' ev' y', S w g = some (s, ev, y) → S w' g' = some (s', ev', y') →
       (w = w' ∧ g = g') ∨ (wgPoint D.prog y = true ∧ wgPoint D.prog y' = true)) :
     Good M dec (W.next S) (stamp W.evs T now) (now + 1) := by
-  have part_ := lane_part (W := W) hp hM hS
+  have part_ := lane_part (W := W) (fun a hr b i hs => h.steady_at hp hr hs) hM hS
   have hb : ∀ c, β c < 256 := fun c => (hβ c).lt (hostByte_lt D)
   -- the barrier events of an invocation are those of its subgroup
   have bar_ : ∀ a, (siteOf D.prog (S a.w a.g) = [] ∧ ∀ e ∈ newEvs S a, isWgBarrier e.kind = false) ∨
@@ -506,7 +653,7 @@ theorem Good.advance (h : Good M dec W T now) (hp : steady D.prog = true) (hM : 
       · obtain ⟨e, h5, h6, h7⟩ := h4.bar (by rw [h2]; exact hy)
         exact .inr ⟨y, e, by simp [siteOf, h1, hy], h2, by rw [← h2]; exact h5, h6, h7⟩
   have hevs : (W.next S).evs = fun a => W.evs a ++ newEvs S a := funext (next_evs W S)
-  refine ⟨fun w g => ?_, fun w g => ?_, fun w g => ?_, fun w g g' => ?_, ?_, fun a e he => ?_, fun a => ?_, fun a => ?_⟩
+  refine ⟨fun w g => ?_, fun w g => ?_, fun w g => ?_, fun w g g' => ?_, ?_, fun a e he => ?_, fun a => ?_, fun a => ?_, fun a e he x hx => ?_⟩
   · cases hs : S w g with
     | none => simp only [World.next, hs, siteOf, List.append_nil]; exact h.run w g
     | some x =>
@@ -530,14 +677,15 @@ theorem Good.advance (h : Good M dec W T now) (hp : steady D.prog = true) (hM : 
     · -- a load and a store are at different places
       rcases part_ a with ⟨-, h2, -⟩ | ⟨s, ev, y, rv, h1, h2, -, h4, -⟩
       · rw [h2] at he; cases he
-      rcases part_ b with ⟨-, g2, -⟩ | ⟨s', ev', y', rv', g1, g2, -, g4, -⟩
+      rcases part_ b with ⟨-, g2, -⟩ | ⟨s', ev', y₂, rv', g1, g2, -, g4, -⟩
       · rw [g2] at hf; cases hf
       refine Classical.byContradiction fun hw => ?_
       obtain ⟨x, hx⟩ := Option.ne_none_iff_exists'.mp hr
       obtain ⟨⟨b1, r1, p1, a1, i1⟩, -⟩ := h4.read e he x.1 x.2.1 x.2.2 hx
-      obtain ⟨b2, p2, v2, a2, i2⟩ := g4.write f hf hw
+      obtain ⟨u, hu⟩ := Option.ne_none_iff_exists'.mp hw
+      obtain ⟨-, b2, p2, v2, a2, i2⟩ := g4.write f hf u hu
       have j1 : siteAt D.prog y.1.label y.2 = some (.instr b1 (.load r1 p1 a1)) := by rw [← h2]; exact i1
-      have j2 : siteAt D.prog y'.1.label y'.2 = some (.instr b2 (.store p2 v2 a2)) := by rw [← g2]; exact i2
+      have j2 : siteAt D.prog y₂.1.label y₂.2 = some (.instr b2 (.store p2 v2 a2)) := by rw [← g2]; exact i2
       rcases apart _ _ _ _ _ _ _ _ _ _ h1 g1 with ⟨e1, e2⟩ | ⟨e1, -⟩
       · rw [← e1, ← e2, h1] at g1
         cases g1
@@ -546,9 +694,10 @@ theorem Good.advance (h : Good M dec W T now) (hp : steady D.prog = true) (hM : 
         rw [j1] at e3; cases e3
     · rcases part_ a with ⟨-, h2, -⟩ | ⟨s, ev, y, rv, -, -, -, h4, h5⟩
       · rw [h2] at he; cases he
-      obtain ⟨-, q, h6, rfl, rfl, rfl⟩ := h4.read e he l w v hr
-      rw [h5 q h6]
-      exact loaded_bytes (fun k => hb _) q.ty hk
+      obtain ⟨-, q, h6, rfl, rfl, rfl | ⟨b, x, h7, h8, h9, rfl⟩⟩ := h4.read e he l w v hr
+      · rw [h5 q h6]
+        exact loaded_bytes (fun k => hb _) q.ty hk
+      · exact (h.input hext hM hd hβ h7 h8 h9 a hk).symm
     · obtain ⟨a1, a2, a3⟩ := a
       obtain ⟨b1, b2, b3⟩ := b
       simp only at hab
@@ -600,6 +749,12 @@ theorem Good.advance (h : Good M dec W T now) (hp : steady D.prog = true) (hM : 
     rcases bar_ a with ⟨h1, h2⟩ | ⟨y, e, h1, -, -, h3, h4⟩
     · rw [h1, List.countP_eq_zero.mpr fun e he => by rw [h2 e he]; simp]; rfl
     · rw [h1, h3]; simp [h4]
+  · rw [next_evs] at he
+    rcases List.mem_append.mp he with he | he
+    · exact h.wrote a e he x hx
+    · rcases part_ a with ⟨-, h2, -⟩ | ⟨_, _, _, _, -, -, -, h4, -⟩
+      · rw [h2] at he; cases he
+      · exact (h4.write e he x hx).1
 
 /-! ### The next instant -/
 
@@ -646,7 +801,7 @@ theorem Good.ahead (h : Good M dec W T now) {σ : Fin D.numWg → List (Dyn × N
 
 /-- **While an invocation is running, there is a next instant.** -/
 theorem Good.progress (h : Good M dec W T now) {σ : Fin D.numWg → List (Dyn × Nat)} (hs : Scheduled D M dec σ)
-    (hext : SameShape D.mem M) (hM : sharedOnly M = true)
+    (hext : SameShape D.mem M) (hM : sharedOrInput M = true)
     (hm : ∀ (w : Fin D.numWg) (g : Fin D.sgPerWg), Meets (D.env w g) D.prog M (fun t => dec ⟨w, g, t⟩) (D.start w g).core.threads (part w g))
     {a : Inv D} (ha : (W.th a).running = true) :
     ∃ W' T' now', Good M dec W' T' now' ∧ (∀ b, W'.th b = W.th b ∨ LaneStep M dec b (W'.th b) (W.th b)) ∧
@@ -665,8 +820,8 @@ theorem Good.progress (h : Good M dec W T now) {σ : Fin D.numWg → List (Dyn �
       ∃ W' T' now', Good M dec W' T' now' ∧ (∀ b, W'.th b = W.th b ∨ LaneStep M dec b (W'.th b) (W.th b)) ∧
         ∃ b, LaneStep M dec b (W'.th b) (W.th b) := by
     rintro S h1 h2 h3 ⟨w, g, s, ev, y, hS⟩
-    refine ⟨_, _, _, h.advance hs.steady hM hβ h1 h2 h3, fun b => ?_, ?_⟩
-    · rcases lane_part (W := W) hs.steady hM h1 b with ⟨h4, -⟩ | ⟨_, _, _, rv, -, -, h4, -⟩
+    refine ⟨_, _, _, h.advance hs.steady hext hs.distinct hM hβ h1 h2 h3, fun b => ?_, ?_⟩
+    · rcases lane_part (W := W) (fun a hr b i hs' => h.steady_at hs.steady hr hs') hM h1 b with ⟨h4, -⟩ | ⟨_, _, _, rv, -, -, h4, -⟩
       · exact .inl h4
       · exact .inr ⟨rv, _, h4⟩
     · obtain ⟨t, rv, es, h4⟩ := (h1 w g s ev y hS).moved
@@ -696,7 +851,7 @@ theorem Good.progress (h : Good M dec W T now) {σ : Fin D.numWg → List (Dyn �
     have arrived : ∀ (w : Fin D.numWg) (g : Fin D.sgPerWg) (t₀ : Fin D.sgSize), ((W.st w g).core.threads t₀).running = true →
         ∃ y s ev rest, Moves M dec W β w g s ev y ∧ wgPoint D.prog y = true ∧ σ w = W.sites w g ++ y :: rest := by
       intro w g t₀ h₀
-      obtain ⟨y, s, ev, ⟨t, ht, hy⟩, h1⟩ := h.moves hs.steady hext hm β w g h₀
+      obtain ⟨y, s, ev, ⟨t, ht, hy⟩, h1⟩ := h.moves hs.steady.calls hext hm β w g h₀
       have hw : wgPoint D.prog y = true := by
         cases hw : wgPoint D.prog y
         · exact absurd ⟨w, g, s, ev, y, h1, hw⟩ hx
@@ -808,7 +963,7 @@ theorem mem_allInvs (a : Inv D) : a ∈ allInvs D := by
 
 /-- **The dispatch comes to its end.** -/
 theorem Good.finish {σ : Fin D.numWg → List (Dyn × Nat)} (hs : Scheduled D M dec σ)
-    (hext : SameShape D.mem M) (hM : sharedOnly M = true)
+    (hext : SameShape D.mem M) (hM : sharedOrInput M = true)
     (hm : ∀ (w : Fin D.numWg) (g : Fin D.sgPerWg), Meets (D.env w g) D.prog M (fun t => dec ⟨w, g, t⟩) (D.start w g).core.threads (part w g))
     (h : Good M dec W T now) (hacc : ∀ a, Acc (LaneStep M dec a) (W.th a)) :
     ∃ W' T' now', Good M dec W' T' now' ∧ ∀ a, (W'.th a).running = false := by
@@ -829,10 +984,11 @@ theorem Good.finish {σ : Fin D.numWg → List (Dyn × Nat)} (hs : Scheduled D M
         · rfl
         · exact absurd ⟨a, hx⟩ hr⟩
 
-theorem sharedOnly_shape {M' : Mem} (h : SameShape M' M) (hM : sharedOnly M' = true) : sharedOnly M = true := by
-  have key : ∀ m : Mem, sharedOnly m = (m.map bufShape).all fun s => !s.2.2.2.isSome && !s.1.isInvocationPrivate && (SemClass.ofStorage? s.1).isSome := by
+theorem sharedOrInput_shape {M' : Mem} (h : SameShape M' M) (hM : sharedOrInput M' = true) : sharedOrInput M = true := by
+  have key : ∀ m : Mem, sharedOrInput m = (m.map bufShape).all fun s =>
+      if s.1.isInvocationPrivate then s.2.2.2.isSome else !s.2.2.2.isSome && (SemClass.ofStorage? s.1).isSome := by
     intro m
-    simp only [sharedOnly, List.all_map]
+    simp only [sharedOrInput, List.all_map]
     congr 1; funext b
     obtain ⟨sc, i, bs, r⟩ := b
     cases r <;> rfl
@@ -844,10 +1000,10 @@ the dispatch. -/
 theorem exists_exec {σ : Fin D.numWg → List (Dyn × Nat)} (hs : Scheduled D M dec σ) (hext : SameShape D.mem M)
     (hm : ∀ (w : Fin D.numWg) (g : Fin D.sgPerWg), Meets (D.env w g) D.prog M (fun t => dec ⟨w, g, t⟩) (D.start w g).core.threads (part w g))
     (pol : SimtStepPolicy) : ∃ R ex, VulkanDispatchExec pol D R ex := by
-  have hM := sharedOnly_shape hext hs.shared
+  have hM := sharedOrInput_shape hext hs.buffers
   let W₀ : World D := ⟨fun w g => D.start w g, fun _ _ => [], fun _ _ => []⟩
   have h₀ : Good M dec W₀ (fun _ _ => 0) 0 := ⟨fun _ _ => .nil, fun _ _ => rfl, fun _ _ => Lock.init, fun _ _ _ => rfl,
-    Log.empty _, fun _ _ h => (by cases h), fun a => ⟨fun _ => 0, 0, [], [], rfl, rfl⟩, fun _ => rfl⟩
+    Log.empty _, fun _ _ h => (by cases h), fun a => ⟨fun _ => 0, 0, [], [], rfl, rfl⟩, fun _ => rfl, fun _ _ h => (by cases h)⟩
   obtain ⟨W, T, now, h, hend⟩ := Good.finish hs hext hM hm h₀ fun a => lane_acc ((hm a.w a.g).finish a.t)
   have hβ : ∀ c, ∃ β, Latest (hostByte D) W.evs T c now β := h.log.cur
   let β : Cell → Nat := fun c => (hβ c).choose
@@ -859,7 +1015,7 @@ theorem exists_exec {σ : Fin D.numWg → List (Dyn × Nat)} (hs : Scheduled D M
     intro e _
     simp only [Function.comp, isWg_erase, Bool.and_comm]
   obtain ⟨ex, h1, h2, h3, h4⟩ := Log.consistent (R := R) (T := T) (now := now) (β := β) h.log (fun c => (hβ c).choose_spec) rfl
-    h.legal hs.shared hs.distinct (fun w g => by
+    h.legal hs.buffers hs.distinct (fun w g => by
       obtain ⟨s, h5, -⟩ := (h.run w g).mono (lockstep_weakensTo SSO) (h.ub w g)
       exact ⟨s, h5.exec⟩)
     (fun w g g' t t' _ _ => (barriers_ ⟨w, g, t⟩).trans ((congrArg List.length (h.sync w g g')).trans (barriers_ ⟨w, g', t'⟩).symm))
@@ -869,9 +1025,11 @@ theorem exists_exec {σ : Fin D.numWg → List (Dyn × Nat)} (hs : Scheduled D M
     aligned := h.sync
     together := fun w g t _ => barriers_ ⟨w, g, t⟩
     events := h1.events, refs := h1.refs, layout := h1.layout, ssw := h1.ssw, chains := h2
-    init := fun b hb hp => by
-      have := List.all_eq_true.mp hs.shared b hb
-      simp [hp] at this
+    init := fun b hb hp i v hv t => by
+      rw [h3]
+      apply UInt8.toNat_inj.mp
+      rw [UInt8.toNat_ofNat', startByte_eq hs.distinct hb hp hv t]
+      exact Nat.mod_eq_of_lt v.isLt
     consistent := h4 }
   obtain ⟨R', -, -, -, -, h5⟩ := vulkanDispatch_mono (lockstep_weakensTo pol) he
   exact ⟨R', ex, h5⟩
@@ -897,7 +1055,7 @@ theorem barriers_of_rows {prog : Prog} {M : Mem} {dec : Results} {o : Nat → Or
 /-- Programs of plain instructions have no barriers to come to. -/
 theorem Separate.inhabited {c : Cells} {q : Inv D → Nat → Bool} {G : Inv D → Cells} (h : Separate D c q G)
     (hs : steady D.prog = true) (pol : SimtStepPolicy) : ∃ R ex, VulkanDispatchExec pol D R ex :=
-  h.certified.inhabited (σ := fun _ => []) ⟨hs, by rw [h.mem]; rfl, h.distinct, fun a o K es l hr => by
+  h.certified.inhabited (σ := fun _ => []) ⟨.of_prog hs, by rw [h.mem]; rfl, h.distinct, fun a o K es l hr => by
     have key : ∀ x ∈ l, False := by
       rintro ⟨x, k⟩ hx
       simp only [laneRows, Option.map_eq_some_iff, Prod.mk.injEq] at hr

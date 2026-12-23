@@ -52,7 +52,7 @@ else:  # a long binary as lines of 14 hexadecimal words
     padded = words + (0,) * (-len(words) % 14)
     lines = ("".join(f"{w:08x}" for w in padded[i:i + 14]) for i in range(0, len(padded), 14))
     literal = f"ofLines {len(words)} [\n" + ",\n".join("  0x" + l for l in lines) + "]"
-print(f"""import LeanSpv.Verify.FastCompile
+print(f"""import LeanSpv.Verify.ViewLiteral
 
 /-!
 # {title} (`LeanSpv.Verify.{name}Binary`)
@@ -65,6 +65,9 @@ namespace LeanSpv.Verify.{name}
 
 open LeanSpv.Core LeanSpv.Cfg LeanSpv.Simt LeanSpv.Memory LeanSpv.Vulkan LeanSpv.Lift
 
+set_option maxRecDepth 1000000
+set_option maxHeartbeats 0
+
 /-- `{command}`. -/
 def words : Array UInt32 := {literal}
 
@@ -73,7 +76,7 @@ def plain : Access := {{}}
 def ldsR : Access := {{ scope := .workgroup, sem := .makeVisible }}
 def ldsW : Access := {{ scope := .workgroup, sem := .makeAvailable }}
 {coherent if "coherent" in text else ""}
-{"set_option maxRecDepth 100000 in" + chr(10) if len(blocks) > 50 else ""}def prog : Prog := ⟨[""")
+def prog : Prog := ⟨[""")
 print(text + "]⟩")
 print(f"""
 /-- What the lifter makes of the entry point. -/
@@ -85,10 +88,21 @@ def entry : Entry where
   localSize := {size}
   buffers := {compact(buffers)}
 
-set_option maxRecDepth 1000000 in""")
+embed_view view words
+
+/-- The view passes every check of the complete validator. -/
+theorem checked : Checked view where
+  ids := by decide +kernel
+  blocks := by decide +kernel
+  caps := by decide +kernel
+  entries := by decide +kernel
+  structured := by decide +kernel
+  typed := by decide +kernel
+  interface := by decide +kernel
+""")
 print("""/-- **The program proved correct is the binary**: `words` satisfies every rule of the complete validator, and lifting it
 gives `entry`. -/
-theorem binary : CompilesTo words entry := compilesTo_list (by decide +kernel)""")
+theorem binary : CompilesTo words entry := compilesTo_view view_eq checked (by decide +kernel)""")
 print(f"""
 #leanspv_verify_axioms binary
 

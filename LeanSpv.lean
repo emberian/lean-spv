@@ -115,6 +115,7 @@ import LeanSpv.Verify.WrongBinaries
 import LeanSpv.Verify.KernelTeeth
 import LeanSpv.Verify.Segments
 import LeanSpv.Verify.FastCompile
+import LeanSpv.Verify.ViewLiteral
 import LeanSpv.Verify.FissionScanBinary
 import LeanSpv.Verify.FissionScanLanes
 import LeanSpv.Verify.FissionScan

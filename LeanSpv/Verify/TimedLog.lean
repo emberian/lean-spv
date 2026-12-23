@@ -245,12 +245,53 @@ end
 
 /-! ## The host -/
 
-/-- The first value of a byte: what the host wrote there, or 0. -/
+/-- What initial memory holds: the push constants and other inputs of each invocation, and 0 elsewhere. -/
+noncomputable def startByte (D : Dispatch) (c : Cell) : Nat :=
+  open Classical in
+  if h : ∃ β b i t, ∃ v : BitVec 8, b ∈ D.mem ∧ b.sc.isInvocationPrivate = true ∧ b.bytes[i]? = some (some v) ∧
+      c = ⟨.invocation t, .bound b.sc b.binding, i⟩ ∧ β = v.toNat
+  then h.choose else 0
+
+theorem startByte_lt (D : Dispatch) (c : Cell) : startByte D c < 256 := by
+  unfold startByte
+  split
+  · rename_i h
+    obtain ⟨_, _, _, v, -, -, -, -, hb⟩ := h.choose_spec
+    rw [hb]; exact v.isLt
+  · decide
+
+theorem startByte_eq (hd : Distinct D) {b : Buffer} (hb : b ∈ D.mem) (hp : b.sc.isInvocationPrivate = true) {i : Nat} {v : BitVec 8}
+    (hv : b.bytes[i]? = some (some v)) (t : ThreadId) : startByte D ⟨.invocation t, .bound b.sc b.binding, i⟩ = v.toNat := by
+  have hex : ∃ β b' i' t', ∃ v' : BitVec 8, b' ∈ D.mem ∧ b'.sc.isInvocationPrivate = true ∧ b'.bytes[i']? = some (some v') ∧
+      (⟨.invocation t, .bound b.sc b.binding, i⟩ : Cell) = ⟨.invocation t', .bound b'.sc b'.binding, i'⟩ ∧ β = v'.toNat :=
+    ⟨_, b, i, t, v, hb, hp, hv, rfl, rfl⟩
+  unfold startByte
+  rw [dite_eq_left hex]
+  obtain ⟨b', i', t', v', h1, -, h2, h3, h4⟩ := hex.choose_spec
+  simp only [Cell.mk.injEq, ObjId.bound.injEq] at h3
+  obtain ⟨-, ⟨h5, h6⟩, rfl⟩ := h3
+  obtain rfl : b = b' := eq_of_key hd hb h1 (by rw [h5, h6])
+  rw [hv] at h2
+  cases h2; exact h4
+where
+  eq_of_key {f : Buffer → StorageClass × Nat} {l : List Buffer} (h : (l.map f).Nodup) {a b : Buffer} (ha : a ∈ l) (hb : b ∈ l)
+      (he : f a = f b) : a = b := by
+    induction l with
+    | nil => cases ha
+    | cons x l ih =>
+      simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at h
+      rcases List.mem_cons.mp ha with h1 | h1 <;> rcases List.mem_cons.mp hb with h2 | h2
+      · rw [h1, h2]
+      · exact absurd (h1 ▸ he).symm (h.1 b h2)
+      · exact absurd (h2 ▸ he) (h.1 a h1)
+      · exact ih h.2 h1 h2
+
+/-- The first value of a byte: what the host wrote there, or what initial memory holds. -/
 noncomputable def hostByte (D : Dispatch) (c : Cell) : Nat :=
   open Classical in
   if h : ∃ β l w u k, (l, w, some u) ∈ D.cells ∧ k < w ∧
       c = ⟨.of l.storageClass D.host, .bound l.storageClass l.binding, l.byteAddr + k⟩ ∧ β = byteOf u k
-  then h.choose else 0
+  then h.choose else startByte D c
 
 theorem hostByte_lt (D : Dispatch) (c : Cell) : hostByte D c < 256 := by
   unfold hostByte
@@ -258,7 +299,7 @@ theorem hostByte_lt (D : Dispatch) (c : Cell) : hostByte D c < 256 := by
   · rename_i h
     obtain ⟨_, _, _, _, -, -, -, hb⟩ := h.choose_spec
     rw [hb]; exact byteOf_lt _ _
-  · decide
+  · exact startByte_lt D c
 
 /-- What the host reads after a log whose bytes are `β`. -/
 def hostOut (D : Dispatch) (β : Cell → Nat) (l : MemLoc) : UInt64 :=
@@ -270,8 +311,10 @@ def Legal (e : LaneEvent) : Prop :=
   let m : MemEvent := ⟨0, default, 0, e.kind, e.scope, e.sem, e.isPriv⟩
   semanticsOk m = true ∧ accessOk m = true ∧ m.isA = false ∧ (m.isCBAR = true → isWgBarrier e.kind = true)
 
-/-- Every buffer is a descriptor or shared memory that shaders may write, in a storage class that memory semantics know. -/
-def sharedOnly (m : Mem) : Bool := m.all fun b => !b.readOnly && !b.sc.isInvocationPrivate && (SemClass.ofStorage? b.sc).isSome
+/-- Every buffer is a descriptor or shared memory that shaders may write, in a storage class that memory semantics know,
+or an input of the invocations that they may not write, such as push constants. -/
+def sharedOrInput (m : Mem) : Bool := m.all fun b =>
+  if b.sc.isInvocationPrivate then b.readOnly else !b.readOnly && (SemClass.ofStorage? b.sc).isSome
 
 
 theorem ofLeBytes_lt : ∀ (bs : List (BitVec 8)), bs.length ≤ 8 → (ofLeBytes bs).toNat < 2 ^ (8 * bs.length)
@@ -401,7 +444,7 @@ theorem source_of_latest (hdis : Distinct D) {c : Cell} {θ β σ : Nat} (hc : L
     (h0 : D.pre.length ≤ σ) (h1 : ∀ a p, p < (events R a).length → T a p < θ → D.pre.length + T a p < σ)
     (h2 : ∀ a p, p < (events R a).length → θ < T a p → σ < D.pre.length + T a p)
     (h3 : ∀ a p q, p < (events R a).length → T a p ≤ q → D.pre.length + T a p ≤ D.pre.length + q) :
-    (β = 0 ∧ ∀ w, ex.W w → ex.touch c w → σ < time R ex T now w) ∨
+    (β = startByte D c ∧ ∀ w, ex.W w → ex.touch c w → σ < time R ex T now w) ∨
       ∃ w, ex.W w ∧ ex.touch c w ∧ (ex.ev w).writtenByte ex.layout c = β ∧ time R ex T now w < σ ∧
         ∀ w', ex.W w' → ex.touch c w' → time R ex T now w' ≤ time R ex T now w ∨ σ < time R ex T now w' := by
   -- a write of the graph to `c` is the host's or in the log
@@ -545,7 +588,7 @@ def Justified (R : D.Runs) (ex : Memory.Exec) (T : Inv D → Nat → Nat) (now r
     | some w => time R ex T now w < time R ex T now r ∧ ∀ w', ex.W w' → ex.touch ((ex.ev r).cell ex.layout k) w' →
         time R ex T now w' ≤ time R ex T now w ∨ time R ex T now r < time R ex T now w'
 
-variable (hinit : ex.init = fun _ => 0) (hdis : Distinct D) {β : Cell → Nat} (hlog : Log (hostByte D) (events R) T now)
+variable (hinit : ex.init = fun c => .ofNat (startByte D c)) (hdis : Distinct D) {β : Cell → Nat} (hlog : Log (hostByte D) (events R) T now)
   (hβ : ∀ c, Latest (hostByte D) (events R) T c now (β c)) (hout : R.out = hostOut D β)
 include hinit hdis hlog hβ hout
 
@@ -565,7 +608,9 @@ theorem justified {r k : Nat} (hr : r < ex.size) (hk : k < (ex.ev r).readWidth) 
       ∃ o, Justified R ex T now r k o := by
     intro θ hl h0 h1 h2
     rcases source_of_latest h hdis hl h0 h1 h2 (fun _ _ _ _ h => by omega) with ⟨hz, hn⟩ | ⟨w, hW, ht, hb, hlt, hlast⟩
-    · exact ⟨none, by simp only [srcOk, hinit, hz]; rfl, hn⟩
+    · refine ⟨none, ?_, hn⟩
+      simp only [srcOk, hinit, hz, beq_iff_eq, UInt8.toNat_ofNat']
+      exact Nat.mod_eq_of_lt (startByte_lt D _)
     · refine ⟨some w, ?_, hlt, hlast⟩
       have hne : Nat.beq w r = false := by
         cases hx : Nat.beq w r
@@ -600,7 +645,7 @@ theorem justified {r k : Nat} (hr : r < ex.size) (hk : k < (ex.ev r).readWidth) 
     · simp [MemEvent.isR, hx] at hR
     · simp [MemEvent.isR, hx] at hR
 
-variable (hlegal : ∀ a, ∀ e ∈ events R a, Legal e) (hmem : sharedOnly D.mem = true)
+variable (hlegal : ∀ a, ∀ e ∈ events R a, Legal e) (hmem : sharedOrInput D.mem = true)
 include hlegal hmem
 
 omit h hinit hdis hlog hβ hout hmem hlegal in
@@ -641,10 +686,12 @@ theorem justified_consistent (hlegal : ∀ a, ∀ e ∈ events R a, Legal e) (hs
     intro n hn
     have mem_ : ∀ {l w c}, (l, w, c) ∈ D.cells → (SemClass.ofStorage? l.storageClass).isSome = true := by
       intro l w c hc
-      obtain ⟨-, -, ⟨b, hb, e⟩, -⟩ := cell_facts hc
+      obtain ⟨-, hv, ⟨b, hb, e⟩, -⟩ := cell_facts hc
       have := List.all_eq_true.mp hmem b hb
-      rw [Bool.and_eq_true] at this
-      rw [← e]; exact this.2
+      simp only [Dispatch.hostVisible, Bool.and_eq_true, Bool.not_eq_true'] at hv
+      rw [e, hv.1] at this
+      simp only [Bool.false_eq_true, ite_false, Bool.and_eq_true] at this
+      exact this.2
     have width_ : ∀ {l w c}, (l, w, c) ∈ D.cells → (w == 1 || w == 2 || w == 4 || w == 8) = true := by
       intro l w c hc
       rw [(cell_facts hc).1]; cases D.hostTy l.binding <;> rfl
@@ -796,15 +843,15 @@ end
 `R` are runs of the subgroups with equally many barriers. -/
 theorem Log.consistent {R : D.Runs} {T : Inv D → Nat → Nat} {now : Nat} {β : Cell → Nat}
     (hlog : Log (hostByte D) (events R) T now) (hβ : ∀ c, Latest (hostByte D) (events R) T c now (β c))
-    (hout : R.out = hostOut D β) (hlegal : ∀ a, ∀ e ∈ events R a, Legal e) (hmem : sharedOnly D.mem = true)
+    (hout : R.out = hostOut D β) (hlegal : ∀ a, ∀ e ∈ events R a, Legal e) (hmem : sharedOrInput D.mem = true)
     (hdis : Distinct D) (hrun : ∀ (w : Fin D.numWg) (g : Fin D.sgPerWg), ∃ s,
       Simt.Exec SSO (D.env w g) D.prog (D.start w g) (R.trace w g) s)
     (hcount : ∀ (w : Fin D.numWg) (g g' : Fin D.sgPerWg) (t t' : Fin D.sgSize), D.active w g t = true →
       D.active w g' t' = true → wgBarriers (R.trace w g) ((D.env w g).tid t) =
         wgBarriers (R.trace w g') ((D.env w g').tid t')) :
-    ∃ ex : Memory.Exec, Traced D R ex ∧ ex.chains = true ∧ (ex.init = fun _ => 0) ∧ VulkanConsistent ex := by
+    ∃ ex : Memory.Exec, Traced D R ex ∧ ex.chains = true ∧ (ex.init = fun c => .ofNat (startByte D c)) ∧ VulkanConsistent ex := by
   classical
-  let ex₀ : Memory.Exec := { events := toGraph (D.graph R), rf := [], co := [], refs := (D.graph R).map Dispatch.refOf, ssw := D.ssw R }
+  let ex₀ : Memory.Exec := { events := toGraph (D.graph R), rf := [], co := [], refs := (D.graph R).map Dispatch.refOf, ssw := D.ssw R, init := fun c => .ofNat (startByte D c) }
   have h₀ : Traced D R ex₀ := ⟨hrun, hcount, rfl, rfl, rfl, rfl⟩
   let source (r k : Nat) : Option Nat := if h : ∃ o, Justified R ex₀ T now r k o then h.choose else none
   let ex : Memory.Exec := { ex₀ with

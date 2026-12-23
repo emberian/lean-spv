@@ -5,8 +5,12 @@ import LeanSpv.Verify.KernelSound
 
 The decoder reads its input by position and collects instructions in an array. In the kernel both are lists, so the
 work grows with the square of the length. The parser of operands and the split into functions and blocks recurse on a
-length, for which the kernel has to evaluate a proof at every step. `compileList` does the same in one pass over lists,
-by recursion on a number. `compile_of_list` gives the result back for `compile`.
+length, for which the kernel has to evaluate a proof at every step. `viewList` does the same in one pass over lists, by
+recursion on a number.
+
+The kernel also keeps all it has computed until a proof ends, and forgets it then. So the parsed view is written down as a
+definition (`embed_view`, in `LeanSpv.Verify.ViewLiteral`), one proof says that the words parse to it (`ViewOf`), and each
+part of the validator has a proof of its own about it (`Checked`). `compilesTo_view` puts them together.
 -/
 
 namespace LeanSpv.Verify
@@ -199,11 +203,6 @@ theorem typeList_spec {env : WidthEnv} : ∀ {is : List RawInst} {js : List Inst
     cases h
     simp only [typeInstsFrom, typeFast_spec h1, typeList_spec h2]
     simp
-
-/-- `f i.op`, with the opcode taken out of the instruction first. The kernel then computes `f` once for each opcode, and not
-again for every instruction: it recognizes the constructor, but not the unevaluated term `i.op`. -/
-def onOp {α : Type} (f : Opcode → α) (i : Inst) : α := match i with
-  | ⟨_, o, _⟩ => f o
 
 theorem onOp_eq {α : Type} (f : Opcode → α) : onOp f = fun i => f i.op := rfl
 
@@ -439,51 +438,57 @@ theorem passed_ok {ε : Type} : ∀ {x : Except ε Unit}, passed x = true → x 
   | .ok (), _ => rfl
   | .error _, h => by cases h
 
-/-- The checks of `validateVulkanComplete` on a view. -/
-def viewOk (v : ModuleView) : Bool :=
-  passed (checkView v) && vulkanOk v && passed (checkSsaAndCfg v) &&
-    let Γ := TypeEnv.ofView v
-    passed (checkTyping Γ v) && passed (checkInterface Γ v)
+/-- The words parse to `v`. -/
+def ViewOf (ws : Array UInt32) (v : ModuleView) : Prop := (viewList ws.toList).map (·.2) = some v
 
-theorem validate_of_viewOk {m : RawModule} {v : ModuleView} (h : checkView v = .ok () → validate m = .ok v) (h' : viewOk v = true) :
+/-- `v` passes the checks of `validateVulkanComplete`, part by part. -/
+structure Checked (v : ModuleView) : Prop where
+  ids        : (passed (checkVersion v.header.version) && passed (checkIds v.header.bound v.flatten) && passed (checkWidthOrder v.flatten {})) = true
+  blocks     : (passed (checkAll checkFunction v.functions) && passed (checkVariables v) && passed (checkDeclarations v.functions)) = true
+  caps       : passed (checkAll (checkCapabilities v.enabling) v.flatten) = true
+  entries    : (passed (checkEntryPoints v) && passed (checkExtInsts v) && vulkanOk v) = true
+  structured : passed (checkSsaAndCfg v) = true
+  typed      : passed (checkTyping (.ofView v) v) = true
+  interface  : passed (checkInterface (.ofView v) v) = true
+
+theorem validate_of_checked {m : RawModule} {v : ModuleView} (h : checkView v = .ok () → validate m = .ok v) (c : Checked v) :
     validateVulkanComplete m = .ok ⟨m, v, .ofView v⟩ := by
-  simp only [viewOk, Bool.and_eq_true] at h'
-  obtain ⟨⟨⟨h2, h3⟩, h4⟩, h5, h6⟩ := h'
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := c
+  simp only [Bool.and_eq_true] at h1 h2 h4
+  have hv : checkView v = .ok () := by
+    simp only [checkView, seq_ok]
+    exact ⟨passed_ok h1.1.1, passed_ok h1.1.2, passed_ok h1.2, passed_ok h2.1.1, passed_ok h3, passed_ok h2.1.2, passed_ok h2.2,
+      passed_ok h4.1.1, passed_ok h4.1.2⟩
   unfold validateVulkanComplete
-  rw [validateVulkan_of (h (passed_ok h2)) h3]
-  simp only [passed_ok h4, passed_ok h5, passed_ok h6]
+  rw [validateVulkan_of (h hv) h4.2]
+  simp only [passed_ok h5, passed_ok h6, passed_ok h7]
 
-/-- `compile` on a list of words. -/
-def compileList (ws : List UInt32) : Option Compiled :=
-  match viewList ws with
-  | none => none
-  | some (m, v) => if viewOk v then match lift v with
-      | .error _ => none
-      | .ok k => some ⟨m, v, k⟩
-    else none
-
-theorem compile_of_list {ws : List UInt32} {c : Compiled} (h : compileList ws = some c) : compile ws.toArray = some c := by
-  unfold compileList at h
-  split at h
-  · cases h
-  rename_i m v h1
+/-- **Words with a checked view compile**, to what the lifter makes of the view. -/
+theorem compile_of_view {ws : Array UInt32} {v : ModuleView} {k : LiftedKernel} (hv : ViewOf ws v) (hc : Checked v)
+    (hk : lift v = .ok k) : ∃ m, compile ws = some ⟨m, v, k⟩ := by
+  simp only [ViewOf, Option.map_eq_some_iff] at hv
+  obtain ⟨⟨m, v'⟩, h1, rfl⟩ := hv
   obtain ⟨h2, h3⟩ := viewList_spec h1
+  exact ⟨m, by simp [compile, h2, validate_of_checked h3 hc, hk, Except.toOption]⟩
+
+/-- Does the view lift to a kernel with `q`? -/
+def liftsTo (q : LiftedKernel → Bool) (v : ModuleView) : Bool := match lift v with
+  | .ok k => q k
+  | .error _ => false
+
+theorem liftsTo_ok {q : LiftedKernel → Bool} {v : ModuleView} (h : liftsTo q v = true) : ∃ k, lift v = .ok k ∧ q k = true := by
+  unfold liftsTo at h
   split at h
-  · rename_i h4
-    split at h
-    · cases h
-    rename_i k h5
-    cases h
-    simp [compile, h2, validate_of_viewOk h3 h4, h5, Except.toOption]
+  · rename_i k hk; exact ⟨k, hk, h⟩
   · cases h
 
-theorem compilesTo_list {ws : Array UInt32} {e : Entry} (h : (compileList ws.toList).map (·.kernel.entry) = some e) :
-    CompilesTo ws e := by
-  rw [Option.map_eq_some_iff] at h
-  obtain ⟨c, h1, h2⟩ := h
-  exact compilesTo (by rw [compile_of_list h1, Option.map_some, h2])
+theorem compilesTo_view {ws : Array UInt32} {v : ModuleView} {e : Entry} (hv : ViewOf ws v) (hc : Checked v)
+    (h : liftsTo (fun k => decide (k.entry = e)) v = true) : CompilesTo ws e := by
+  obtain ⟨k, h1, h2⟩ := liftsTo_ok h
+  obtain ⟨m, h3⟩ := compile_of_view hv hc h1
+  exact ⟨_, compile_ok h3, of_decide_eq_true h2⟩
 
-#leanspv_verify_axioms compile_of_list
-#leanspv_verify_axioms compilesTo_list
+#leanspv_verify_axioms compile_of_view
+#leanspv_verify_axioms compilesTo_view
 
 end LeanSpv.Verify

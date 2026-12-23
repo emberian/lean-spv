@@ -163,8 +163,8 @@ theorem correct {pol : SimtStepPolicy} {R : (dispatch tw x).Runs} {ex : Memory.E
 /-! ## Executions exist -/
 
 theorem scheduled (tw : Fin 32 → BitVec 64) (x : Fin 64 → BitVec 64) : Scheduled (dispatch tw x) mem₀ (fun _ => dec) (fun _ => []) where
-  steady := by show steady prog = true; decide +kernel
-  shared := rfl
+  steady := .of_prog (by show steady prog = true; decide +kernel)
+  buffers := rfl
   distinct := extent_distinct tw x
   barriers a o K es l h := by
     rw [start_lane] at h

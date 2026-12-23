@@ -1,4 +1,4 @@
-import LeanSpv.Verify.FastCompile
+import LeanSpv.Verify.ViewLiteral
 
 /-!
 # The binary of the fee-accumulator scan (`LeanSpv.Verify.FissionScanBinary`)
@@ -10,6 +10,9 @@ import LeanSpv.Verify.FastCompile
 namespace LeanSpv.Verify.FissionScan
 
 open LeanSpv.Core LeanSpv.Cfg LeanSpv.Simt LeanSpv.Memory LeanSpv.Vulkan LeanSpv.Lift
+
+set_option maxRecDepth 1000000
+set_option maxHeartbeats 0
 
 /-- `glslc -O --target-env=vulkan1.3 -fshader-stage=compute fission_scan.comp`. -/
 def words : Array UInt32 := #[
@@ -42,18 +45,18 @@ def prog : Prog := ⟨[
   { label := 87, body := [.variable 10 .private_ .u32 1, .store 10 88 plain, .variable 13 .private_ .u32 1, .store
     13 89 plain, .variable 16 .private_ .u32 1, .store 16 90 plain], term := .branch 91 },
   { label := 91, merge := .selectionMerge 102, body := [.load 92 10 plain, .load 93 13 plain, .load 94 16 plain,
-    .ptrChain 95 22 8 [⟨92, 4, none, false⟩], .load 96 95 plain, .group 97 (.arith .iAdd .exclusiveScan 0) [96], .bin 98
-    .iEqual 93 34], term := .branchCond 98 99 102 },
-  { label := 99, body := [.bin 100 .iAdd 97 96, .ptrChain 101 42 0 [⟨94, 4, some 4, false⟩], .store 101 100 ldsW], term :=
-    .branch 102 },
+    .ptrChain 95 22 8 [⟨92, 4, none, false⟩], .load 96 95 plain, .group 97 (.arith .iAdd .exclusiveScan 0) [96],
+    .bin 98 .iEqual 93 34], term := .branchCond 98 99 102 },
+  { label := 99, body := [.bin 100 .iAdd 97 96, .ptrChain 101 42 0 [⟨94, 4, some 4, false⟩], .store 101 100 ldsW],
+    term := .branch 102 },
   { label := 102, merge := .selectionMerge 108, body := [.controlBarrier .workgroup .workgroup ⟨264⟩, .bin 103
     .uLessThan 93 94], term := .branchCond 103 104 107 },
   { label := 104, body := [.ptrChain 105 42 0 [⟨93, 4, some 4, false⟩], .load 106 105 ldsR], term := .branch 108 },
   { label := 107, term := .branch 108 },
   { label := 108, phis := [⟨109, [(106, 104), (62, 107)]⟩], body := [.group 110 (.arith .iAdd .reduce 0) [109],
     .ptrChain 111 22 0 [], .load 112 111 plain, .bin 113 .iAdd 112 110, .bin 114 .iAdd 113 97, .ptrChain 115 22 4
-    [], .load 116 115 plain, .bin 117 .uMin 114 116, .ptrChain 118 68 0 [⟨92, 4, none, false⟩], .store 118 117 plain], term
-    := .return_ }]⟩
+    [], .load 116 115 plain, .bin 117 .uMin 114 116, .ptrChain 118 68 0 [⟨92, 4, none, false⟩], .store 118 117
+    plain], term := .return_ }]⟩
 
 /-- What the lifter makes of the entry point. -/
 def entry : Entry where
@@ -67,10 +70,21 @@ def entry : Entry where
   localSize := (128, 1, 1)
   buffers := [(.storageBuffer, 0, 0, 0), (.workgroup, 42, 0, 42), (.storageBuffer, 1, 0, 1)]
 
-set_option maxRecDepth 1000000 in
-/-- **The program proved correct is the binary**: `words` is a valid Vulkan module in SSA form with structured
-control flow, and lifting it gives `entry`. -/
-theorem binary : CompilesTo words entry := compilesTo_list (by decide +kernel)
+embed_view view words
+
+/-- The view passes every check of the complete validator. -/
+theorem checked : Checked view where
+  ids := by decide +kernel
+  blocks := by decide +kernel
+  caps := by decide +kernel
+  entries := by decide +kernel
+  structured := by decide +kernel
+  typed := by decide +kernel
+  interface := by decide +kernel
+
+/-- **The program proved correct is the binary**: `words` satisfies every rule of the complete validator, and lifting it
+gives `entry`. -/
+theorem binary : CompilesTo words entry := compilesTo_view view_eq checked (by decide +kernel)
 
 #leanspv_verify_axioms binary
 

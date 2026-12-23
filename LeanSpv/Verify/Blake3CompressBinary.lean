@@ -1,4 +1,4 @@
-import LeanSpv.Verify.FastCompile
+import LeanSpv.Verify.ViewLiteral
 
 /-!
 # The binary of the BLAKE3 compression (`LeanSpv.Verify.Blake3CompressBinary`)
@@ -10,6 +10,9 @@ import LeanSpv.Verify.FastCompile
 namespace LeanSpv.Verify.Blake3Compress
 
 open LeanSpv.Core LeanSpv.Cfg LeanSpv.Simt LeanSpv.Memory LeanSpv.Vulkan LeanSpv.Lift
+
+set_option maxRecDepth 1000000
+set_option maxHeartbeats 0
 
 /-- `glslc -O --target-env=vulkan1.3 tests/shaders/blake3_compress.comp`. -/
 def words : Array UInt32 := ofLines 10437 [
@@ -765,7 +768,6 @@ def plain : Access := {}
 def ldsR : Access := { scope := .workgroup, sem := .makeVisible }
 def ldsW : Access := { scope := .workgroup, sem := .makeAvailable }
 
-set_option maxRecDepth 100000 in
 def prog : Prog := ⟨[
   { label := 11990, body := [.variable 4005 .private_ .u32 1, .store 4005 11991 plain], term := .branch 11992 },
   { label := 11992, body := [.load 11993 4005 plain, .bin 11994 .iMul 4003 11993, .bin 11995 .iMul 13 11993,
@@ -1514,10 +1516,21 @@ def entry : Entry where
   localSize := (32, 1, 1)
   buffers := [(.storageBuffer, 0, 0, 0), (.storageBuffer, 1, 0, 1)]
 
-set_option maxRecDepth 1000000 in
+embed_view view words
+
+/-- The view passes every check of the complete validator. -/
+theorem checked : Checked view where
+  ids := by decide +kernel
+  blocks := by decide +kernel
+  caps := by decide +kernel
+  entries := by decide +kernel
+  structured := by decide +kernel
+  typed := by decide +kernel
+  interface := by decide +kernel
+
 /-- **The program proved correct is the binary**: `words` satisfies every rule of the complete validator, and lifting it
 gives `entry`. -/
-theorem binary : CompilesTo words entry := compilesTo_list (by decide +kernel)
+theorem binary : CompilesTo words entry := compilesTo_view view_eq checked (by decide +kernel)
 
 #leanspv_verify_axioms binary
 

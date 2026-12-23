@@ -1,4 +1,4 @@
-import LeanSpv.Verify.FastCompile
+import LeanSpv.Verify.ViewLiteral
 
 /-!
 # The binary of the additive butterfly over GF(2^64) (`LeanSpv.Verify.Gf2_64ClmulBinary`)
@@ -10,6 +10,9 @@ import LeanSpv.Verify.FastCompile
 namespace LeanSpv.Verify.Gf2_64Clmul
 
 open LeanSpv.Core LeanSpv.Cfg LeanSpv.Simt LeanSpv.Memory LeanSpv.Vulkan LeanSpv.Lift
+
+set_option maxRecDepth 1000000
+set_option maxHeartbeats 0
 
 /-- `glslc -O --target-env=vulkan1.3 -fshader-stage=compute gf2_64_butterfly.comp`. -/
 def words : Array UInt32 := #[
@@ -54,11 +57,11 @@ def ldsW : Access := { scope := .workgroup, sem := .makeAvailable }
 
 def prog : Prog := ⟨[
   { label := 406, body := [.variable 189 .private_ .u32 1, .store 189 407 plain], term := .branch 408 },
-  { label := 408, body := [.load 409 189 plain, .ptrChain 410 195 0 [⟨409, 8, none, false⟩], .load 411 410 plain, .bin 412
-    .iMul 206 409, .ptrChain 413 205 0 [⟨412, 8, none, false⟩], .load 414 413 plain, .bin 415 .iAdd 412 68, .ptrChain 416
-    205 0 [⟨415, 8, none, false⟩], .load 417 416 plain, .bin 418 .shiftLeftLogical 411 23, .bin 419 .shiftRightLogical 411
-    27, .bin 420 .shiftLeftLogical 411 31, .bin 421 .shiftRightLogical 411 35, .bin 422 .shiftLeftLogical 411 39,
-    .bin 423 .shiftRightLogical 411 43], term := .branch 424 },
+  { label := 408, body := [.load 409 189 plain, .ptrChain 410 195 0 [⟨409, 8, none, false⟩], .load 411 410 plain,
+    .bin 412 .iMul 206 409, .ptrChain 413 205 0 [⟨412, 8, none, false⟩], .load 414 413 plain, .bin 415 .iAdd 412 68,
+    .ptrChain 416 205 0 [⟨415, 8, none, false⟩], .load 417 416 plain, .bin 418 .shiftLeftLogical 411 23, .bin 419
+    .shiftRightLogical 411 27, .bin 420 .shiftLeftLogical 411 31, .bin 421 .shiftRightLogical 411 35, .bin 422
+    .shiftLeftLogical 411 39, .bin 423 .shiftRightLogical 411 43], term := .branch 424 },
   { label := 424, merge := .loopMerge 477 475, phis := [⟨425, [(45, 408), (473, 475)]⟩, ⟨426, [(45, 408), (474,
     475)]⟩, ⟨427, [(49, 408), (476, 475)]⟩], body := [.bin 428 .uLessThan 427 56], term := .branchCond 428 429 477 },
   { label := 429, merge := .selectionMerge 472, body := [.bin 430 .shiftRightLogical 417 427, .un 431 (.uConvert
@@ -69,8 +72,8 @@ def prog : Prog := ⟨[
     .u64) 445, .bin 447 .iSub 45 446, .bin 448 .bitwiseAnd 411 435, .bin 449 .bitwiseAnd 418 439, .bin 450
     .bitwiseXor 448 449, .bin 451 .bitwiseAnd 420 443, .bin 452 .bitwiseXor 450 451, .bin 453 .bitwiseAnd 422 447,
     .bin 454 .bitwiseXor 452 453, .bin 455 .bitwiseAnd 419 439, .bin 456 .bitwiseAnd 421 443, .bin 457 .bitwiseXor
-    455 456, .bin 458 .bitwiseAnd 423 447, .bin 459 .bitwiseXor 457 458, .bin 460 .iEqual 427 49], term :=
-    .branchCond 460 461 464 },
+    455 456, .bin 458 .bitwiseAnd 423 447, .bin 459 .bitwiseXor 457 458, .bin 460 .iEqual 427 49],
+    term := .branchCond 460 461 464 },
   { label := 461, body := [.bin 462 .bitwiseXor 426 454, .bin 463 .bitwiseXor 425 459], term := .branch 472 },
   { label := 464, body := [.bin 465 .shiftLeftLogical 454 427, .bin 466 .bitwiseXor 426 465, .bin 467
     .shiftLeftLogical 459 427, .bin 468 .iSub 56 427, .bin 469 .shiftRightLogical 454 468, .bin 470 .bitwiseOr 467
@@ -83,8 +86,8 @@ def prog : Prog := ⟨[
     487 .shiftRightLogical 425 27, .bin 488 .bitwiseXor 486 487, .bin 489 .shiftLeftLogical 488 149, .bin 490
     .shiftLeftLogical 488 39, .bin 491 .bitwiseXor 489 490, .bin 492 .shiftLeftLogical 488 23, .bin 493 .bitwiseXor
     491 492, .bin 494 .bitwiseXor 493 488, .bin 495 .bitwiseXor 426 483, .bin 496 .bitwiseXor 495 494, .bin 497
-    .bitwiseXor 414 496, .store 413 497 plain, .bin 498 .bitwiseXor 497 417, .store 416 498 plain], term := .return_
-    }]⟩
+    .bitwiseXor 414 496, .store 413 497 plain, .bin 498 .bitwiseXor 497 417, .store 416 498 plain],
+    term := .return_ }]⟩
 
 /-- What the lifter makes of the entry point. -/
 def entry : Entry where
@@ -99,10 +102,21 @@ def entry : Entry where
   localSize := (32, 1, 1)
   buffers := [(.storageBuffer, 0, 0, 0), (.storageBuffer, 1, 0, 1)]
 
-set_option maxRecDepth 1000000 in
-/-- **The program proved correct is the binary**: `words` is a valid Vulkan module in SSA form with structured
-control flow, and lifting it gives `entry`. -/
-theorem binary : CompilesTo words entry := compilesTo_list (by decide +kernel)
+embed_view view words
+
+/-- The view passes every check of the complete validator. -/
+theorem checked : Checked view where
+  ids := by decide +kernel
+  blocks := by decide +kernel
+  caps := by decide +kernel
+  entries := by decide +kernel
+  structured := by decide +kernel
+  typed := by decide +kernel
+  interface := by decide +kernel
+
+/-- **The program proved correct is the binary**: `words` satisfies every rule of the complete validator, and lifting it
+gives `entry`. -/
+theorem binary : CompilesTo words entry := compilesTo_view view_eq checked (by decide +kernel)
 
 #leanspv_verify_axioms binary
 

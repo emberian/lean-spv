@@ -527,8 +527,8 @@ theorem correct_sequential {pol : SimtStepPolicy} {R : (dispatch s c x).Runs} {e
 
 theorem scheduled (s c : UInt32) (x : Fin 128 → UInt32) :
     Scheduled (dispatch s c x) mem₀ (fun _ => dec) (fun _ => [barrierPt]) where
-  steady := by show steady prog = true; decide +kernel
-  shared := rfl
+  steady := .of_prog (by show steady prog = true; decide +kernel)
+  buffers := rfl
   distinct := extent_distinct s c x
   barriers a o K es l h := by
     rw [start_lane] at h

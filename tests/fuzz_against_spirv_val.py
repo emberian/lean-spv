@@ -74,7 +74,7 @@ def main():
             return [json.loads(l) for l in out.splitlines()]
 
         def theirs(p):
-            r = subprocess.run(["spirv-val", "--target-env", a.env, str(p)], capture_output=True, text=True)
+            r = subprocess.run(["spirv-val", "--target-env", a.env, str(p)], capture_output=True, text=True, errors="replace")
             return r.returncode == 0, (r.stderr + r.stdout).split("\n")[0]
 
         with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:

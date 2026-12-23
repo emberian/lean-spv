@@ -65,7 +65,8 @@ structure PtrInfo where
 structure OpenBlock where
   label : Id
   phis  : List Phi := []
-  body  : Array Instr := #[]
+  /-- Latest first. -/
+  body  : List Instr := []
   deriving Inhabited
 
 structure LState where
@@ -73,7 +74,9 @@ structure LState where
   typeOf : IdMap Ty := {}
   ptrs   : IdMap PtrInfo := {}
   cur    : OpenBlock
-  blocks : Array (Block Instr) := #[]
+  /-- The closed blocks of the function instance at hand, latest first. In the kernel an array would be copied for each
+  block. -/
+  blocks : List (Block Instr) := []
   /-- Registers of the constants the lifter itself needs. -/
   extra  : Array (Id × Value) := #[]
   deriving Inhabited
@@ -82,7 +85,7 @@ abbrev L := StateT LState M
 
 def fail {α : Type} (e : LiftError) : L α := throw e
 def fresh : L Id := modifyGet fun s => (s.next, { s with next := s.next + 1 })
-def emit (i : Instr) : L Unit := modify fun s => { s with cur.body := s.cur.body.push i }
+def emit (i : Instr) : L Unit := modify fun s => { s with cur.body := i :: s.cur.body }
 def setType (r : Id) (t : Ty) : L Unit := modify fun s => { s with typeOf := s.typeOf.insert r t }
 def setPtr (r : Id) (p : PtrInfo) : L Unit := modify fun s =>
   { s with ptrs := s.ptrs.insert r p, typeOf := s.typeOf.insert r (.ptr p.sc p.ty) }
@@ -346,171 +349,340 @@ def subgroupScope (cx : Ctx) (s : Id) : L Unit := do
   if (← liftM (cx.table.scope s)) ≠ .subgroup then
     fail (.unsupported "group instruction at a scope other than Subgroup")
 
-/-- Lift one instruction other than calls, `OpPhi` and merges. `ws` are its operand words. -/
-def liftInst (cx : Ctx) (fr : Frame) (i : Inst) : L Unit := do
-  let x (w : UInt32) : Id := look fr w
-  let ws := i.raw.operands.toList
-  let r := x (i.resultId?.getD 0)
-  let ty ← match i.resultType? with
-    | some t => liftM (cx.table.ty t)
-    | none => pure .void
-  if i.resultId?.isSome then setType r ty
-  match i.op, ws with
-  | .OpNop, _ | .OpLine, _ | .OpNoLine, _ => return
-  | .OpUndef, _ =>
+/-! Each kind of instruction is lifted by a definition of its own, and an opcode is mapped to its kind first. In the kernel
+one large `match` on the opcode would be copied whole for each instruction. -/
+
+def scalarOnly (o : Opcode) (t : Ty) : L Unit := do
+  if t.scalar?.isNone then fail (.unsupported s!"{o} on {t}")
+
+/-- `max(a, -a)`; the minimum value is its own absolute value. -/
+def sAbs (r : Id) (t : Ty) (a : Id) : L Unit := do
+  let n ← emitR (.un · .sNegate a)
+  let wide := t.component.scalar? = some .i64
+  let zero := if wide then Scalar.u64 0 else .u32 0
+  let z ← constReg (ModuleTable.ofScalars t (List.replicate t.arity zero))
+  if t.scalar?.isSome then
+    let c ← emitR (.bin · .sLessThan a z)
+    emit (.select r c n a)
+  else emit (.bin r .sMax a n)
+
+def fold (r : Id) (xs : List Id) (op : BinOp) : L Unit := do
+  match xs with
+  | [] => fail (.malformed "empty vector")
+  | a :: as => copy r (← as.foldlM (fun acc y => emitR (.bin · op acc y)) a)
+
+/-- What the lifter does with an instruction. -/
+inductive Lifting where
+  | skip | undef | variable | load | store | copyMemory | accessChain | arrayLength
+  | copyObject | bitcast | select | uMulExtended | iAddCarry | iSubBorrow | any | all
+  | bitFieldInsert | bitFieldUExtract | bitFieldSExtract | compositeConstruct | compositeExtract | compositeInsert | vectorShuffle | atomicLoad
+  | atomicStore | atomicIIncrement | atomicCompareExchange | controlBarrier | memoryBarrier | ballotBitCount | extInst | other
+
+def liftingOf : Opcode → Lifting
+  | .OpNop | .OpLine | .OpNoLine => .skip
+  | .OpUndef => .undef
+  | .OpVariable => .variable
+  | .OpLoad => .load
+  | .OpStore => .store
+  | .OpCopyMemory => .copyMemory
+  | .OpAccessChain | .OpInBoundsAccessChain => .accessChain
+  | .OpArrayLength => .arrayLength
+  | .OpCopyObject | .OpCopyLogical => .copyObject
+  | .OpBitcast => .bitcast
+  | .OpSelect => .select
+  | .OpUMulExtended => .uMulExtended
+  | .OpIAddCarry => .iAddCarry
+  | .OpISubBorrow => .iSubBorrow
+  | .OpAny => .any
+  | .OpAll => .all
+  | .OpBitFieldInsert => .bitFieldInsert
+  | .OpBitFieldUExtract => .bitFieldUExtract
+  | .OpBitFieldSExtract => .bitFieldSExtract
+  | .OpCompositeConstruct => .compositeConstruct
+  | .OpCompositeExtract => .compositeExtract
+  | .OpCompositeInsert => .compositeInsert
+  | .OpVectorShuffle => .vectorShuffle
+  | .OpAtomicLoad => .atomicLoad
+  | .OpAtomicStore => .atomicStore
+  | .OpAtomicIIncrement => .atomicIIncrement
+  | .OpAtomicCompareExchange => .atomicCompareExchange
+  | .OpControlBarrier => .controlBarrier
+  | .OpMemoryBarrier => .memoryBarrier
+  | .OpGroupNonUniformBallotBitCount => .ballotBitCount
+  | .OpExtInst => .extInst
+  | _ => .other
+
+/-- Operations on scalars and vectors, atomic operations and group operations by their tables. -/
+def liftOther (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) (ws : List UInt32) : L Unit := do
+    match ModuleTable.binOp? oc, ModuleTable.unOp? ty oc, rmwOp? oc, groupOp? oc, reduceOp? oc, ws with
+    | some op, _, _, _, _, [_, _, a, b] => emit (.bin r op (look fr a) (look fr b))
+    | _, some op, _, _, _, [_, _, a] => emit (.un r op (look fr a))
+    | _, _, some op, _, _, [_, _, p, s, m, v] =>
+      let q ← atomicPtr (look fr p)
+      emit (.atomicRmw r q op (look fr v) (← atomicAccess cx s m))
+    | _, _, _, some op, _, _ :: _ :: s :: args =>
+      subgroupScope cx s
+      emit (.group r op (args.map (look fr)))
+    | _, _, _, _, some op, _ :: _ :: s :: g :: a :: cluster =>
+      subgroupScope cx s
+      scalarOnly oc ty
+      let n ← match cluster with
+        | c :: _ => liftM (cx.table.constNat c)
+        | [] => pure 0
+      emit (.group r (.arith op (← groupOperation g) n) [look fr a])
+    | _, _, _, _, _, _ => fail (.unsupported s!"{oc}")
+
+def liftUndef (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | _ => do
     if ty.scalar?.isSome then emit (.undef r) else
       let u ← emitR .undef
       emit (.compositeConstruct r (List.replicate ty.arity u))
-  | .OpVariable, _ :: _ :: _ :: init =>
+
+def liftVariable (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | _ :: _ :: _ :: init => do
     match ty with
     | .ptr _ t =>
       declare r .function t
-      if let v :: _ := init then storeFrom r (x v) {}
+      if let v :: _ := init then storeFrom r (look fr v) {}
     | t => fail (.malformed s!"variable of type {t}")
-  | .OpLoad, _ :: _ :: p :: ops =>
-    let acc ← accessOf cx (← ptrOf (x p)) false ops
-    loadTo r (x p) acc
-  | .OpStore, p :: v :: ops =>
-    let acc ← accessOf cx (← ptrOf (x p)) true ops
-    storeFrom (x p) (x v) acc
-  | .OpCopyMemory, dst :: src :: ops =>
+  | ws => liftOther cx fr oc r ty ws
+
+def liftLoad (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | _ :: _ :: p :: ops => do
+    let acc ← accessOf cx (← ptrOf (look fr p)) false ops
+    loadTo r (look fr p) acc
+  | ws => liftOther cx fr oc r ty ws
+
+def liftStore (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | p :: v :: ops => do
+    let acc ← accessOf cx (← ptrOf (look fr p)) true ops
+    storeFrom (look fr p) (look fr v) acc
+  | ws => liftOther cx fr oc r ty ws
+
+def liftCopyMemory (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | dst :: src :: ops => do
     let (target, source) := splitMemoryOperands ops
     let t ← fresh
-    setType t (← ptrOf (x src)).ty
-    loadTo t (x src) (← accessOf cx (← ptrOf (x src)) false (if source.isEmpty then target else source))
-    storeFrom (x dst) t (← accessOf cx (← ptrOf (x dst)) true target)
-  | .OpAccessChain, _ :: _ :: p :: is | .OpInBoundsAccessChain, _ :: _ :: p :: is =>
-    let info ← ptrOf (x p)
+    setType t (← ptrOf (look fr src)).ty
+    loadTo t (look fr src) (← accessOf cx (← ptrOf (look fr src)) false (if source.isEmpty then target else source))
+    storeFrom (look fr dst) t (← accessOf cx (← ptrOf (look fr dst)) true target)
+  | ws => liftOther cx fr oc r ty ws
+
+def liftAccessChain (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | _ :: _ :: p :: is => do
+    let info ← ptrOf (look fr p)
     let (t, off, dyn) ← chainOf cx fr info.ty is 0 []
-    emit (.ptrChain r (x p) off dyn)
+    emit (.ptrChain r (look fr p) off dyn)
     setPtr r { info with ty := t }
-  | .OpArrayLength, [_, _, p, m] =>
-    let info ← ptrOf (x p)
+  | ws => liftOther cx fr oc r ty ws
+
+def liftArrayLength (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | [_, _, p, m] => do
+    let info ← ptrOf (look fr p)
     match info.ty.member? m.toNat with
-    | some (.runtimeArray _ stride, off, _) => emit (.arrayLength r (x p) off stride)
+    | some (.runtimeArray _ stride, off, _) => emit (.arrayLength r (look fr p) off stride)
     | _ => fail (.malformed "OpArrayLength of something other than a runtime array")
-  | .OpCopyObject, [_, _, a] | .OpCopyLogical, [_, _, a] => copy r (x a)
-  | .OpBitcast, [_, _, a] =>
-    let from_ ← typeOf (x a)
-    if from_.shape = ty.shape ∧ ty.shape.isSome then copy r (x a) else
+  | ws => liftOther cx fr oc r ty ws
+
+def liftCopyObject (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | [_, _, a] => do copy r (look fr a)
+  | ws => liftOther cx fr oc r ty ws
+
+def liftBitcast (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | [_, _, a] => do
+    let from_ ← typeOf (look fr a)
+    if from_.shape = ty.shape ∧ ty.shape.isSome then copy r (look fr a) else
     match from_.shape, ty.shape with
     | some [.i64], some [.i32, .i32] =>
-      let (lo, hi) ← split64 (x a)
+      let (lo, hi) ← split64 (look fr a)
       emit (.compositeConstruct r [lo, hi])
     | some [.i32, .i32], some [.i64] =>
-      let ls ← allLeavesOf (x a)
+      let ls ← allLeavesOf (look fr a)
       copy r (← loadLeaf.join64 (ls.headD 0) (ls.getD 1 0))
     | _, _ => fail (.unsupported s!"bitcast from {from_} to {ty}")
-  | .OpSelect, [_, _, c, a, b] =>
-    let ct ← typeOf (x c)
+  | ws => liftOther cx fr oc r ty ws
+
+def liftSelect (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | [_, _, c, a, b] => do
+    let ct ← typeOf (look fr c)
     if ct = .bool then
-      if (← get).ptrs.contains (x a) then fail (.unsupported "selection between pointers")
-      emit (.select r (x c) (x a) (x b))
+      if (← get).ptrs.contains (look fr a) then fail (.unsupported "selection between pointers")
+      emit (.select r (look fr c) (look fr a) (look fr b))
     else
-      let cs ← allLeavesOf (x c)
-      let as ← allLeavesOf (x a)
-      let bs ← allLeavesOf (x b)
+      let cs ← allLeavesOf (look fr c)
+      let as ← allLeavesOf (look fr a)
+      let bs ← allLeavesOf (look fr b)
       build r ty (← ((cs.zip (as.zip bs)).mapM fun (c, a, b) => emitR (.select · c a b)))
-  | .OpUMulExtended, [_, _, a, b] => emit (.uMulExtended r (x a) (x b))
-  | .OpIAddCarry, [_, _, a, b] => withCarry r .iAdd (x a) (x b) ((← typeOf (x a)).scalar? = some .i64)
-  | .OpISubBorrow, [_, _, a, b] => withCarry r .iSub (x a) (x b) ((← typeOf (x a)).scalar? = some .i64)
-  | .OpAny, [_, _, a] => fold r (← allLeavesOf (x a)) .logicalOr
-  | .OpAll, [_, _, a] => fold r (← allLeavesOf (x a)) .logicalAnd
-  | .OpBitFieldInsert, [_, _, a, b, o, n] =>
-    scalarOnly ty
-    emit (.bitFieldInsert r (x a) (x b) (x o) (x n))
-  | .OpBitFieldUExtract, [_, _, a, o, n] =>
-    scalarOnly ty
-    emit (.bitFieldExtract r false (x a) (x o) (x n))
-  | .OpBitFieldSExtract, [_, _, a, o, n] =>
-    scalarOnly ty
-    emit (.bitFieldExtract r true (x a) (x o) (x n))
-  | .OpCompositeConstruct, _ :: _ :: as => build r ty (← as.mapM fun a => allLeavesOf (x a)).flatten
-  | .OpCompositeExtract, _ :: _ :: a :: is =>
-    let t ← typeOf (x a)
+  | ws => liftOther cx fr oc r ty ws
+
+def liftUMulExtended (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | [_, _, a, b] => do emit (.uMulExtended r (look fr a) (look fr b))
+  | ws => liftOther cx fr oc r ty ws
+
+def liftIAddCarry (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | [_, _, a, b] => do withCarry r .iAdd (look fr a) (look fr b) ((← typeOf (look fr a)).scalar? = some .i64)
+  | ws => liftOther cx fr oc r ty ws
+
+def liftISubBorrow (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | [_, _, a, b] => do withCarry r .iSub (look fr a) (look fr b) ((← typeOf (look fr a)).scalar? = some .i64)
+  | ws => liftOther cx fr oc r ty ws
+
+def liftAny (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | [_, _, a] => do fold r (← allLeavesOf (look fr a)) .logicalOr
+  | ws => liftOther cx fr oc r ty ws
+
+def liftAll (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | [_, _, a] => do fold r (← allLeavesOf (look fr a)) .logicalAnd
+  | ws => liftOther cx fr oc r ty ws
+
+def liftBitFieldInsert (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | [_, _, a, b, o, n] => do
+    scalarOnly oc ty
+    emit (.bitFieldInsert r (look fr a) (look fr b) (look fr o) (look fr n))
+  | ws => liftOther cx fr oc r ty ws
+
+def liftBitFieldUExtract (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | [_, _, a, o, n] => do
+    scalarOnly oc ty
+    emit (.bitFieldExtract r false (look fr a) (look fr o) (look fr n))
+  | ws => liftOther cx fr oc r ty ws
+
+def liftBitFieldSExtract (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | [_, _, a, o, n] => do
+    scalarOnly oc ty
+    emit (.bitFieldExtract r true (look fr a) (look fr o) (look fr n))
+  | ws => liftOther cx fr oc r ty ws
+
+def liftCompositeConstruct (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | _ :: _ :: as => do build r ty (← as.mapM fun a => allLeavesOf (look fr a)).flatten
+  | ws => liftOther cx fr oc r ty ws
+
+def liftCompositeExtract (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | _ :: _ :: a :: is => do
+    let t ← typeOf (look fr a)
     match t.walk (is.map (·.toNat)) with
     | some (e, _, k) =>
-      if e.scalar?.isSome then emit (.compositeExtract r (x a) k)
-      else build r e (← leavesOf (x a) t k e.arity)
+      if e.scalar?.isSome then emit (.compositeExtract r (look fr a) k)
+      else build r e (← leavesOf (look fr a) t k e.arity)
     | none => fail (.malformed s!"component outside {t}")
-  | .OpCompositeInsert, _ :: _ :: o :: a :: is =>
+  | ws => liftOther cx fr oc r ty ws
+
+def liftCompositeInsert (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | _ :: _ :: o :: a :: is => do
     match ty.walk (is.map (·.toNat)) with
     | some (e, _, k) =>
-      let as ← allLeavesOf (x a)
-      build r ty (as.take k ++ (← allLeavesOf (x o)) ++ as.drop (k + e.arity))
+      let as ← allLeavesOf (look fr a)
+      build r ty (as.take k ++ (← allLeavesOf (look fr o)) ++ as.drop (k + e.arity))
     | none => fail (.malformed s!"component outside {ty}")
-  | .OpVectorShuffle, _ :: _ :: a :: b :: ks =>
-    let all := (← allLeavesOf (x a)) ++ (← allLeavesOf (x b))
+  | ws => liftOther cx fr oc r ty ws
+
+def liftVectorShuffle (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | _ :: _ :: a :: b :: ks => do
+    let all := (← allLeavesOf (look fr a)) ++ (← allLeavesOf (look fr b))
     build r ty (← ks.mapM fun k => match all[k.toNat]? with
       | some y => return y
       | none => emitR .undef)
-  | .OpAtomicLoad, [_, _, p, s, m] =>
-    let q ← atomicPtr (x p)
+  | ws => liftOther cx fr oc r ty ws
+
+def liftAtomicLoad (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | [_, _, p, s, m] => do
+    let q ← atomicPtr (look fr p)
     emit (.load r q (← atomicAccess cx s m))
-  | .OpAtomicStore, [p, s, m, v] =>
-    let q ← atomicPtr (x p)
-    emit (.store q (x v) (← atomicAccess cx s m))
-  | .OpAtomicIIncrement, [_, _, p, s, m] =>
-    let q ← atomicPtr (x p)
+  | ws => liftOther cx fr oc r ty ws
+
+def liftAtomicStore (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | [p, s, m, v] => do
+    let q ← atomicPtr (look fr p)
+    emit (.store q (look fr v) (← atomicAccess cx s m))
+  | ws => liftOther cx fr oc r ty ws
+
+def liftAtomicIIncrement (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | [_, _, p, s, m] => do
+    let q ← atomicPtr (look fr p)
     let one ← if ty.scalar? = some .i64 then constReg (.scalar (.u64 1)) else u32Reg 1
     emit (.atomicRmw r q .iAdd one (← atomicAccess cx s m))
-  | .OpAtomicCompareExchange, [_, _, p, s, m, m', v, c] =>
-    let q ← atomicPtr (x p)
-    emit (.atomicCompareExchange r q (x v) (x c) (← atomicAccess cx s m) (← atomicAccess cx s m'))
-  | .OpControlBarrier, [e, s, m] =>
+  | ws => liftOther cx fr oc r ty ws
+
+def liftAtomicCompareExchange (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | [_, _, p, s, m, m', v, c] => do
+    let q ← atomicPtr (look fr p)
+    emit (.atomicCompareExchange r q (look fr v) (look fr c) (← atomicAccess cx s m) (← atomicAccess cx s m'))
+  | ws => liftOther cx fr oc r ty ws
+
+def liftControlBarrier (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | [e, s, m] => do
     emit (.controlBarrier (← liftM (cx.table.scope e)) (← liftM (cx.table.scope s))
       (← liftM (cx.table.sem m)))
-  | .OpMemoryBarrier, [s, m] =>
+  | ws => liftOther cx fr oc r ty ws
+
+def liftMemoryBarrier (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | [s, m] => do
     let sem ← liftM (cx.table.sem m)
     if sem.hasAcq || sem.hasRel then emit (.memoryBarrier (← liftM (cx.table.scope s)) sem)
-  | .OpGroupNonUniformBallotBitCount, [_, _, s, g, a] =>
+  | ws => liftOther cx fr oc r ty ws
+
+def liftBallotBitCount (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | [_, _, s, g, a] => do
     subgroupScope cx s
-    emit (.group r (.ballotBitCount (← groupOperation g)) [x a])
-  | .OpExtInst, _ :: _ :: set :: o :: args =>
+    emit (.group r (.ballotBitCount (← groupOperation g)) [look fr a])
+  | ws => liftOther cx fr oc r ty ws
+
+def liftExtInst (cx : Ctx) (fr : Frame) (oc : Opcode) (r : Id) (ty : Ty) : List UInt32 → L Unit
+  | _ :: _ :: set :: o :: args => do
     match cx.table.extSets[set]?, GlslStd450Op.ofWord? o with
     | some "GLSL.std.450", some g => match glslBin? g, glslUn? g, args with
-      | some op, _, [a, b] => emit (.bin r op (x a) (x b))
-      | _, some op, [a] => emit (.un r op (x a))
-      | _, _, [a] => if g = .SAbs then sAbs r ty (x a) else fail (.unsupported s!"GLSL.std.450 {g.name}")
+      | some op, _, [a, b] => emit (.bin r op (look fr a) (look fr b))
+      | _, some op, [a] => emit (.un r op (look fr a))
+      | _, _, [a] => if g = .SAbs then sAbs r ty (look fr a) else fail (.unsupported s!"GLSL.std.450 {g.name}")
       | _, _, _ => fail (.unsupported s!"GLSL.std.450 {g.name}")
     | some set, _ =>
       if set.startsWith "NonSemantic." then return else fail (.unsupported s!"instruction set {set}")
     | none, _ => fail (.malformed "OpExtInst without a set")
-  | o, ws =>
-    match ModuleTable.binOp? o, ModuleTable.unOp? ty o, rmwOp? o, groupOp? o, reduceOp? o, ws with
-    | some op, _, _, _, _, [_, _, a, b] => emit (.bin r op (x a) (x b))
-    | _, some op, _, _, _, [_, _, a] => emit (.un r op (x a))
-    | _, _, some op, _, _, [_, _, p, s, m, v] =>
-      let q ← atomicPtr (x p)
-      emit (.atomicRmw r q op (x v) (← atomicAccess cx s m))
-    | _, _, _, some op, _, _ :: _ :: s :: args =>
-      subgroupScope cx s
-      emit (.group r op (args.map x))
-    | _, _, _, _, some op, _ :: _ :: s :: g :: a :: cluster =>
-      subgroupScope cx s
-      scalarOnly ty
-      let n ← match cluster with
-        | c :: _ => liftM (cx.table.constNat c)
-        | [] => pure 0
-      emit (.group r (.arith op (← groupOperation g) n) [x a])
-    | _, _, _, _, _, _ => fail (.unsupported s!"{o}")
+  | ws => liftOther cx fr oc r ty ws
+
+/-- Lift one instruction other than calls, `OpPhi` and merges. -/
+def liftInst (cx : Ctx) (fr : Frame) (i : Inst) : L Unit := do
+  let r := look fr (i.resultId?.getD 0)
+  let ty ← match i.resultType? with
+    | some t => liftM (cx.table.ty t)
+    | none => pure .void
+  if i.resultId?.isSome then setType r ty
+  dispatch r ty i
 where
-  scalarOnly (t : Ty) : L Unit := do
-    if t.scalar?.isNone then fail (.unsupported s!"{i.op} on {t}")
-  /-- `max(a, -a)`; the minimum value is its own absolute value. -/
-  sAbs (r : Id) (t : Ty) (a : Id) : L Unit := do
-    let n ← emitR (.un · .sNegate a)
-    let wide := t.component.scalar? = some .i64
-    let zero := if wide then Scalar.u64 0 else .u32 0
-    let z ← constReg (ModuleTable.ofScalars t (List.replicate t.arity zero))
-    if t.scalar?.isSome then
-      let c ← emitR (.bin · .sLessThan a z)
-      emit (.select r c n a)
-    else emit (.bin r .sMax a n)
-  fold (r : Id) (xs : List Id) (op : BinOp) : L Unit := do
-    match xs with
-    | [] => fail (.malformed "empty vector")
-    | a :: as => copy r (← as.foldlM (fun acc y => emitR (.bin · op acc y)) a)
+  dispatch (r : Id) (ty : Ty) : Inst → L Unit
+    | ⟨⟨_, ⟨ws⟩⟩, o, _⟩ => match liftingOf o with
+      | .skip => return
+      | .undef => liftUndef cx fr o r ty ws
+      | .variable => liftVariable cx fr o r ty ws
+      | .load => liftLoad cx fr o r ty ws
+      | .store => liftStore cx fr o r ty ws
+      | .copyMemory => liftCopyMemory cx fr o r ty ws
+      | .accessChain => liftAccessChain cx fr o r ty ws
+      | .arrayLength => liftArrayLength cx fr o r ty ws
+      | .copyObject => liftCopyObject cx fr o r ty ws
+      | .bitcast => liftBitcast cx fr o r ty ws
+      | .select => liftSelect cx fr o r ty ws
+      | .uMulExtended => liftUMulExtended cx fr o r ty ws
+      | .iAddCarry => liftIAddCarry cx fr o r ty ws
+      | .iSubBorrow => liftISubBorrow cx fr o r ty ws
+      | .any => liftAny cx fr o r ty ws
+      | .all => liftAll cx fr o r ty ws
+      | .bitFieldInsert => liftBitFieldInsert cx fr o r ty ws
+      | .bitFieldUExtract => liftBitFieldUExtract cx fr o r ty ws
+      | .bitFieldSExtract => liftBitFieldSExtract cx fr o r ty ws
+      | .compositeConstruct => liftCompositeConstruct cx fr o r ty ws
+      | .compositeExtract => liftCompositeExtract cx fr o r ty ws
+      | .compositeInsert => liftCompositeInsert cx fr o r ty ws
+      | .vectorShuffle => liftVectorShuffle cx fr o r ty ws
+      | .atomicLoad => liftAtomicLoad cx fr o r ty ws
+      | .atomicStore => liftAtomicStore cx fr o r ty ws
+      | .atomicIIncrement => liftAtomicIIncrement cx fr o r ty ws
+      | .atomicCompareExchange => liftAtomicCompareExchange cx fr o r ty ws
+      | .controlBarrier => liftControlBarrier cx fr o r ty ws
+      | .memoryBarrier => liftMemoryBarrier cx fr o r ty ws
+      | .ballotBitCount => liftBallotBitCount cx fr o r ty ws
+      | .extInst => liftExtInst cx fr o r ty ws
+      | .other => liftOther cx fr o r ty ws
 
 /-! ## Functions -/
 
@@ -541,7 +713,7 @@ def startBlock (b : OpenBlock) : L Unit := modify fun s => { s with cur := b }
 
 /-- Close the current block. -/
 def close (merge : MergeAnn) (term : Term) : L Unit := modify fun s =>
-  { s with blocks := s.blocks.push ⟨s.cur.label, merge, s.cur.phis, s.cur.body.toList, term⟩ }
+  { s with blocks := ⟨s.cur.label, merge, s.cur.phis, s.cur.body.reverse, term⟩ :: s.blocks }
 
 /-- Rename the parents of the `OpPhi`s of a block in `own`. -/
 def retarget (own : IdSet) (ends : IdMap Id) (b : Block Instr) : Block Instr :=
@@ -549,6 +721,25 @@ def retarget (own : IdSet) (ends : IdMap Id) (b : Block Instr) : Block Instr :=
     { b with phis := b.phis.map fun q =>
         { q with incoming := q.incoming.map fun e => (e.1, ends.getD e.2 e.2) } }
   else b
+
+/-- `f i.op`, with the opcode taken out of the instruction first: the kernel then computes `f` once for each opcode. -/
+def onOp {α : Type} (f : Opcode → α) : Inst → α
+  | ⟨_, o, _⟩ => f o
+
+/-- Lift a call, where `inline` lifts the body of the callee. -/
+def liftCall (cx : Ctx) (fr : Frame) (inline : Function → List Id → Id → Option Id → L (List (Id × Id))) (i : Inst) : L Unit := do
+  let callee ← liftM (need "called function"
+    (i.raw.operands[2]?.bind fun x => cx.view.functions.find? (·.id = x)))
+  let r := look fr (i.resultId?.getD 0)
+  let ty ← liftM (cx.table.ty (i.resultType?.getD 0))
+  let inner ← fresh
+  let back ← fresh
+  close (.selectionMerge back) (.branch inner)
+  let rs ← inline callee ((i.argIds.drop 1).map (look fr)) inner (some back)
+  if ty = .void then startBlock { label := back }
+  else
+    setType r ty
+    startBlock { label := back, phis := [⟨r, rs⟩] }
 
 /-- Inline the body of `f`. Its entry block gets label `entry`; returns go to `ret`, or end the
 invocation. Gives the returned register, if any, and the label of the block of each return. -/
@@ -562,6 +753,7 @@ def inlineFn (cx : Ctx) : Nat → Function → List Id → Id → Option Id → 
       fr := fr.insert b.id (← if b.id = f.labels.headD 0 then pure entry else fresh)
       for i in b.body do
         if let some r := i.resultId? then fr := fr.insert r (← fresh)
+    let before ← modifyGet fun s => (s.blocks, { s with blocks := [] })
     let mut ends : IdMap Id := {}
     let mut rets : List (Id × Id) := []
     for b in f.blocks do
@@ -573,20 +765,8 @@ def inlineFn (cx : Ctx) : Nat → Function → List Id → Id → Option Id → 
         return (⟨r, (pairUp i.argIds).map fun (v, p) => (look fr v, p)⟩ : Phi)
       startBlock { label := look fr b.id, phis }
       for i in b.body do
-        if i.op == .OpPhi || isMerge i.op then continue
-        else if i.op == .OpFunctionCall then
-          let callee ← liftM (need "called function"
-            (i.raw.operands[2]?.bind fun x => cx.view.functions.find? (·.id = x)))
-          let r := look fr (i.resultId?.getD 0)
-          let ty ← liftM (cx.table.ty (i.resultType?.getD 0))
-          let inner ← fresh
-          let back ← fresh
-          close (.selectionMerge back) (.branch inner)
-          let rs ← inlineFn cx fuel callee ((i.argIds.drop 1).map (look fr)) inner (some back)
-          if ty = .void then startBlock { label := back }
-          else
-            setType r ty
-            startBlock { label := back, phis := [⟨r, rs⟩] }
+        if onOp (fun o => o == .OpPhi || isMerge o) i then continue
+        else if onOp (· == .OpFunctionCall) i then liftCall cx fr (inlineFn cx fuel) i
         else liftInst cx fr i
       let here := (← get).cur.label
       ends := ends.insert b.id here
@@ -605,7 +785,7 @@ def inlineFn (cx : Ctx) : Nat → Function → List Id → Id → Option Id → 
       | o, _ => fail (.unsupported s!"{o}")
     -- a parent block that contained a call ends in the block after the call
     let own : IdSet := .ofList (f.blocks.map fun b => look fr b.id)
-    modify fun s => { s with blocks := (s.blocks.toList.map (retarget own ends)).toArray }
+    modify fun s => { s with blocks := s.blocks.map (retarget own ends) ++ before }
     return rets
 
 /-! ## Modules -/
@@ -693,7 +873,7 @@ def lift (v : ModuleView) (spec : ModuleTable.SpecMap := []) (entry? : Option St
   let undefs := table.undefs.toList.map fun u =>
     let ty := (table.typeOf[u]?).getD .bool
     (u, ModuleTable.ofScalars ty (List.replicate ty.arity .poison))
-  return { name, localSize, builtIns, buffers, vulkanMemory := vulkan, prog := ⟨s.blocks.toList⟩
+  return { name, localSize, builtIns, buffers, vulkanMemory := vulkan, prog := ⟨s.blocks.reverse⟩
            consts := table.constList.toList ++ undefs ++ s.extra.toList }
 
 /-! ## Instantiation -/

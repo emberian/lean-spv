@@ -132,8 +132,9 @@ structure Faithful (i : Inst) : Prop where
   opcode   : i.op.toWord = i.raw.opcode
   operands : i.operands.toList.flatMap (·.words) = i.raw.operands.toList
 
+/-- The validator asks for ids all the time, and the kernel walks a list much faster than an array. -/
 def firstOfKind? (i : Inst) (k : OperandKind) : Option UInt32 :=
-  i.operands.findSome? fun o => if o.kind = k then o.words.head? else none
+  i.operands.toList.findSome? fun o => if o.kind = k then o.words.head? else none
 
 def resultId? (i : Inst) : Option Id := i.firstOfKind? .IdResult
 def resultType? (i : Inst) : Option Id := i.firstOfKind? .IdResultType
@@ -143,10 +144,11 @@ def usedIds (i : Inst) : List Id :=
   i.operands.toList.flatMap fun o =>
     if o.kind.category = .Id ∧ o.kind ≠ .IdResult then o.words else []
 
+/-- An id other than the result and its type. The kernel evaluates this once for each kind. -/
+def isArg (k : OperandKind) : Bool := decide (k.category = .Id ∧ k ≠ .IdResult ∧ k ≠ .IdResultType)
+
 /-- Ids it refers to other than its result type. -/
-def argIds (i : Inst) : List Id :=
-  i.operands.toList.flatMap fun o =>
-    if o.kind.category = .Id ∧ o.kind ≠ .IdResult ∧ o.kind ≠ .IdResultType then o.words else []
+def argIds (i : Inst) : List Id := i.operands.toList.flatMap fun ⟨k, ws⟩ => bif isArg k then ws else []
 
 /-- The id that fixes the width of the instruction's type-dependent literals: the type of a constant
 or the selector of a switch. -/
@@ -290,8 +292,8 @@ theorem typeInst_result {env : WidthEnv} {i : RawInst} {j : Inst} (h : typeInst 
     obtain ⟨tail, htail⟩ := parseOperandsFrom_prefix hops
     have harr : i.operands = (a :: b :: ws).toArray := by rw [← hws]
     refine ⟨?_, ?_, ?_⟩
-    · simp [Inst.resultType?, Inst.firstOfKind?, ← Array.findSome?_toList, ← htail, harr]
-    · simp [Inst.resultId?, Inst.firstOfKind?, ← Array.findSome?_toList, ← htail, harr]
+    · simp [Inst.resultType?, Inst.firstOfKind?, ← htail, harr]
+    · simp [Inst.resultId?, Inst.firstOfKind?, ← htail, harr]
     · simp [harr]
 
 theorem typeInstsFrom_sound {env : WidthEnv} {is : List RawInst} {acc out : Array Inst}
