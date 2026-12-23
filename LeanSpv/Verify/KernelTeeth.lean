@@ -100,14 +100,14 @@ def plan : Plan dispatch where
     [4, 5, 6, 7].map from4 ++ [[], [], []] ++ (List.range 8).map from4 ++ [from4 18]
   co := List.range 9 ++ [15, 23, 18]
 
-theorem plan_racy : Litmus.Racy plan.exec := .check (by decide +kernel)
+theorem plan_racy : Litmus.Racy (plan.exec SSO) := .check (by decide +kernel)
 
 /-- **`#tooth`: without the barrier there is a consistent execution with a data race**, and in it the host does not read
 1 + 2 + … + 8. -/
 theorem races : CompilesTo words entry ∧ dispatch.prog = entry.prog ∧
-    VulkanDispatchExec SSO dispatch plan.runs plan.exec ∧ HasDataRace plan.exec ∧
-    plan.runs.out ⟨.storageBuffer, 1, 0⟩ = 10 :=
-  ⟨binary, rfl, plan.sound (by decide +kernel) (by decide +kernel) plan_racy.1, plan_racy.2, by decide⟩
+    VulkanDispatchExec SSO dispatch (plan.runs SSO) (plan.exec SSO) ∧ HasDataRace (plan.exec SSO) ∧
+    (plan.runs SSO).out ⟨.storageBuffer, 1, 0⟩ = 10 :=
+  ⟨binary, rfl, Plan.sound (by decide +kernel) (by decide +kernel) plan_racy.1, plan_racy.2, by decide⟩
 
 #leanspv_verify_axioms races
 

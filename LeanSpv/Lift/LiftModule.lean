@@ -246,7 +246,8 @@ def accessOf (cx : Ctx) (info : PtrInfo) (write : Bool) (ops : List UInt32) : L 
   if info.sc = .function ∨ info.sc = .private_ then return {}
   if cx.vulkan then
     let mask := ops.headD 0
-    let rest := ops.drop (if mask &&& 2 != 0 then 2 else 1)
+    -- the operands of the bits, lowest first: an alignment, then the scopes of availability and of visibility
+    let rest := ops.drop (1 + (if mask &&& 2 != 0 then 1 else 0) + if !write && mask &&& 8 != 0 then 1 else 0)
     let bit : UInt32 := if write then 8 else 0x10
     let isPriv := mask &&& 0x20 == 0
     if mask &&& bit = 0 then return { isPriv }
@@ -268,16 +269,20 @@ def atomicPtr (p : Id) : L Id := do
       fail (.unsupported "atomic access to a 64-bit integer that may be misaligned")
   | _ => fail (.unsupported s!"atomic access to {info.ty}")
 
-/-- `OpAccessChain`: walk the pointee type, adding constant offsets and collecting dynamic indices. -/
+/-- `OpAccessChain`: walk the pointee type, adding constant offsets and collecting dynamic indices. An index of a
+signed type is signed, so a constant whose sign bit is set is negative: it is left to the run, which finds it out of
+bounds. -/
 def chainOf (cx : Ctx) (fr : Frame) : Ty → List Id → Nat → List PtrIndex → L (Ty × Nat × List PtrIndex)
   | t, [], off, dyn => return (t, off, dyn.reverse)
   | t, i :: is, off, dyn => do
-    match cx.table.constNat? i with
+    let signed := (← typeOf (look fr i)) matches .int _ true
+    let negative := signed && match cx.table.consts[i]? with | some (.scalar s) => s.msb | _ => false
+    match if negative then none else cx.table.constNat? i with
     | some k => match t.member? k with
       | some (e, o, _) => chainOf cx fr e is (off + o) dyn
       | none => fail (.malformed s!"index {k} into {t}")
     | none => match t.element? with
-      | some (e, stride, bound) => chainOf cx fr e is off (⟨look fr i, stride, bound⟩ :: dyn)
+      | some (e, stride, bound) => chainOf cx fr e is off (⟨look fr i, stride, bound, signed⟩ :: dyn)
       | none => fail (.malformed s!"dynamic index into {t}")
 
 def rmwOp? : Opcode → Option RmwOp
@@ -368,11 +373,12 @@ def liftInst (cx : Ctx) (fr : Frame) (i : Inst) : L Unit := do
   | .OpStore, p :: v :: ops =>
     let acc ← accessOf cx (← ptrOf (x p)) true ops
     storeFrom (x p) (x v) acc
-  | .OpCopyMemory, dst :: src :: _ =>
+  | .OpCopyMemory, dst :: src :: ops =>
+    let (target, source) := splitMemoryOperands ops
     let t ← fresh
     setType t (← ptrOf (x src)).ty
-    loadTo t (x src) (← accessOf cx (← ptrOf (x src)) false [])
-    storeFrom (x dst) t (← accessOf cx (← ptrOf (x dst)) true [])
+    loadTo t (x src) (← accessOf cx (← ptrOf (x src)) false (if source.isEmpty then target else source))
+    storeFrom (x dst) t (← accessOf cx (← ptrOf (x dst)) true target)
   | .OpAccessChain, _ :: _ :: p :: is | .OpInBoundsAccessChain, _ :: _ :: p :: is =>
     let info ← ptrOf (x p)
     let (t, off, dyn) ← chainOf cx fr info.ty is 0 []
@@ -448,9 +454,9 @@ def liftInst (cx : Ctx) (fr : Frame) (i : Inst) : L Unit := do
     let q ← atomicPtr (x p)
     let one ← if ty.scalar? = some .i64 then constReg (.scalar (.u64 1)) else u32Reg 1
     emit (.atomicRmw r q .iAdd one (← atomicAccess cx s m))
-  | .OpAtomicCompareExchange, [_, _, p, s, m, _, v, c] =>
+  | .OpAtomicCompareExchange, [_, _, p, s, m, m', v, c] =>
     let q ← atomicPtr (x p)
-    emit (.atomicCompareExchange r q (x v) (x c) (← atomicAccess cx s m))
+    emit (.atomicCompareExchange r q (x v) (x c) (← atomicAccess cx s m) (← atomicAccess cx s m'))
   | .OpControlBarrier, [e, s, m] =>
     emit (.controlBarrier (← liftM (cx.table.scope e)) (← liftM (cx.table.scope s))
       (← liftM (cx.table.sem m)))
@@ -513,6 +519,17 @@ def renameTerm (fr : Frame) : Term → Term
   | .branchCond c t f => .branchCond (look fr c) (look fr t) (look fr f)
   | .returnVal v => .returnVal (look fr v)
   | .switch s d cs => .switch (look fr s) (look fr d) (cs.map fun (k, l) => (k, look fr l))
+  | t => t
+
+/-- Show where the default construct of an `OpSwitch` stands among the case constructs, as the order of the blocks has
+it: a literal that no case has, and that selects the default anyway, takes that place in the list. `Simt.caseTargets`
+reads the order in which case constructs fall through from there. -/
+def placeDefault (order : List Id) : Term → Term
+  | .switch s d cs =>
+    let k := (List.range (cs.length + 1)).find? fun k => cs.all fun c => c.1.toUInt32 != .ofNat k
+    match k, if cs.any (·.2 == d) then none else cs.findIdx? fun c => order.idxOf d < order.idxOf c.2 with
+    | some k, some i => .switch s d (cs.insertIdx i (.ofNat k, d))
+    | _, _ => .switch s d cs
   | t => t
 
 def renameMerge (fr : Frame) : MergeAnn → MergeAnn
@@ -584,7 +601,7 @@ def inlineFn (cx : Ctx) : Nat → Function → List Id → Id → Option Id → 
         if t.op == .OpSwitch then
           if (← typeOf (look fr (t.argIds.headD 0))).scalar?.all (· == .bool) then
             fail (.malformed "OpSwitch on something other than an integer")
-        close (renameMerge fr ((b.merge?.map mergeOfInst).getD .none)) (renameTerm fr (termOfInst t))
+        close (renameMerge fr ((b.merge?.map mergeOfInst).getD .none)) (renameTerm fr (placeDefault f.labels (termOfInst t)))
       | o, _ => fail (.unsupported s!"{o}")
     -- a parent block that contained a call ends in the block after the call
     let own : IdSet := .ofList (f.blocks.map fun b => look fr b.id)

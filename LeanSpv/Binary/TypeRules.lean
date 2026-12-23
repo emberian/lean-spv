@@ -157,15 +157,22 @@ instance (x : Id) (P : Nat → Prop) [DecidablePred P] : Decidable (IsConst Γ x
 /-- A memory scope Vulkan knows: `Device`, `Workgroup`, `Subgroup`, `Invocation`, `QueueFamily`. -/
 def MemoryScope (x : Id) : Prop := IsConst Γ x (· ∈ [1, 2, 3, 4, 5])
 
-/-- Memory semantics with at most one ordering, which is not `SequentiallyConsistent`; an ordering bit in `banned`
-is not allowed either. -/
-def Semantics (x : Id) (banned : Nat) : Prop := IsConst Γ x fun m =>
-  m &&& 0x1e ∈ [0, 2, 4, 8] ∧ m &&& 0x1e &&& banned = 0
+/-- A memory scope that synchronizes, for atomics and barriers: `Device`, `Workgroup`, `Subgroup`, `QueueFamily`. -/
+def SyncMemoryScope (x : Id) : Prop := IsConst Γ x (· ∈ [1, 2, 3, 5])
 
-/-- Semantics of a barrier: an ordering comes with a storage class Vulkan knows (`UniformMemory`, `WorkgroupMemory`,
-`ImageMemory`, `OutputMemory`). -/
+/-- `MakeAvailable` comes with a release, `MakeVisible` with an acquire
+(VUID-StandaloneSpirv-MemorySemantics-10872 and 10873). -/
+def AvVisOrdered (m : Nat) : Prop := (m &&& 0x2000 ≠ 0 → m &&& 0xc ≠ 0) ∧ (m &&& 0x4000 ≠ 0 → m &&& 0xa ≠ 0)
+
+/-- Memory semantics of an atomic operation: at most one ordering, which is not `SequentiallyConsistent` and not in
+`banned`, and which comes with a storage class Vulkan knows (`UniformMemory`, `WorkgroupMemory`, `ImageMemory`,
+`OutputMemory`). -/
+def Semantics (x : Id) (banned : Nat) : Prop := IsConst Γ x fun m =>
+  m &&& 0x1e ∈ [0, 2, 4, 8] ∧ m &&& 0x1e &&& banned = 0 ∧ (m &&& 0x1e ≠ 0 → m &&& 0x1940 ≠ 0) ∧ AvVisOrdered m
+
+/-- Semantics of a barrier: an ordering with a storage class, or nothing if `optional`. -/
 def BarrierSemantics (x : Id) (optional : Bool) : Prop := IsConst Γ x fun m =>
-  m &&& 0x1e ∈ [2, 4, 8] ∧ m &&& 0x1940 ≠ 0 ∨ optional = true ∧ m = 0
+  m &&& 0x1e ∈ [2, 4, 8] ∧ m &&& 0x1940 ≠ 0 ∧ AvVisOrdered m ∨ optional = true ∧ m = 0
 
 /-- Memory operands: the mask, the alignment, and the scope of `MakePointerAvailable` or `MakePointerVisible`. The
 first is for writes and the second for reads, and both need `NonPrivatePointer`. Accesses through physical addresses
@@ -178,7 +185,21 @@ def MemoryOperands (write physical : Bool) : List UInt32 → Prop
     (physical = true → mask &&& 2 ≠ 0) ∧ (if write then mask &&& 0x10 = 0 else mask &&& 8 = 0) ∧
       (sync → mask &&& 0x20 ≠ 0 ∧ scopes ≠ [] ∧ ∀ s ∈ scopes, MemoryScope Γ s)
 
+/-- One set of memory operands for both accesses of `OpCopyMemory`: availability is for the write, visibility for the
+read. -/
+def CopyOperands : List UInt32 → Prop
+  | [] => True
+  | mask :: rest =>
+    let scopes := rest.drop (if mask &&& 2 ≠ 0 then 1 else 0)
+    (mask &&& 0x18 ≠ 0 → mask &&& 0x20 ≠ 0) ∧ (∀ s ∈ scopes, MemoryScope Γ s) ∧
+      scopes.length = (if mask &&& 8 ≠ 0 then 1 else 0) + if mask &&& 0x10 ≠ 0 then 1 else 0
+
 instance (x : Id) : Decidable (MemoryScope Γ x) := by unfold MemoryScope; infer_instance
+instance (x : Id) : Decidable (SyncMemoryScope Γ x) := by unfold SyncMemoryScope; infer_instance
+instance (m : Nat) : Decidable (AvVisOrdered m) := by unfold AvVisOrdered; infer_instance
+instance : ∀ ws, Decidable (CopyOperands Γ ws)
+  | [] => inferInstanceAs (Decidable True)
+  | mask :: rest => by unfold CopyOperands; dsimp only; infer_instance
 instance (x : Id) (b : Nat) : Decidable (Semantics Γ x b) := by unfold Semantics; infer_instance
 instance (x : Id) (b : Bool) : Decidable (BarrierSemantics Γ x b) := by unfold BarrierSemantics; infer_instance
 instance (w p : Bool) : ∀ ws, Decidable (MemoryOperands Γ w p ws)
@@ -244,7 +265,7 @@ inductive Rule where
   | atomic (kind : NumKind) (values : Nat)
   | atomicLoad | atomicStore | atomicExchange | atomicCompare
   | elect | vote | voteEqual | ballot | inverseBallot | ballotBit | ballotCount | ballotFind
-  | broadcast | broadcastFirst
+  | broadcast | broadcastFirst | laneShuffle
   | groupArith (kind : NumKind) (unsignedOnly : Bool)
   | controlBarrier | memoryBarrier
   | phi | branchConditional | switch | return_ | returnValue
@@ -319,8 +340,9 @@ def ruleOf : Opcode → Option Rule
   | .OpGroupNonUniformBallotBitExtract => some .ballotBit
   | .OpGroupNonUniformBallotBitCount => some .ballotCount
   | .OpGroupNonUniformBallotFindLSB | .OpGroupNonUniformBallotFindMSB => some .ballotFind
-  | .OpGroupNonUniformBroadcast | .OpGroupNonUniformShuffle | .OpGroupNonUniformShuffleXor
-  | .OpGroupNonUniformShuffleUp | .OpGroupNonUniformShuffleDown => some .broadcast
+  | .OpGroupNonUniformBroadcast => some .broadcast
+  | .OpGroupNonUniformShuffle | .OpGroupNonUniformShuffleXor | .OpGroupNonUniformShuffleUp
+  | .OpGroupNonUniformShuffleDown => some .laneShuffle
   | .OpGroupNonUniformBroadcastFirst => some .broadcastFirst
   | .OpGroupNonUniformIAdd | .OpGroupNonUniformIMul | .OpGroupNonUniformSMin | .OpGroupNonUniformSMax
   | .OpGroupNonUniformBitwiseAnd | .OpGroupNonUniformBitwiseOr | .OpGroupNonUniformBitwiseXor => some (.groupArith .int false)
@@ -436,8 +458,10 @@ def Rule.Holds : Rule → List UInt32 → Prop
   | .load, p :: ops => PointsTo Γ p fun sc q => q = rt ∧ MemoryOperands Γ false (sc == .physicalStorageBuffer) ops
   | .store, p :: x :: ops => PointsTo Γ p fun sc q => HasType Γ x q ∧ readOnly sc = false ∧
       MemoryOperands Γ true (sc == .physicalStorageBuffer) ops
-  | .copyMemory, [p, q] => PointsTo Γ p fun sc t => readOnly sc = false ∧ sc ≠ .physicalStorageBuffer ∧
-      PointsTo Γ q fun sc' t' => t' = t ∧ sc' ≠ .physicalStorageBuffer
+  | .copyMemory, p :: q :: ops => (PointsTo Γ p fun sc t => readOnly sc = false ∧ sc ≠ .physicalStorageBuffer ∧
+      PointsTo Γ q fun sc' t' => t' = t ∧ sc' ≠ .physicalStorageBuffer) ∧
+      if (splitMemoryOperands ops).2 = [] then CopyOperands Γ ops
+      else MemoryOperands Γ true false (splitMemoryOperands ops).1 ∧ MemoryOperands Γ false false (splitMemoryOperands ops).2
   | .accessChain, p :: is => PointsTo Γ p fun sc q => (∀ i ∈ is, IsInt Γ i) ∧ Binary.Holds (Γ.walk? q is) fun t =>
       Γ.types[rt]? = some (.pointer sc t)
   | .arrayLength, [p, m] => Res Γ rt (· = { kind := .int, width := 32 }) ∧ PointsTo Γ p fun _ q => Binary.Holds Γ.types[q]? fun
@@ -449,14 +473,14 @@ def Rule.Holds : Rule → List UInt32 → Prop
       | .pointer sc' q => sc' = .ofWord sc ∧ Γ.types[q]? ≠ some .void ∧
           ∀ x ∈ init, HasType Γ x q ∧ Γ.consts.contains x = true
       | _ => False
-  | .atomic k n, p :: s :: m :: xs => AtomicTarget Γ p rt k ∧ MemoryScope Γ s ∧ Semantics Γ m 0 ∧ xs.length = n ∧
+  | .atomic k n, p :: s :: m :: xs => AtomicTarget Γ p rt k ∧ SyncMemoryScope Γ s ∧ Semantics Γ m 0 ∧ xs.length = n ∧
       ∀ x ∈ xs, HasType Γ x rt
-  | .atomicLoad, [p, s, m] => (AtomicTarget Γ p rt .int ∨ AtomicTarget Γ p rt .float) ∧ MemoryScope Γ s ∧ Semantics Γ m 0xc
+  | .atomicLoad, [p, s, m] => (AtomicTarget Γ p rt .int ∨ AtomicTarget Γ p rt .float) ∧ SyncMemoryScope Γ s ∧ Semantics Γ m 0xc
   | .atomicStore, [p, s, m, x] => Binary.Holds Γ.typeOf[x]? (fun t => AtomicTarget Γ p t .int ∨ AtomicTarget Γ p t .float) ∧
-      MemoryScope Γ s ∧ Semantics Γ m 0xa
-  | .atomicExchange, [p, s, m, x] => (AtomicTarget Γ p rt .int ∨ AtomicTarget Γ p rt .float) ∧ MemoryScope Γ s ∧
+      SyncMemoryScope Γ s ∧ Semantics Γ m 0xa
+  | .atomicExchange, [p, s, m, x] => (AtomicTarget Γ p rt .int ∨ AtomicTarget Γ p rt .float) ∧ SyncMemoryScope Γ s ∧
       Semantics Γ m 0 ∧ HasType Γ x rt
-  | .atomicCompare, [p, s, m, m', x, c] => AtomicTarget Γ p rt .int ∧ MemoryScope Γ s ∧ Semantics Γ m 0 ∧
+  | .atomicCompare, [p, s, m, m', x, c] => AtomicTarget Γ p rt .int ∧ SyncMemoryScope Γ s ∧ Semantics Γ m 0 ∧
       Semantics Γ m' 0xc ∧ HasType Γ x rt ∧ HasType Γ c rt
   | .elect, [s] => IsConst Γ s (· = 3) ∧ Res Γ rt (· = { kind := .bool })
   | .vote, [s, a] => IsConst Γ s (· = 3) ∧ Res Γ rt (· = { kind := .bool }) ∧ IsBool Γ a
@@ -466,16 +490,17 @@ def Rule.Holds : Rule → List UInt32 → Prop
   | .inverseBallot, [s, a] => IsConst Γ s (· = 3) ∧ Res Γ rt (· = { kind := .bool }) ∧ IsBallot Γ a
   | .ballotBit, [s, a, i] => IsConst Γ s (· = 3) ∧ Res Γ rt (· = { kind := .bool }) ∧ IsBallot Γ a ∧ IsUInt32 Γ i
   | .ballotCount, [s, g, a] => IsConst Γ s (· = 3) ∧ g ≤ 2 ∧ IsBallot Γ a ∧
-      Res Γ rt fun r => r.kind = .int ∧ r.signed = false ∧ r.isVec = false
-  | .ballotFind, [s, a] => IsConst Γ s (· = 3) ∧ IsBallot Γ a ∧ Res Γ rt fun r => r.kind = .int ∧ r.signed = false ∧ r.isVec = false
+      Res Γ rt (· = { kind := .int, width := 32 })
+  | .ballotFind, [s, a] => IsConst Γ s (· = 3) ∧ IsBallot Γ a ∧ Res Γ rt (· = { kind := .int, width := 32 })
   | .broadcast, [s, a, i] => IsConst Γ s (· = 3) ∧ HasType Γ a rt ∧ (Γ.num? rt).isSome = true ∧
       Binary.Holds (Γ.valueNum? i) fun i => i.kind = .int ∧ i.signed = false ∧ i.isVec = false
+  | .laneShuffle, [s, a, i] => IsConst Γ s (· = 3) ∧ HasType Γ a rt ∧ (Γ.num? rt).isSome = true ∧ IsUInt32 Γ i
   | .broadcastFirst, [s, a] => IsConst Γ s (· = 3) ∧ HasType Γ a rt ∧ (Γ.num? rt).isSome = true
   | .groupArith k u, s :: g :: a :: cluster => IsConst Γ s (· = 3) ∧ HasType Γ a rt ∧
       Res Γ rt (fun r => r.kind = k ∧ (u = true → r.signed = false)) ∧
       (g ≤ 2 ∧ cluster = [] ∨ g = 3 ∧ cluster.length = 1 ∧ ∀ c ∈ cluster, IsConst Γ c fun n => n ≠ 0 ∧ n &&& (n - 1) = 0)
-  | .controlBarrier, [e, s, m] => IsConst Γ e (· ∈ [2, 3]) ∧ MemoryScope Γ s ∧ BarrierSemantics Γ m true
-  | .memoryBarrier, [s, m] => MemoryScope Γ s ∧ BarrierSemantics Γ m false
+  | .controlBarrier, [e, s, m] => IsConst Γ e (· ∈ [2, 3]) ∧ SyncMemoryScope Γ s ∧ BarrierSemantics Γ m true
+  | .memoryBarrier, [s, m] => SyncMemoryScope Γ s ∧ BarrierSemantics Γ m false
   | .phi, xs => Γ.types[rt]? ≠ some .void ∧ go xs
   | .branchConditional, c :: _ => IsBool Γ c
   | .switch, s :: _ => IsInt Γ s

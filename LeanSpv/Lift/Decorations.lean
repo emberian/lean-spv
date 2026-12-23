@@ -155,12 +155,11 @@ def constNat (t : ModuleTable) (i : Id) : M Nat := need s!"id {i} is not an inte
 def scope (t : ModuleTable) (i : Id) : M Scope := do
   need s!"id {i} is not a scope" (Scope.ofWord? (.ofNat (← t.constNat i)))
 
-def sem (t : ModuleTable) (i : Id) : M MemSemMask := return ⟨.ofNat (← t.constNat i)⟩
-
-/-- The scalars of a value. -/
-def scalars : Value → List Scalar
-  | .scalar s => [s]
-  | .comp xs => xs
+/-- Memory semantics as they act: without an ordering, the storage classes in the mask have no effect ("Relaxed", the
+mask `UniformMemory` of a GLSL atomic without `gl_Semantics…`). -/
+def sem (t : ModuleTable) (i : Id) : M MemSemMask := return effective ⟨.ofNat (← t.constNat i)⟩
+where
+  effective (m : MemSemMask) : MemSemMask := if m.hasAcq || m.hasRel then m else .none
 
 /-- A register value from its leaves. -/
 def ofScalars (ty : Ty) (xs : List Scalar) : Value := match ty.scalar?, xs with
@@ -287,7 +286,7 @@ def fnStep (spec : SpecMap) (t : ModuleTable) (i : Inst) : M ModuleTable := do
   | .OpConstantComposite, ty :: id :: xs | .OpSpecConstantComposite, ty :: id :: xs =>
     let ty ← t.ty ty
     let vs ← xs.mapM fun x => need s!"id {x} is not a constant" t.consts[x]?
-    let t := t.addConst id ty (ofScalars ty (vs.flatMap scalars))
+    let t := t.addConst id ty (ofScalars ty (vs.flatMap (·.scalars)))
     .ok (if (t.decos.id id).builtIn = some .WorkgroupSize then { t with wgSizeConst := some id } else t)
   | .OpConstantNull, ty :: id :: _ =>
     let ty ← t.ty ty

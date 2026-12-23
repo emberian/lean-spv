@@ -1,3 +1,4 @@
+import LeanSpv.Verify.Inhabited
 import LeanSpv.Verify.Gf2_64ClmulLanes
 
 /-!
@@ -159,6 +160,21 @@ theorem correct {pol : SimtStepPolicy} {R : (dispatch tw x).Runs} {ex : Memory.E
   rw [hw, h0, h1, reduce_clmul] at o0 o1
   exact ⟨o0, o1⟩
 
+/-! ## Executions exist -/
+
+theorem scheduled (tw : Fin 32 → BitVec 64) (x : Fin 64 → BitVec 64) : Scheduled (dispatch tw x) mem₀ (fun _ => dec) (fun _ => []) where
+  steady := by show steady prog = true; decide +kernel
+  shared := rfl
+  distinct := extent_distinct tw x
+  barriers a o K es l h := by
+    rw [start_lane] at h
+    exact barriers_of_rows (lane_run a.t.isLt o) h
+
+/-- **The dispatch has an execution**, for all inputs and under every subgroup model. -/
+theorem inhabited (tw : Fin 32 → BitVec 64) (x : Fin 64 → BitVec 64) (pol : SimtStepPolicy) : ∃ R ex, VulkanDispatchExec pol (dispatch tw x) R ex :=
+  (certified tw x).inhabited (scheduled tw x) pol
+
+#leanspv_verify_axioms inhabited
 #leanspv_verify_axioms sound
 #leanspv_verify_axioms correct
 

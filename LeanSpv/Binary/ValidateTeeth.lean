@@ -3,7 +3,7 @@ import LeanSpv.Binary.ValidateComplete
 /-!
 # Binaries that only the complete validator refuses (`LeanSpv.Binary.ValidateTeeth`)
 
-One valid compute shader and five variants of it, as words. `validateVulkan` accepts all six; `validateVulkanComplete`
+One valid compute shader and eight variants of it, as words. `validateVulkan` accepts all nine; `validateVulkanComplete`
 accepts the first and says what is wrong with the others. The files are in `tests/complete`, where the verdicts of
 `spirv-val` are recorded, and the test suite compares them with the words here.
 -/
@@ -148,7 +148,72 @@ theorem wrongStorageClass_refused : acceptedBefore wrongStorageClass = true ∧
     complaint wrongStorageClass = some (some (.typing 1 .OpAccessChain 29 .accessChain
       [some (.pointer .storageBuffer 7), some (.int 32 false), some (.int 32 false)])) := by decide +kernel
 
+/-- `tests/complete/atomic-invocation-scope.spv`: an atomic addition at scope `Invocation`, which synchronizes with nobody. `spirv-val`
+accepts it. -/
+def atomicInvocationScope : Array UInt32 := #[
+  119734787, 67072, 458752, 55, 0, 131089, 1, 131089, 61, 131089, 63, 131089, 11, 196622, 0, 1, 589839, 5, 1,
+  1852399981, 0, 2, 3, 4, 5, 393232, 1, 17, 4, 1, 1, 262215, 2, 11, 29, 262215, 6, 6, 4, 196679, 7, 2, 327752, 7, 0,
+  35, 0, 262215, 3, 34, 0, 262215, 3, 33, 0, 196679, 8, 2, 327752, 8, 0, 35, 0, 131091, 9, 196641, 10, 9, 262165,
+  11, 32, 0, 262165, 12, 64, 0, 131092, 13, 262176, 14, 1, 11, 262203, 14, 2, 1, 196637, 6, 11, 196638, 7, 6,
+  262176, 15, 12, 7, 262203, 15, 3, 12, 262176, 16, 12, 11, 262176, 17, 4, 11, 262203, 17, 4, 4, 196638, 8, 11,
+  262176, 18, 9, 8, 262176, 19, 9, 11, 262203, 18, 5, 9, 262187, 11, 20, 0, 262187, 11, 21, 1, 262187, 11, 22, 2,
+  262187, 11, 23, 3, 262187, 11, 24, 264, 262187, 11, 25, 4, 327723, 12, 26, 5, 0, 262177, 27, 11, 11, 327734, 9, 1,
+  0, 10, 131320, 28, 262205, 11, 29, 2, 393281, 16, 30, 3, 20, 29, 262205, 11, 31, 30, 327745, 19, 32, 5, 20,
+  262205, 11, 33, 32, 327856, 13, 34, 31, 33, 196855, 35, 0, 262394, 34, 36, 37, 131320, 36, 327808, 11, 38, 31, 21,
+  131321, 35, 131320, 37, 327812, 11, 39, 31, 33, 131321, 35, 131320, 35, 458997, 11, 40, 38, 36, 39, 37, 393565,
+  11, 41, 23, 0, 40, 262368, 22, 22, 24, 458986, 11, 42, 30, 25, 20, 41, 327737, 11, 43, 44, 41, 196670, 30, 43,
+  131321, 45, 131320, 45, 458997, 11, 46, 20, 35, 47, 48, 327856, 13, 49, 46, 23, 262390, 50, 48, 0, 262394, 49, 51,
+  50, 131320, 51, 131321, 48, 131320, 48, 327808, 11, 47, 46, 21, 131321, 45, 131320, 50, 65789, 65592, 327734, 11,
+  44, 0, 27, 196663, 11, 52, 131320, 53, 327808, 11, 54, 52, 52, 131326, 54, 65592]
+
+theorem atomicInvocationScope_refused : acceptedBefore atomicInvocationScope = true ∧
+    (match complaint atomicInvocationScope with | some (some (.typing 1 .OpAtomicIAdd _ (.atomic .int 1) _)) => true | _ => false) = true := by decide +kernel
+
+/-- `tests/complete/barrier-acquire-make-available.spv`: a barrier with `Acquire | MakeAvailable | WorkgroupMemory`: only a release can make
+writes available. -/
+def acquireMakeAvailable : Array UInt32 := #[
+  119734787, 67072, 458752, 54, 0, 131089, 1, 131089, 61, 131089, 63, 131089, 11, 131089, 5345, 196622, 0, 3,
+  589839, 5, 1, 1852399981, 0, 2, 3, 4, 5, 393232, 1, 17, 4, 1, 1, 262215, 2, 11, 29, 262215, 6, 6, 4, 196679, 7, 2,
+  327752, 7, 0, 35, 0, 262215, 3, 34, 0, 262215, 3, 33, 0, 196679, 8, 2, 327752, 8, 0, 35, 0, 131091, 9, 196641, 10,
+  9, 262165, 11, 32, 0, 262165, 12, 64, 0, 131092, 13, 262176, 14, 1, 11, 262203, 14, 2, 1, 196637, 6, 11, 196638,
+  7, 6, 262176, 15, 12, 7, 262203, 15, 3, 12, 262176, 16, 12, 11, 262176, 17, 4, 11, 262203, 17, 4, 4, 196638, 8,
+  11, 262176, 18, 9, 8, 262176, 19, 9, 11, 262203, 18, 5, 9, 262187, 11, 20, 0, 262187, 11, 21, 1, 262187, 11, 22,
+  2, 262187, 11, 23, 3, 262187, 11, 24, 8450, 327723, 12, 25, 5, 0, 262177, 26, 11, 11, 327734, 9, 1, 0, 10, 131320,
+  27, 262205, 11, 28, 2, 393281, 16, 29, 3, 20, 28, 262205, 11, 30, 29, 327745, 19, 31, 5, 20, 262205, 11, 32, 31,
+  327856, 13, 33, 30, 32, 196855, 34, 0, 262394, 33, 35, 36, 131320, 35, 327808, 11, 37, 30, 21, 131321, 34, 131320,
+  36, 327812, 11, 38, 30, 32, 131321, 34, 131320, 34, 458997, 11, 39, 37, 35, 38, 36, 393565, 11, 40, 23, 0, 39,
+  262368, 22, 22, 24, 458986, 11, 41, 29, 21, 20, 40, 327737, 11, 42, 43, 40, 196670, 29, 42, 131321, 44, 131320,
+  44, 458997, 11, 45, 20, 34, 46, 47, 327856, 13, 48, 45, 23, 262390, 49, 47, 0, 262394, 48, 50, 49, 131320, 50,
+  131321, 47, 131320, 47, 327808, 11, 46, 45, 21, 131321, 44, 131320, 49, 65789, 65592, 327734, 11, 43, 0, 26,
+  196663, 11, 51, 131320, 52, 327808, 11, 53, 51, 51, 131326, 53, 65592]
+
+theorem acquireMakeAvailable_refused : acceptedBefore acquireMakeAvailable = true ∧
+    (match complaint acquireMakeAvailable with | some (some (.typing 1 .OpControlBarrier 0 .controlBarrier _)) => true | _ => false) = true := by decide +kernel
+
+/-- `tests/complete/variable-in-loop.spv`: a variable of the function is declared in the continue block of a loop. -/
+def variableInLoop : Array UInt32 := #[
+  119734787, 67072, 458752, 56, 0, 131089, 1, 131089, 61, 131089, 63, 131089, 11, 196622, 0, 1, 589839, 5, 1,
+  1852399981, 0, 2, 3, 4, 5, 393232, 1, 17, 4, 1, 1, 262215, 2, 11, 29, 262215, 6, 6, 4, 196679, 7, 2, 327752, 7, 0,
+  35, 0, 262215, 3, 34, 0, 262215, 3, 33, 0, 196679, 8, 2, 327752, 8, 0, 35, 0, 131091, 9, 196641, 10, 9, 262165,
+  11, 32, 0, 262165, 12, 64, 0, 131092, 13, 262176, 14, 1, 11, 262203, 14, 2, 1, 196637, 6, 11, 196638, 7, 6,
+  262176, 15, 12, 7, 262203, 15, 3, 12, 262176, 16, 12, 11, 262176, 17, 4, 11, 262203, 17, 4, 4, 196638, 8, 11,
+  262176, 18, 9, 8, 262176, 19, 9, 11, 262203, 18, 5, 9, 262187, 11, 20, 0, 262187, 11, 21, 1, 262187, 11, 22, 2,
+  262187, 11, 23, 3, 262187, 11, 24, 264, 262176, 25, 7, 11, 327723, 12, 26, 5, 0, 262177, 27, 11, 11, 327734, 9, 1,
+  0, 10, 131320, 28, 262205, 11, 29, 2, 393281, 16, 30, 3, 20, 29, 262205, 11, 31, 30, 327745, 19, 32, 5, 20,
+  262205, 11, 33, 32, 327856, 13, 34, 31, 33, 196855, 35, 0, 262394, 34, 36, 37, 131320, 36, 327808, 11, 38, 31, 21,
+  131321, 35, 131320, 37, 327812, 11, 39, 31, 33, 131321, 35, 131320, 35, 458997, 11, 40, 38, 36, 39, 37, 393565,
+  11, 41, 23, 0, 40, 262368, 22, 22, 24, 458986, 11, 42, 30, 21, 20, 41, 327737, 11, 43, 44, 41, 196670, 30, 43,
+  131321, 45, 131320, 45, 458997, 11, 46, 20, 35, 47, 48, 327856, 13, 49, 46, 23, 262390, 50, 48, 0, 262394, 49, 51,
+  50, 131320, 51, 131321, 48, 131320, 48, 262203, 25, 52, 7, 327808, 11, 47, 46, 21, 131321, 45, 131320, 50, 65789,
+  65592, 327734, 11, 44, 0, 27, 196663, 11, 53, 131320, 54, 327808, 11, 55, 53, 53, 131326, 55, 65592]
+
+theorem variableInLoop_refused : acceptedBefore variableInLoop = true ∧
+    (match complaint variableInLoop with | some (some (.localVariable 1 _)) => true | _ => false) = true := by decide +kernel
+
 #leanspv_verify_axioms valid_accepted
+#leanspv_verify_axioms atomicInvocationScope_refused
+#leanspv_verify_axioms acquireMakeAvailable_refused
+#leanspv_verify_axioms variableInLoop_refused
 #leanspv_verify_axioms useNotDominated_refused
 #leanspv_verify_axioms phiMissingPredecessor_refused
 #leanspv_verify_axioms phiType_refused

@@ -157,7 +157,7 @@ def asPtr : Scalar → Res Ptr
   | .poison => .ub .taintedPoison
   | _ => .ub .illTyped
 
-/-- An index or selector as a number. Negative signed indices are out of any bound. -/
+/-- An unsigned index, count or selector as a number. -/
 def asIndex : Scalar → Res Nat
   | .u8 v => .ok v.toNat
   | .u16 v => .ok v.toNat
@@ -165,6 +165,21 @@ def asIndex : Scalar → Res Nat
   | .u64 v => .ok v.toNat
   | .poison => .ub .taintedPoison
   | _ => .ub .illTyped
+
+/-- The sign bit of an integer. -/
+def msb : Scalar → Bool
+  | .u8 v => v.msb
+  | .u16 v => v.msb
+  | .u32 v => v.msb
+  | .u64 v => v.msb
+  | _ => false
+
+/-- An index into an array. "Each index in Indexes … is treated as signed" if its type is, and then a negative
+one is out of bounds, however long the array is. -/
+def asElement (signed : Bool) (s : Scalar) : Res Nat :=
+  if signed && s.msb then .ub .outOfBoundsAccess else s.asIndex
+
+@[simp] theorem asElement_unsigned (s : Scalar) : s.asElement false = s.asIndex := rfl
 
 /-- A stored integer, zero-extended. -/
 def toCell (ty : ElemTy) : Scalar → Res (BitVec 64)
@@ -182,6 +197,11 @@ def ofCell (ty : ElemTy) (v : BitVec 64) : Scalar := match ty with
   | .u64 => .u64 v
 
 end Scalar
+
+/-- The components of a composite, or the scalar itself. -/
+def Value.scalars : Value → List Scalar
+  | .scalar s => [s]
+  | .comp xs => xs
 
 def Value.asScalar : Value → Res Scalar
   | .scalar s => .ok s

@@ -318,6 +318,14 @@ theorem typeInsts_sound {is : Array RawInst} {out : Array Inst} (h : typeInsts i
     out.toList.map (·.raw) = is.toList ∧ ∀ j ∈ out, j.Faithful := by
   simpa using typeInstsFrom_sound h (by simp)
 
+/-- The two sets of memory operands `OpCopyMemory` can have, for the target and for the source. Without the second, the
+first applies to both. -/
+def splitMemoryOperands : List UInt32 → List UInt32 × List UInt32
+  | [] => ([], [])
+  | mask :: rest =>
+    let n := (if mask &&& 2 != 0 then 1 else 0) + (if mask &&& 8 != 0 then 1 else 0) + if mask &&& 0x10 != 0 then 1 else 0
+    (mask :: rest.take n, rest.drop n)
+
 #leanspv_verify_axioms parseOperandsFrom_words
 #leanspv_verify_axioms typeInst_result
 #leanspv_verify_axioms typeInsts_sound

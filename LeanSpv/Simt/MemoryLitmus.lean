@@ -100,6 +100,25 @@ theorem partial_store_teeth :
         m.read ⟨.storageBuffer, 0, 8, .u64⟩ : Res (BitVec 64)) = .ub .uninitializedRead := by
   decide +kernel
 
+/-! ### Signed indices -/
+
+/-- An index into an array of bytes, of a signed or an unsigned type. -/
+def element (signed : Bool) (i : Scalar) : Option (Res Value) :=
+  let th : Thread := { dyn := .entry 10, regs := [(1, .scalar (.ptr ⟨.storageBuffer, 0, 0, .u8⟩)), (2, .scalar i)] }
+  match execInstr .sc 0 th [] (.ptrChain 11 1 0 [⟨2, 1, none, signed⟩]) with
+  | .ok r => (r.1.regs.lookup 11).map .ok
+  | .ub r => some (.ub r)
+
+/-- "Each index … is treated as signed" when its type is: the bits `0xFF` are element 255 for an unsigned index and
+out of bounds for a signed one, in an array of any length; a positive signed index is an ordinary one. -/
+theorem signed_index_teeth :
+    element false (.u8 0xFF) = some (.ok (.scalar (.ptr ⟨.storageBuffer, 0, 255, .u8⟩))) ∧
+    element true (.u8 0xFF) = some (.ub .outOfBoundsAccess) ∧
+    element true (.u16 0xFFFF) = some (.ub .outOfBoundsAccess) ∧
+    element true (.u32 0xFFFFFFFF) = some (.ub .outOfBoundsAccess) ∧
+    element true (.u8 0x7F) = some (.ok (.scalar (.ptr ⟨.storageBuffer, 0, 127, .u8⟩))) := by
+  decide +kernel
+
 /-! ### Device addresses -/
 
 /-- Buffer 1 is at device address `2^32` and holds the address of its element 2 in element 0. -/
@@ -158,6 +177,7 @@ theorem copy_and_shuffle :
 #leanspv_verify_axioms composite_oracle
 #leanspv_verify_axioms byte_memory_teeth
 #leanspv_verify_axioms partial_store_teeth
+#leanspv_verify_axioms signed_index_teeth
 #leanspv_verify_axioms device_address_ok
 #leanspv_verify_axioms device_address_teeth
 #leanspv_verify_axioms copy_and_shuffle

@@ -8,6 +8,7 @@ import LeanSpv.Lift.SsaValidate
 
 * `validateVulkan`: layout, ids, capabilities, blocks, addressing and memory model, workgroup size;
 * `checkSsaAndCfg`: structured control flow, SSA dominance, and the parents and values of `OpPhi`;
+* the place of local variables, which is the entry block of their function;
 * the types of all instructions, with storage classes, access chains, scopes and memory semantics (`TypeRules`);
 * types, constants, variables and functions at module level;
 * the interface with Vulkan: descriptors, blocks and their layout, built-in inputs, the variables an entry point lists,
@@ -264,6 +265,9 @@ structure ValidVulkanComplete (m : RawModule) (v : ModuleView) : Prop where
   /-- Every instruction of every function is well-typed. -/
   typed     : ∀ f ∈ v.functions, ∀ b ∈ f.blocks, ∀ i ∈ b.body ++ [b.terminator],
     InstTyped (.ofView v) (f.header.resultType?.getD 0) i
+  /-- "All OpVariable instructions in a function must be the first instructions in the first block", so that a loop
+  does not allocate one again. -/
+  locals    : ∀ f ∈ v.functions, ∀ b ∈ f.blocks.drop 1, ∀ i ∈ b.body, i.op ≠ .OpVariable
   globals   : ∀ i ∈ v.globals, GlobalOk (.ofView v) i
   decorations : ∀ i ∈ v.annotations, MemberDecorationOk (.ofView v) i
   capabilities : ∀ c ∈ v.declaredCaps, c ∉ notVulkan
@@ -282,6 +286,8 @@ inductive ValidationError where
   /-- No rule for the opcode, or its rule is violated. -/
   | noRule (function : Id) (op : Opcode)
   | typing (function : Id) (op : Opcode) (result : Id) (rule : Rule) (operands : List (Option TyDecl))
+  /-- An `OpVariable` outside the entry block of its function. -/
+  | localVariable (function : Id) (id : Id)
   | global (op : Opcode) (id : Id)
   | decoration (target : Id)
   | capability (c : Capability)
@@ -323,7 +329,7 @@ def Rule.describe : Rule → String
   | .atomic .. | .atomicLoad | .atomicStore | .atomicExchange | .atomicCompare =>
     "atomic access needs a scalar in a shared storage class, a constant scope and constant semantics"
   | .elect | .vote | .voteEqual | .ballot | .inverseBallot | .ballotBit | .ballotCount | .ballotFind | .broadcast
-  | .broadcastFirst | .groupArith .. => "operands or result do not fit the subgroup operation, whose scope must be Subgroup"
+  | .broadcastFirst | .laneShuffle | .groupArith .. => "operands or result do not fit the subgroup operation, whose scope must be Subgroup"
   | .controlBarrier | .memoryBarrier => "scopes and semantics must be constants that Vulkan allows"
   | .phi => "every variable must have the type of the result"
   | .branchConditional => "the condition must be a Boolean"
@@ -340,6 +346,7 @@ instance : ToString ValidationError where
     | .ssa e => toString e
     | .noRule f o => s!"function {f}: no typing rule for {o}"
     | .typing f o r k ts => s!"function {f}: {o}{if r = 0 then "" else s!" (id {r})"}: {k.describe}; operand types: {(repr ts).pretty 1000}"
+    | .localVariable f i => s!"function {f}: variable {i} is not declared in the entry block"
     | .global o i => s!"{o} (id {i}) is not a valid declaration"
     | .decoration x => s!"OpMemberDecorate of a member that type {x} does not have"
     | .capability c => s!"Vulkan: capability {c.name} is not allowed"
@@ -404,6 +411,8 @@ def checkTyping (Γ : TypeEnv) (v : ModuleView) : Except ValidationError Unit :=
   checkAll (fun i => demand (MemberDecorationOk Γ i) (.decoration (i.args.headD 0))) v.annotations
   demand (v.globals.filterMap typeKey).Nodup .duplicateType
   checkAll (fun f => demand (FunctionOk Γ f) (.functionType f.id)) v.functions
+  checkAll (fun f => checkAll (fun b => checkAll (fun i =>
+    demand (i.op ≠ .OpVariable) (.localVariable f.id (i.resultId?.getD 0))) b.body) (f.blocks.drop 1)) v.functions
   checkAll (fun f => checkAll (fun b => checkAll (fun i =>
     demand (InstTyped Γ (f.header.resultType?.getD 0) i) (typeError Γ f.id i)) (b.body ++ [b.terminator])) f.blocks) v.functions
 
@@ -470,7 +479,7 @@ theorem validateVulkanComplete_sound {m : RawModule} {r : ValidatedVulkanModule}
   cases h
   obtain ⟨s1, s2⟩ := checkSsaAndCfg_sound h2
   simp only [checkTyping, seq_ok] at h3
-  obtain ⟨t0, t1, t5, t2, t3, t4⟩ := h3
+  obtain ⟨t0, t1, t5, t2, t3, t6, t4⟩ := h3
   simp only [checkInterface, seq_ok] at h4
   obtain ⟨i1, i2, i3, i4⟩ := h4
   exact ⟨rfl, rfl, {
@@ -480,6 +489,7 @@ theorem validateVulkanComplete_sound {m : RawModule} {r : ValidatedVulkanModule}
     ssa := fun f hf hb => (s2 f hf hb).2
     phis := fun f hf hb => phi_parents_exact h2 hf hb
     typed := fun f hf b hb i hi => demand_ok (checkAll_ok (checkAll_ok (checkAll_ok t4 f hf) b hb) i hi)
+    locals := fun f hf b hb i hi => demand_ok (checkAll_ok (checkAll_ok (checkAll_ok t6 f hf) b hb) i hi)
     globals := fun i hi => demand_ok (checkAll_ok t1 i hi)
     decorations := fun i hi => demand_ok (checkAll_ok t5 i hi)
     capabilities := fun c hc => demand_ok (checkAll_ok t0 c hc)

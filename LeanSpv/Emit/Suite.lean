@@ -154,7 +154,8 @@ def atomics : Sample where
     let sem : MemSemMask := ⟨MemSemMask.acquireRelease.bits ||| MemSemMask.workgroupMemory.bits⟩
     straight ([.accessChain 100 20 10, .atomicRmw 101 100 .iAdd 11 acc, .atomicRmw 102 100 .uMax 101 acc,
       .atomicRmw 103 100 .xor 102 { acc with sem },
-      .atomicCompareExchange 104 100 11 10 { acc with sem }, .load 105 100 acc, .store 100 105 acc,
+      .atomicCompareExchange 104 100 11 10 { acc with sem }
+        { acc with sem := ⟨MemSemMask.acquire.bits ||| MemSemMask.workgroupMemory.bits⟩ }, .load 105 100 acc, .store 100 105 acc,
       .memoryBarrier .workgroup sem, .arrayLength 106 2 0 4, .bin 107 .iAdd 104 106] ++ put 108 2 3 107)
 
 def localArray : Sample where

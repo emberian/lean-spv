@@ -37,10 +37,10 @@ def ldsW : Access := { scope := .workgroup, sem := .makeAvailable }
 def prog : Prog := ⟨[
   { label := 55, body := [.variable 16 .private_ .u32 1, .store 16 56 plain, .variable 23 .private_ .u32 1, .store
     23 57 plain, .variable 34 .private_ .u32 1, .store 34 58 plain], term := .branch 59 },
-  { label := 59, merge := .selectionMerge 69, body := [.load 60 16 plain, .ptrChain 61 12 0 [⟨60, 4, none⟩], .load
+  { label := 59, merge := .selectionMerge 69, body := [.load 60 16 plain, .ptrChain 61 12 0 [⟨60, 4, none, false⟩], .load
     62 61 plain, .group 63 (.arith .iAdd .reduce 0) [62], .load 64 23 plain, .bin 65 .iEqual 64 25], term :=
     .branchCond 65 66 69 },
-  { label := 66, body := [.load 67 34 plain, .ptrChain 68 33 0 [⟨67, 4, some 2⟩], .store 68 63 ldsW], term :=
+  { label := 66, body := [.load 67 34 plain, .ptrChain 68 33 0 [⟨67, 4, some 2, false⟩], .store 68 63 ldsW], term :=
     .branch 69 },
   { label := 69, merge := .selectionMerge 78, body := [.controlBarrier .workgroup .workgroup ⟨264⟩, .bin 70
     .iEqual 60 25], term := .branchCond 70 71 78 },

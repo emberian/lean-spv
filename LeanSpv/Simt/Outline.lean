@@ -421,7 +421,7 @@ def walk (prog : Prog) (dec : Id → Bool) : Nat → Row → List Row
         { r with pc := r.pc + 1, regs := r.regs + i.effect.1, po := r.po + i.effect.2 }
     | some (.term b) =>
       let go l :=
-        let t := branchTo r.dyn b.merge r.stack l
+        let t := branchTo r.dyn (caseTargets b.term) b.merge r.stack l
         walk prog dec fuel { r with dyn := t.1, stack := t.2, pc := 0, prev := b.label }
       match b.term with
       | .branch l => go l

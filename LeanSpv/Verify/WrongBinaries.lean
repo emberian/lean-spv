@@ -41,9 +41,9 @@ def words : Array UInt32 := #[
 def prog : Prog := ⟨[
   { label := 54, body := [.variable 16 .private_ .u32 1, .store 16 55 plain, .variable 23 .private_ .u32 1, .store
     23 56 plain, .variable 34 .private_ .u32 1, .store 34 57 plain], term := .branch 58 },
-  { label := 58, merge := .selectionMerge 68, body := [.load 59 16 plain, .ptrChain 60 12 0 [⟨59, 4, none⟩], .load
+  { label := 58, merge := .selectionMerge 68, body := [.load 59 16 plain, .ptrChain 60 12 0 [⟨59, 4, none, false⟩], .load
     61 60 plain, .group 62 (.arith .iAdd .reduce 0) [61], .load 63 23 plain, .bin 64 .iEqual 63 25], term := .branchCond 64 65 68 },
-  { label := 65, body := [.load 66 34 plain, .ptrChain 67 33 0 [⟨66, 4, some 2⟩], .store 67 62 ldsW], term := .branch 68 },
+  { label := 65, body := [.load 66 34 plain, .ptrChain 67 33 0 [⟨66, 4, some 2, false⟩], .store 67 62 ldsW], term := .branch 68 },
   { label := 68, merge := .selectionMerge 77, body := [.bin 69 .iEqual 59 25], term := .branchCond 69 70 77 },
   { label := 70, body := [.ptrChain 71 33 0 [], .load 72 71 ldsR, .ptrChain 73 33 4 [], .load 74 73 ldsR, .bin 75
     .iAdd 72 74, .ptrChain 76 46 0 [], .store 76 75 plain], term := .branch 77 },
@@ -87,7 +87,7 @@ def prog : Prog := ⟨[
     23 30 plain], term := .branch 31 },
   { label := 31, merge := .selectionMerge 35, body := [.load 32 8 plain, .bin 33 .iEqual 32 10], term := .branchCond 33 34 35 },
   { label := 34, body := [.controlBarrier .workgroup .workgroup ⟨264⟩], term := .branch 35 },
-  { label := 35, body := [.load 36 23 plain, .ptrChain 37 20 0 [⟨36, 4, none⟩], .store 37 25 plain], term := .return_ }]⟩
+  { label := 35, body := [.load 36 23 plain, .ptrChain 37 20 0 [⟨36, 4, none, false⟩], .store 37 25 plain], term := .return_ }]⟩
 
 /-- What the lifter makes of the entry point. -/
 def entry : Entry where
@@ -126,7 +126,7 @@ def prog : Prog := ⟨[
   { label := 35, body := [.variable 10 .private_ .u32 1, .store 10 36 plain], term := .branch 37 },
   { label := 37, merge := .selectionMerge 46, body := [.load 38 10 plain, .bin 39 .bitwiseAnd 38 13, .bin 40
     .iEqual 39 15], term := .branchCond 40 41 46 },
-  { label := 41, body := [.ptrChain 42 23 0 [⟨38, 4, none⟩], .load 43 42 plain, .bin 44 .iAdd 38 13, .group 45
+  { label := 41, body := [.ptrChain 42 23 0 [⟨38, 4, none, false⟩], .load 43 42 plain, .bin 44 .iAdd 38 13, .group 45
     .shuffle [43, 44], .store 42 45 plain], term := .branch 46 },
   { label := 46, term := .return_ }]⟩
 

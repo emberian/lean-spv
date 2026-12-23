@@ -9,6 +9,7 @@
 * small modules in `tests/cases`, each about one rule, against the verdicts of `spirv-val` recorded by
   `tests/make_cases.py`, in the universal and in the Vulkan environment;
 * `tests/complete`: the rules that only `--vulkan-full` checks (`tests/complete_cases.py`);
+* `tests/lifted`: what the lifter makes of single instructions (`tests/lifted_cases.py`);
 * malformed variants of a fixture, each of which must be refused for the right reason;
 * the full check, the lifter and its kernel runs (`tests/lift_checks.py`).
 """
@@ -17,6 +18,7 @@ import argparse, json, pathlib, re, struct, subprocess, sys, tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import complete_cases
 import lift_checks
+import lifted_cases
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 EXE = ROOT / ".lake/build/bin/leanspv-inspect"
@@ -70,7 +72,7 @@ def teeth_words():
     """The words in `Binary/ValidateTeeth.lean` are the files it names."""
     text = (ROOT / "LeanSpv/Binary/ValidateTeeth.lean").read_text()
     found = re.findall(r"/-- `tests/complete/([\w-]+)\.spv`.*?#\[(.*?)\]", text, re.S)
-    check(len(found) == 6, f"ValidateTeeth.lean: {len(found)} binaries")
+    check(len(found) == 9, f"ValidateTeeth.lean: {len(found)} binaries")
     for name, words in found:
         words = [int(w) for w in words.replace(",", " ").split()]
         check(struct.pack(f"<{len(words)}I", *words) == (ROOT / f"tests/complete/{name}.spv").read_bytes(), f"ValidateTeeth.lean and {name}.spv differ")
@@ -251,6 +253,7 @@ if __name__ == "__main__":
         n += against_reference(args.shaders)
     cases = rule_cases()
     complete = complete_cases.run(check, EXE)
+    lifted = lifted_cases.run(check, EXE)
     teeth_words()
     grammar()
     bad = malformed()
@@ -260,6 +263,6 @@ if __name__ == "__main__":
     check(emit.returncode == 0, f"test_emit_sbpf: {emit.stderr}")
     for f in failures:
         print("FAIL", f[:600], file=sys.stderr)
-    print(f"{n} modules against SPIRV-Tools, {cases} rule cases, {complete} complete-validator cases, {bad} malformed variants, grammar tables: "
+    print(f"{n} modules against SPIRV-Tools, {cases} rule cases, {complete} complete-validator cases, {lifted} lifter cases, {bad} malformed variants, grammar tables: "
           f"{checks - len(failures)}/{checks} checks pass")
     sys.exit(bool(failures))

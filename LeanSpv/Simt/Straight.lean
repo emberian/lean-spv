@@ -418,11 +418,17 @@ theorem runL_sound {q : Nat → Bool} {prog : Prog} {b : Block Instr} {d : Dyn} 
 
 /-! ## Labels and terminators -/
 
-theorem branchTo_label (d : Dyn) (m : MergeAnn) (fs : List Frame) (l : Id) :
-    (branchTo d m fs l).1.label = l := by
+theorem advance_label (d : Dyn) (l : Id) (fs : List Frame) : (advance d l fs).1.label = l := by
+  unfold advance
+  split
+  · rfl
+  · split <;> rfl
+
+theorem branchTo_label (d : Dyn) (cs : List Id) (m : MergeAnn) (fs : List Frame) (l : Id) :
+    (branchTo d cs m fs l).1.label = l := by
   unfold branchTo
-  cases h : reconverge l (openFrame d m fs) with
-  | none => rfl
+  cases h : reconverge l (openFrame d cs m fs) with
+  | none => exact advance_label _ _ _
   | some r =>
     rcases (reconverge_spec h).1 with ⟨f, _, _, h'⟩ | ⟨f, _, it, _, h'⟩ <;>
       simp only [Option.getD_some, h', Dyn.label]
@@ -450,7 +456,7 @@ theorem goto_th (σ : LC) (d : Dyn) (pc : Nat) (prev : Id) (stack : List Frame) 
     (b : Block Instr) (l : Id) :
     ∃ d' stack', d'.label = l ∧
       (σ.th d pc prev stack po).goto b l = σ.th d' 0 b.label stack' po :=
-  ⟨_, _, branchTo_label d b.merge stack l, rfl⟩
+  ⟨_, _, branchTo_label d _ b.merge stack l, rfl⟩
 
 #leanspv_verify_axioms runL_sound
 

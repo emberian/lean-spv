@@ -61,7 +61,7 @@ def first (t : Nat) (w e o : BitVec 64) : Thread :=
 
 /-- … and a later one, from block `p`, for the digit at `s` with the words `hi` and `lo` so far. -/
 def head (p : Dyn) (t : Nat) (w e o hi lo : BitVec 64) (s : Nat) : Thread :=
-  { dyn := .step p 424, prev := 475, stack := [⟨.step (.step (.entry 406) 408) 424, 477, none⟩]
+  { dyn := .step p 424, prev := 475, stack := [⟨.step (.step (.entry 406) 408) 424, 477, none, []⟩]
     regs := u64 473 hi :: u64 474 lo :: (476, .scalar (.u32 (BitVec.ofNat 32 s))) :: kept t w e o, priv := priv t, po := 3 }
 
 /-- The end. -/

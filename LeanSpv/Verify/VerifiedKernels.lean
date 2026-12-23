@@ -16,7 +16,8 @@ import LeanSpv.Verify.FissionScanTeeth
 
 What is proved of each `.spv` file, in one statement: the words pass the complete validator, their entry
 point is the program the theorem runs, no execution is undefined under any subgroup model, no consistent execution has a data
-race, and the host reads the specified result. `LeanSpv.Verify.KernelTeeth` and `LeanSpv.Verify.FissionScanTeeth` have the
+race, and the host reads the specified result. The `_inhabited` theorems say that there are such executions.
+`LeanSpv.Verify.KernelTeeth` and `LeanSpv.Verify.FissionScanTeeth` have the
 opposite for binaries that lack a barrier or its semantics, or use a barrier or a shuffle in divergent control flow.
 -/
 
@@ -100,10 +101,34 @@ theorem blake3Compress_verified (x : Fin 896 → UInt32) :
   ⟨Blake3Compress.validated, Blake3Compress.binary, rfl, (Blake3Compress.sound x).1, fun he =>
     ⟨((Blake3Compress.sound x).2 he).1, ((Blake3Compress.sound x).2 he).2, Blake3Compress.correct he⟩⟩
 
+/-! ## None of this is vacuous
+
+Each dispatch has a consistent execution, for all inputs and under every subgroup model (`Certified.inhabited`). -/
+
+theorem subgroupReduce_inhabited (x : Fin 64 → UInt32) (pol : SimtStepPolicy) :
+    ∃ R ex, VulkanDispatchExec pol (SubgroupReduce.dispatch x) R ex := SubgroupReduce.inhabited x pol
+
+theorem lthashReduce_inhabited (x : Fin 512 → UInt32) (pol : SimtStepPolicy) :
+    ∃ R ex, VulkanDispatchExec pol (LtHashReduce.dispatch x) R ex := LtHashReduce.inhabited x pol
+
+theorem fissionScan_inhabited (start cap : UInt32) (fee : Fin 128 → UInt32) (pol : SimtStepPolicy) :
+    ∃ R ex, VulkanDispatchExec pol (FissionScan.dispatch start cap fee) R ex := FissionScan.inhabited start cap fee pol
+
+theorem gf2_64Butterfly_inhabited (tw : Fin 32 → BitVec 64) (x : Fin 64 → BitVec 64) (pol : SimtStepPolicy) :
+    ∃ R ex, VulkanDispatchExec pol (Gf2_64Clmul.dispatch tw x) R ex := Gf2_64Clmul.inhabited tw x pol
+
+theorem blake3Compress_inhabited (x : Fin 896 → UInt32) (pol : SimtStepPolicy) :
+    ∃ R ex, VulkanDispatchExec pol (Blake3Compress.dispatch x) R ex := Blake3Compress.inhabited x pol
+
 #leanspv_verify_axioms subgroupReduce_verified
 #leanspv_verify_axioms lthashReduce_verified
 #leanspv_verify_axioms fissionScan_verified
 #leanspv_verify_axioms gf2_64Butterfly_verified
 #leanspv_verify_axioms blake3Compress_verified
+#leanspv_verify_axioms subgroupReduce_inhabited
+#leanspv_verify_axioms lthashReduce_inhabited
+#leanspv_verify_axioms fissionScan_inhabited
+#leanspv_verify_axioms gf2_64Butterfly_inhabited
+#leanspv_verify_axioms blake3Compress_inhabited
 
 end LeanSpv.Verify

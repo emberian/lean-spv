@@ -6,7 +6,8 @@ import LeanSpv.Memory.Decide
 
 A `Plan` names one execution of a dispatch: the scheduler's choices in each subgroup, with the values the
 loads return, and the witness of the memory model. `Plan.sound` turns a successful check, which the kernel
-can evaluate, into a `VulkanDispatchExec`.
+can evaluate, into a `VulkanDispatchExec`. The policy is `Lockstep` unless another is given, so that the plan
+is one of every subgroup model (`Plan.sound_all`).
 -/
 
 namespace LeanSpv.Vulkan
@@ -59,44 +60,49 @@ structure Plan (D : Dispatch) where
 
 namespace Plan
 
-variable {D : Dispatch} (P : Plan D)
+section
+variable {D : Dispatch} (P : Plan D) (pol : SimtStepPolicy := Lockstep)
 
 def result (w g : Nat) : Option (State D.sgSize × List Emit × List (Dyn × Nat)) :=
-  runSites SSO (D.env w g) D.prog (P.choices w g) (D.start w g) [] []
+  runSites pol (D.env w g) D.prog (P.choices w g) (D.start w g) [] []
 
 def runs : D.Runs where
-  trace w g := ((P.result w g).map (·.2.1)).getD []
-  sites w g := ((P.result w g).map (·.2.2)).getD []
-  final w g := ((P.result w g).map (·.1)).getD (D.start w g)
+  trace w g := ((P.result pol w g).map (·.2.1)).getD []
+  sites w g := ((P.result pol w g).map (·.2.2)).getD []
+  final w g := ((P.result pol w g).map (·.1)).getD (D.start w g)
   out := P.out
 
 def exec : Memory.Exec where
-  events := toGraph (D.graph P.runs)
+  events := toGraph (D.graph (P.runs pol))
   rf := P.rf
   co := P.co
   init := P.init
-  refs := (D.graph P.runs).map Dispatch.refOf
-  ssw := D.ssw P.runs
+  refs := (D.graph (P.runs pol)).map Dispatch.refOf
+  ssw := D.ssw (P.runs pol)
 
 /-- The subgroups run to their ends and meet at the same barriers. -/
 def runsOk : Bool :=
-  (List.finRange D.numWg).all fun w => (List.finRange D.sgPerWg).all fun g => match P.result w g with
+  (List.finRange D.numWg).all fun w => (List.finRange D.sgPerWg).all fun g => match P.result pol w g with
     | none => false
     | some (s, tr, σ) =>
       ((List.finRange D.sgSize).all fun t => !(s.core.threads t).running &&
         (!D.active w g t || wgBarriers tr ((D.env w g).tid t) == σ.length)) &&
-      s.core.ub.isNone && (List.finRange D.sgPerWg).all fun g' => P.runs.sites w g' == σ
+      s.core.ub.isNone && (List.finRange D.sgPerWg).all fun g' => (P.runs pol).sites w g' == σ
+
+end
+
+variable {D : Dispatch} {P : Plan D} {pol : SimtStepPolicy}
 
 /-- No push constants or other invocation-private inputs, on which `init` would have to agree. -/
 def noPrivate (D : Dispatch) : Bool := D.mem.all fun b => !b.sc.isInvocationPrivate
 
-theorem sound (h1 : P.runsOk = true) (h2 : noPrivate D = true) (h3 : VulkanConsistent P.exec) :
-    VulkanDispatchExec SSO D P.runs P.exec := by
+theorem sound (h1 : P.runsOk pol = true) (h2 : noPrivate D = true) (h3 : VulkanConsistent (P.exec pol)) :
+    VulkanDispatchExec pol D (P.runs pol) (P.exec pol) := by
   simp only [runsOk, List.all_eq_true, List.mem_finRange, forall_const] at h1
-  have key : ∀ (w : Fin D.numWg) (g : Fin D.sgPerWg), ∃ r, P.result w g = some r ∧
+  have key : ∀ (w : Fin D.numWg) (g : Fin D.sgPerWg), ∃ r, P.result pol w g = some r ∧
       (∀ t, (r.1.core.threads t).running = false ∧
         (D.active w g t = true → wgBarriers r.2.1 ((D.env w g).tid t) = r.2.2.length)) ∧
-      r.1.core.ub = none ∧ ∀ g', P.runs.sites w g' = r.2.2 := by
+      r.1.core.ub = none ∧ ∀ g', (P.runs pol).sites w g' = r.2.2 := by
     intro w g
     have h := h1 w g
     split at h
@@ -134,6 +140,13 @@ theorem sound (h1 : P.runsOk = true) (h2 : noPrivate D = true) (h3 : VulkanConsi
       rw [hp] at this; cases this
     consistent := h3 }
 
+/-- **A plan in lockstep is an execution under every subgroup model**, with the same events and the same results. -/
+theorem sound_all (h1 : P.runsOk = true) (h2 : noPrivate D = true) (h3 : VulkanConsistent P.exec) (pol : SimtStepPolicy) :
+    ∃ R : D.Runs, R.trace = P.runs.trace ∧ R.sites = P.runs.sites ∧ R.out = P.runs.out ∧
+      VulkanDispatchExec pol D R P.exec :=
+  let ⟨R, h4, h5, h6, _, h7⟩ := vulkanDispatch_mono (lockstep_weakensTo pol) (sound h1 h2 h3)
+  ⟨R, h4, h5, h6, h7⟩
+
 end Plan
 
 /-- Every byte of a 32-bit read comes from write `w`. -/
@@ -142,5 +155,6 @@ def from4 (w : Nat) : List (Option Nat) := [some w, some w, some w, some w]
 def init4 : List (Option Nat) := [none, none, none, none]
 
 #leanspv_verify_axioms Plan.sound
+#leanspv_verify_axioms Plan.sound_all
 
 end LeanSpv.Vulkan

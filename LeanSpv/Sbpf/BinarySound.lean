@@ -1,5 +1,6 @@
 import LeanSpv.Sbpf.Emit
 import LeanSpv.Sbpf.FreeRun
+import LeanSpv.Sbpf.Steady
 
 /-!
 # From sBPF to the bytes of a Vulkan shader (`LeanSpv.Sbpf.BinarySound`)
@@ -162,6 +163,7 @@ the Vulkan environment, with structured control flow and in SSA form, and lifts 
 Dispatch `k` on any number of workgroups, in subgroups of any size `n`, over a buffer that holds the inputs. Then
 
 * no subgroup execution is undefined, under any SIMT-Step policy, even if loads return arbitrary values;
+* under every policy there is an execution that is consistent in the Khronos Vulkan memory model;
 * no execution that is consistent in the Khronos Vulkan memory model has a data race;
 * in each, the host reads the final state `eval p (inputs w u)` from the record of lane `u` of workgroup `w`, and words
   outside the records of the dispatch are as before. -/
@@ -173,6 +175,7 @@ theorem compileSbpfBytes_vulkan_refines_sbpf {p : SbpfCfgProg} (hw : p.Runnable)
       ∀ (numWg n : Nat) (inputs : Nat → Nat → SbpfInit) (c : Cells), 0 < n → Loads p numWg inputs c →
         let D := rowDispatch k numWg n c
         (∀ pol (w : Fin D.numWg) (g : Fin D.sgPerWg), Safe pol (D.env w g) D.prog (D.start w g)) ∧
+        (∀ pol, ∃ R ex, VulkanDispatchExec pol D R ex) ∧
         ∀ {pol : SimtStepPolicy} {R : D.Runs} {ex : Memory.Exec}, VulkanDispatchExec pol D R ex →
           Memory.VulkanRaceFree ex ∧ ¬ Memory.HasDataRace ex ∧
           (∀ w, w < numWg → ∀ u, u < 32 → ∀ j, j < p.fields →
@@ -182,7 +185,7 @@ theorem compileSbpfBytes_vulkan_refines_sbpf {p : SbpfCfgProg} (hw : p.Runnable)
   have hok := he.ok
   refine ⟨m, co.view, co.kernel, h1, hm ▸ hok.accepted, hm ▸ hok.valid, hok.shape, hok.lifted, he.buffers.trans (sbpf_buffers p), fun numWg n inputs c hn hi => ?_⟩
   · obtain ⟨G, hsep, hG⟩ := separate (k := co.kernel) (n := n) he rfl hw hi
-    refine ⟨hsep.sound.1, fun {pol R ex} hex => ?_⟩
+    refine ⟨hsep.sound.1, hsep.inhabited (he.steady (compileSbpf_steady p)), fun {pol R ex} hex => ?_⟩
     obtain ⟨r1, r2, r3, r4⟩ := hsep.sound.2 hex
     refine ⟨r1, r2, fun w hwg u hu j hj => ?_, fun i x hx hc => ?_⟩
     · obtain ⟨a, rfl, rfl⟩ := exists_inv (k := co.kernel) (c := c) he.localSize hn hwg hu

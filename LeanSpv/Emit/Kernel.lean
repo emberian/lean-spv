@@ -366,12 +366,6 @@ def rmwCode : RmwOp → Opcode
   | .or => .OpAtomicOr
   | .xor => .OpAtomicXor
 
-/-- The part of the semantics that applies when a comparison fails: no release. -/
-def unequalSemantics (m : MemSemMask) : MemSemMask :=
-  let rest := m.bits &&& ~~~(MemSemMask.release.bits ||| MemSemMask.acquireRelease.bits ||| MemSemMask.makeAvailable.bits)
-  if m.has .acquireRelease then ⟨rest ||| MemSemMask.acquire.bits⟩
-  else if rest &&& MemSemMask.acquire.bits = 0 then .none else ⟨rest⟩
-
 def atomic64 (t : Ty) : EmitM Unit := do if t = .uint 64 then cap .Int64Atomics
 
 def wideCode : WideOp → Opcode
@@ -453,11 +447,13 @@ def instr : Instr → EmitM Unit
     let (_, t) ← pointee p
     atomic64 t
     define r t (rmwCode op) [← ref p, ← scope acc.scope, ← semantics acc.sem, ← ref v]
-  | .atomicCompareExchange r p v cmp acc => do
+  | .atomicCompareExchange r p v cmp acc neqAcc => do
+    if acc.scope ≠ neqAcc.scope || !acc.atomic || !neqAcc.atomic then
+      throw (.unsupported "a compare-exchange whose two accesses differ in more than their semantics")
     let (_, t) ← pointee p
     atomic64 t
     define r t .OpAtomicCompareExchange [← ref p, ← scope acc.scope, ← semantics acc.sem,
-      ← semantics (unequalSemantics acc.sem), ← ref v, ← ref cmp]
+      ← semantics neqAcc.sem, ← ref v, ← ref cmp]
   | .copyObject r a => do define r (← look a).ty .OpCopyObject [← ref a]
   | .bitcast r a to => do
     match to with

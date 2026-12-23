@@ -1,5 +1,6 @@
 import LeanSpv.Emit.Kernel
 import LeanSpv.Emit.WeldSound
+import LeanSpv.Verify.Inhabited
 
 /-!
 # Binaries that do what their program does (`LeanSpv.Emit.EmitLiftSound`)
@@ -25,9 +26,9 @@ def interfaceBuffers (i : Interface) : List (StorageClass × Nat × Nat × Nat) 
     | (_, .buffer n _) => some (.storageBuffer, 0, n, n)
     | _ => none).eraseDups
 
-/-- The words read back are the program, with its interface. -/
+/-- The words read back are the program, with its interface, and `steady` if the program is. -/
 def readsBack (i : Interface) (g : Prog) (k : LiftedKernel) : Bool :=
-  welded (blockOrder g) i g k && k.localSize == i.localSize &&
+  welded (blockOrder g) i g k && (!steady g || steady k.prog) && k.localSize == i.localSize &&
     k.buffers.map (fun b => (b.sc, b.set, b.binding, b.index)) == interfaceBuffers i
 
 /-- Emit a module and check it. -/
@@ -50,6 +51,7 @@ def emitSimtBytes (i : Interface) (g : Prog) (opts : Options := {}) : Except Emi
 structure Emitted (i : Interface) (g : Prog) (ws : Array UInt32) (c : Compiled) : Prop where
   ok        : c.Ok ws
   welded    : welded (blockOrder g) i g c.kernel = true
+  steady    : steady g = true → steady c.kernel.prog = true
   localSize : c.kernel.localSize = i.localSize
   buffers   : c.kernel.buffers.map (fun b => (b.sc, b.set, b.binding, b.index)) = interfaceBuffers i
 
@@ -70,7 +72,7 @@ theorem emitSimtChecked_sound {i : Interface} {g : Prog} {opts : Options} {m : R
         have hv := emitSimtProg_valid hm
         have hok := compile_ok hc
         have hd := decodeWords_encodeWords m hv.1
-        exact ⟨c, ⟨hok, hr.1.1, hr.1.2, hr.2⟩, Except.ok.inj (hok.decoded.symm.trans hd), hv.2.1⟩
+        exact ⟨c, ⟨hok, hr.1.1.1, fun hg => by have := hr.1.1.2; rw [hg] at this; exact this, hr.1.2, hr.2⟩, Except.ok.inj (hok.decoded.symm.trans hd), hv.2.1⟩
       · cases h
 
 /-- **What is emitted decodes, is a valid Vulkan module in SSA form with structured control flow, and lifts to the

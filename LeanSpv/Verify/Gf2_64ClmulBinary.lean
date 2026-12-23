@@ -54,9 +54,9 @@ def ldsW : Access := { scope := .workgroup, sem := .makeAvailable }
 
 def prog : Prog := ⟨[
   { label := 406, body := [.variable 189 .private_ .u32 1, .store 189 407 plain], term := .branch 408 },
-  { label := 408, body := [.load 409 189 plain, .ptrChain 410 195 0 [⟨409, 8, none⟩], .load 411 410 plain, .bin 412
-    .iMul 206 409, .ptrChain 413 205 0 [⟨412, 8, none⟩], .load 414 413 plain, .bin 415 .iAdd 412 68, .ptrChain 416
-    205 0 [⟨415, 8, none⟩], .load 417 416 plain, .bin 418 .shiftLeftLogical 411 23, .bin 419 .shiftRightLogical 411
+  { label := 408, body := [.load 409 189 plain, .ptrChain 410 195 0 [⟨409, 8, none, false⟩], .load 411 410 plain, .bin 412
+    .iMul 206 409, .ptrChain 413 205 0 [⟨412, 8, none, false⟩], .load 414 413 plain, .bin 415 .iAdd 412 68, .ptrChain 416
+    205 0 [⟨415, 8, none, false⟩], .load 417 416 plain, .bin 418 .shiftLeftLogical 411 23, .bin 419 .shiftRightLogical 411
     27, .bin 420 .shiftLeftLogical 411 31, .bin 421 .shiftRightLogical 411 35, .bin 422 .shiftLeftLogical 411 39,
     .bin 423 .shiftRightLogical 411 43], term := .branch 424 },
   { label := 424, merge := .loopMerge 477 475, phis := [⟨425, [(45, 408), (473, 475)]⟩, ⟨426, [(45, 408), (474,

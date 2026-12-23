@@ -1,3 +1,4 @@
+import LeanSpv.Verify.Inhabited
 import LeanSpv.Verify.LtHashReduceRun0
 import LeanSpv.Verify.LtHashReduceRun1
 import LeanSpv.Verify.LtHashReduceRun2
@@ -429,6 +430,24 @@ theorem correct {pol : SimtStepPolicy} {R : (dispatch x).Runs} {ex : Memory.Exec
       high v = high (partialHash x 0 n) + high (partialHash x 1 n) + high (partialHash x 2 n) + high (partialHash x 3 n) :=
   ⟨_, output he n, by simp only [(swar_halves _ _).1], by simp only [(swar_halves _ _).2]⟩
 
+/-! ## Executions exist -/
+
+theorem scheduled (x : Fin 512 → UInt32) :
+    Scheduled (dispatch x) mem₀ (fun _ => dec) (fun _ => [(.merge (.step (.entry prog.entry) 167) 188, 1)]) where
+  steady := by show steady prog = true; decide +kernel
+  shared := rfl
+  distinct := extent_distinct x
+  barriers a o K es l h := by
+    rw [start_lane] at h
+    refine (barriers_of_rows (lane_run a.g a.t o) h).trans ?_
+    show ([(.merge (.step (.entry prog.entry) 167) 188, 1)].filter (wgPoint prog)) = [(.merge (.step (.entry prog.entry) 167) 188, 1)]
+    decide +kernel
+
+/-- **The dispatch has an execution**, for all inputs and under every subgroup model. -/
+theorem inhabited (x : Fin 512 → UInt32) (pol : SimtStepPolicy) : ∃ R ex, VulkanDispatchExec pol (dispatch x) R ex :=
+  (certified x).inhabited (scheduled x) pol
+
+#leanspv_verify_axioms inhabited
 #leanspv_verify_axioms sound
 #leanspv_verify_axioms correct
 

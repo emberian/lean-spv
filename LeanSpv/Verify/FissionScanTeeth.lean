@@ -56,15 +56,15 @@ def planNone : Plan (dispatch FissionNoBarrier.entry) where
     (List.range 4).map from4 ++ [from4 12, from4 18]
   co := List.range 6 ++ [9, 14, 12, 18]
 
-theorem planNone_racy : Litmus.Racy planNone.exec := .check (by decide +kernel)
+theorem planNone_racy : Litmus.Racy (planNone.exec SSO) := .check (by decide +kernel)
 
 /-- **`#tooth`: without the barrier there is a consistent execution with a data race**, in which transaction 1 starts from
 0 and not from 1. -/
 theorem noBarrier_races : CompilesTo FissionNoBarrier.words FissionNoBarrier.entry ∧
     (dispatch FissionNoBarrier.entry).prog = FissionNoBarrier.entry.prog ∧
-    VulkanDispatchExec SSO (dispatch FissionNoBarrier.entry) planNone.runs planNone.exec ∧ HasDataRace planNone.exec ∧
-    planNone.runs.out ⟨.storageBuffer, 1, 4⟩ = 0 :=
-  ⟨FissionNoBarrier.binary, rfl, planNone.sound (by decide +kernel) (by decide +kernel) planNone_racy.1, planNone_racy.2, by decide⟩
+    VulkanDispatchExec SSO (dispatch FissionNoBarrier.entry) (planNone.runs SSO) (planNone.exec SSO) ∧ HasDataRace (planNone.exec SSO) ∧
+    (planNone.runs SSO).out ⟨.storageBuffer, 1, 4⟩ = 0 :=
+  ⟨FissionNoBarrier.binary, rfl, Plan.sound (by decide +kernel) (by decide +kernel) planNone_racy.1, planNone_racy.2, by decide⟩
 
 /-! ## A barrier without `WorkgroupMemory` -/
 
@@ -78,14 +78,14 @@ def planBuffer : Plan (dispatch FissionBufferBarrier.entry) where
     (List.range 4).map from4 ++ [from4 13, from4 20]
   co := List.range 6 ++ [9, 15, 13, 20]
 
-theorem planBuffer_racy : Litmus.Racy planBuffer.exec := .check (by decide +kernel)
+theorem planBuffer_racy : Litmus.Racy (planBuffer.exec SSO) := .check (by decide +kernel)
 
 /-- **`#tooth`: a barrier without `WorkgroupMemory` semantics does not help**: the same race is there. -/
 theorem bufferBarrier_races : CompilesTo FissionBufferBarrier.words FissionBufferBarrier.entry ∧
     (dispatch FissionBufferBarrier.entry).prog = FissionBufferBarrier.entry.prog ∧
-    VulkanDispatchExec SSO (dispatch FissionBufferBarrier.entry) planBuffer.runs planBuffer.exec ∧
-    HasDataRace planBuffer.exec ∧ planBuffer.runs.out ⟨.storageBuffer, 1, 4⟩ = 0 :=
-  ⟨FissionBufferBarrier.binary, rfl, planBuffer.sound (by decide +kernel) (by decide +kernel) planBuffer_racy.1,
+    VulkanDispatchExec SSO (dispatch FissionBufferBarrier.entry) (planBuffer.runs SSO) (planBuffer.exec SSO) ∧
+    HasDataRace (planBuffer.exec SSO) ∧ (planBuffer.runs SSO).out ⟨.storageBuffer, 1, 4⟩ = 0 :=
+  ⟨FissionBufferBarrier.binary, rfl, Plan.sound (by decide +kernel) (by decide +kernel) planBuffer_racy.1,
     planBuffer_racy.2, by decide⟩
 
 #leanspv_verify_axioms noBarrier_races

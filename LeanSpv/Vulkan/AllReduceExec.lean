@@ -32,26 +32,26 @@ def oracle (i j : Nat) : Oracle := match [11, 21, 35, 51].idxOf? j with
   | some r => loaded i r
   | none => 0
 
-/-- Lanes one after another from barrier to barrier; the barriers are steps 17, 30 and 44. -/
+/-- The lanes in lockstep; the barriers are steps 17, 30 and 44. -/
 def choices (g : Nat) : List (Choice 4) :=
-  let run (a b : Nat) := (List.finRange 4).flatMap fun t =>
-    (List.range' a (b - a)).map fun j => Choice.lane t (oracle (g * 4 + t.val) j)
+  let run (a b : Nat) := (List.range' a (b - a)).map fun j =>
+    Choice.collective 0 ((List.finRange 4).map fun t => (t, oracle (g * 4 + t.val) j))
   run 0 17 ++ [.group 0] ++ run 18 30 ++ [.group 0] ++ run 31 44 ++ [.group 0] ++ run 45 56
 
-/-- Index of the load of round `r` of invocation `i`. Its store is next. -/
-def at_ (i r : Nat) : Nat := 18 + 44 * (i / 4) + 12 * r + 2 * (i % 4)
+/-- Index of the load of round `r` of invocation `i`. The stores of the subgroup are next. -/
+def at_ (i r : Nat) : Nat := 18 + 44 * (i / 4) + 12 * r + i % 4
 
 def plan : Plan (dispatch x) where
   choices _ g := choices g
   out l := if l.binding = 0 then .ofNat (l.byteAddr / 4 + 1) else 36
   rf :=
     let sg (g : Nat) := (List.range 4).flatMap fun r =>
-      ((List.range 4).flatMap fun t => let i := g * 4 + t
-        [from4 (if r = 0 then i else at_ (i ^^^ 2 ^ (r - 1)) (r - 1) + 1), []]) ++
-      if r < 3 then [[], [], [], []] else []
+      ((List.range 4).map fun t => let i := g * 4 + t
+        from4 (if r = 0 then i else at_ (i ^^^ 2 ^ (r - 1)) (r - 1) + 4)) ++
+      List.replicate (if r < 3 then 8 else 4) []
     List.replicate 18 [] ++ sg 0 ++ sg 1 ++ [[], []] ++ (List.range 8).map from4 ++
-      (List.range 8).map fun i => from4 (at_ i 3 + 1)
-  co := List.range 16 ++ (List.range 4).flatMap fun r => (List.range 8).map fun i => at_ i r + 1
+      (List.range 8).map fun i => from4 (at_ i 3 + 4)
+  co := List.range 16 ++ (List.range 4).flatMap fun r => (List.range 8).map fun i => at_ i r + 4
 
 /-- The host's operations before the dispatch, the 11 events of every invocation in lockstep, and the host's
 operations after it. -/
@@ -60,16 +60,21 @@ def time (e : MemEvent) : Nat :=
 
 theorem plan_consistent : VulkanConsistent plan.exec := timedOk_consistent (t := time) (by decide +kernel)
 
-/-- The dispatch has an execution. -/
-theorem allReduce_exec : VulkanDispatchExec SSO (dispatch x) plan.runs plan.exec :=
-  plan.sound (by decide +kernel) (by decide +kernel) plan_consistent
+/-- The dispatch has an execution in lockstep, … -/
+theorem plan_exec : VulkanDispatchExec Lockstep (dispatch x) plan.runs plan.exec :=
+  Plan.sound (by decide +kernel) (by decide +kernel) plan_consistent
+
+/-- … and so under every subgroup model. -/
+theorem allReduce_exec (pol : SimtStepPolicy) : ∃ R, R.out = plan.runs.out ∧ VulkanDispatchExec pol (dispatch x) R plan.exec :=
+  let ⟨R, _, _, h, _, he⟩ := vulkanDispatch_mono (lockstep_weakensTo pol) plan_exec
+  ⟨R, h, he⟩
 
 /-- The hypotheses of the epoch theorem hold of it, and it computes 1 + 2 + … + 8. -/
 theorem allReduce_exec_result : EpochDisjoint (dispatch x) plan.runs plan.exec ∧ VulkanRaceFree plan.exec ∧
     ∀ i : Fin 8, plan.runs.out (outAt i) = 36 := by
-  obtain ⟨v, hv⟩ := traces allReduce_exec
-  refine ⟨Ev.disjoint allReduce_exec.staged hv, (allReduce_correct allReduce_exec).1, fun i => ?_⟩
-  rw [(allReduce_correct allReduce_exec).2.2 i]
+  obtain ⟨v, hv⟩ := traces plan_exec
+  refine ⟨Ev.disjoint plan_exec.staged hv, (allReduce_correct plan_exec).1, fun i => ?_⟩
+  rw [(allReduce_correct plan_exec).2.2 i]
   decide
 
 #leanspv_verify_axioms allReduce_exec

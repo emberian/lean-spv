@@ -232,6 +232,65 @@ end Timed
 /-- An execution without atomics that a time order explains satisfies the Vulkan memory model. -/
 theorem timed_consistent (hwf : ex.WellFormed) (h : Timed ex τ) : VulkanConsistent ex := h.consistent hwf
 
+/-- The conditions on barriers and on program order in `WellFormed` follow from a time order too. -/
+theorem Timed.consistent_of (hT : Timed ex τ) (eids : ∀ i, i < ex.size → (ex.ev i).eid = i)
+    (order : ∀ i j, i < ex.size → j < ex.size → (ex.ev i).thread = (ex.ev j).thread → i ≠ j →
+      (ex.ev i).poIndex < (ex.ev j).poIndex ∨ (ex.ev j).poIndex < (ex.ev i).poIndex)
+    (sem : ∀ i, i < ex.size → semanticsOk (ex.ev i) = true) (acc : ∀ i, i < ex.size → accessOk (ex.ev i) = true)
+    (hbar : ∀ i j, ex.scbarinst i j → (ex.ev i).memScope = (ex.ev j).memScope ∧ (ex.ev i).memSem = (ex.ev j).memSem)
+    (rfSize : ex.rf.length = ex.size) (rfRow : ∀ r, r < ex.size → (ex.rf.getD r []).length = (ex.ev r).readWidth)
+    (rfSource : ∀ r, r < ex.size → ∀ k, k < (ex.ev r).readWidth → ex.srcOk r k (ex.src r k) = true)
+    (coNodup : ex.co.Nodup) (coWrites : ∀ w ∈ ex.co, ex.W w)
+    (coTotal : ∀ w, w < ex.size → (ex.ev w).isW = true → w ∈ ex.co) : VulkanConsistent ex := by
+  have hbk : ∀ i j, ex.scbarinst i j → (ex.ev i).isBarrier = true ∧ (ex.ev j).isBarrier = true := by
+    intro i j hb
+    have hs := hb.2.2
+    unfold sameBarrier cbarKey at hs
+    unfold MemEvent.isBarrier
+    cases h1 : (ex.ev i).kind <;> cases h2 : (ex.ev j).kind <;> simp_all
+  -- barrier participants agree on every set defined from scope and semantics
+  have agree : ∀ {P : MemEvent → Bool}, (∀ e f : MemEvent, e.isBarrier = true → f.isBarrier = true →
+      e.memScope = f.memScope → e.memSem = f.memSem → P e = P f) →
+      Rel.Empty (ex.scbarinst ⨾ ⟦ex.isel fun i => P (ex.ev i)⟧ \
+        ((ex.isel fun i => P (ex.ev i)) ×ˢ (ex.isel fun i => P (ex.ev i)))) := by
+    rintro P hP i j ⟨⟨_, hb, ⟨rfl, hj⟩⟩, hn⟩
+    have h1 := hbar _ _ hb
+    have h2 := hbk _ _ hb
+    exact hn ⟨⟨hb.1, (hP _ _ h2.1 h2.2 h1.1 h1.2).trans hj.2⟩, hj⟩
+  have syncEq : ∀ e f : MemEvent, e.isBarrier = true → f.isBarrier = true → e.memSem = f.memSem →
+      e.isACQ = f.isACQ ∧ e.isREL = f.isREL := by
+    intro e f h1 h2 h3
+    have acc : ∀ {e : MemEvent}, e.isBarrier = true → e.isR = false ∧ e.isW = false := by
+      intro e h; unfold MemEvent.isBarrier at h; unfold MemEvent.isR MemEvent.isW
+      cases hk : e.kind <;> simp_all
+    simp [MemEvent.isACQ, MemEvent.isREL, MemEvent.isF, h1, h2, h3, acc h1, acc h2]
+  refine timed_consistent ?_ hT
+  exact {
+    eids, rfSize, rfRow, rfSource, coNodup, coWrites, coTotal
+    semantics := sem
+    accesses := acc
+    poTotal := by
+      rintro i j ⟨⟨hs, hne⟩, hn⟩
+      have hs' := sthd_iff.1 hs
+      apply hn
+      rcases order i j hs'.1 hs'.2.1 hs'.2.2 hne with hx | hx
+      · exact .inl (po_iff.2 ⟨hs'.1, hs'.2.1, hs'.2.2, hx⟩)
+      · exact .inr (po_iff.2 ⟨hs'.2.1, hs'.1, hs'.2.2.symm, hx⟩)
+    barrierOncePerThread := by
+      rintro i j ⟨hb, hx | hx⟩
+      · have h1 := hT.po _ _ hx; have h2 := hT.bar _ _ hb; omega
+      · have h1 := hT.po _ _ hx; have h2 := hT.bar _ _ hb; omega
+    barrierOrder := by
+      rintro i j ⟨⟨a, h1, b, h2, h3⟩, h4⟩
+      have := hT.po _ _ h1; have := hT.bar _ _ h2; have := hT.po _ _ h3; have := hT.bar _ _ h4
+      omega
+    barrierScope := fun s _ => agree (P := fun e => e.memScope == s) fun e f _ _ h _ => by simp [h]
+    barrierAcq := agree (P := MemEvent.isACQ) fun e f h1 h2 _ h => (syncEq e f h1 h2 h).1
+    barrierRel := agree (P := MemEvent.isREL) fun e f h1 h2 _ h => (syncEq e f h1 h2 h).2
+    barrierSem := fun c _ => agree (P := fun e => e.isSync && [c].all fun c => e.memSem.has c.flag)
+      fun e f h1 h2 _ h => by simp [MemEvent.isSync, syncEq e f h1 h2 h, h]
+    asmoTrans := by rintro i j ⟨⟨_, h1, _⟩, _⟩; exact hT.no_asmo h1 }
+
 /-! ## A check by pairs of events -/
 
 /-- Sources of the bytes read, paired with the reads. -/
@@ -309,12 +368,6 @@ theorem timedOk_consistent {t : MemEvent → Nat} (h : timedOk ex t = true) : Vu
     simp only [pairOk, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', hb.2.2, false_or,
       Nat.beq_eq, beq_iff_eq, Bool.true_eq_false] at this
     exact ⟨this.2.1.1, this.2.1.2, this.2.2⟩
-  have hbk : ∀ i j, ex.scbarinst i j → (ex.ev i).isBarrier = true ∧ (ex.ev j).isBarrier = true := by
-    intro i j hb
-    have hs := hb.2.2
-    unfold sameBarrier cbarKey at hs
-    unfold MemEvent.isBarrier
-    cases h1 : (ex.ev i).kind <;> cases h2 : (ex.ev j).kind <;> simp_all
   have hna : ∀ i, ¬ ex.A i := by
     intro i hA
     have := he i hA.1
@@ -387,60 +440,17 @@ theorem timedOk_consistent {t : MemEvent → Nat} (h : timedOk ex t = true) : Vu
         simp only [MemEvent.offset, MemEvent.readWidth, hR, ite_true]; omega
       obtain ⟨w₂, h1, -⟩ := hsrc r _ h.1 hk
       rw [hs] at h1; cases h1
-  -- barrier participants agree on every set defined from scope and semantics
-  have agree : ∀ {P : MemEvent → Bool}, (∀ e f : MemEvent, e.isBarrier = true → f.isBarrier = true →
-      e.memScope = f.memScope → e.memSem = f.memSem → P e = P f) →
-      Rel.Empty (ex.scbarinst ⨾ ⟦ex.isel fun i => P (ex.ev i)⟧ \
-        ((ex.isel fun i => P (ex.ev i)) ×ˢ (ex.isel fun i => P (ex.ev i)))) := by
-    rintro P hP i j ⟨⟨_, hb, ⟨rfl, hj⟩⟩, hn⟩
-    have h1 := hbar _ _ hb
-    have h2 := hbk _ _ hb
-    exact hn ⟨⟨hb.1, (hP _ _ h2.1 h2.2 h1.2.1 h1.2.2).trans hj.2⟩, hj⟩
-  have syncEq : ∀ e f : MemEvent, e.isBarrier = true → f.isBarrier = true → e.memSem = f.memSem →
-      e.isACQ = f.isACQ ∧ e.isREL = f.isREL := by
-    intro e f h1 h2 h3
-    have acc : ∀ {e : MemEvent}, e.isBarrier = true → e.isR = false ∧ e.isW = false := by
-      intro e h; unfold MemEvent.isBarrier at h; unfold MemEvent.isR MemEvent.isW
-      cases hk : e.kind <;> simp_all
-    simp [MemEvent.isACQ, MemEvent.isREL, MemEvent.isF, h1, h2, h3, acc h1, acc h2]
-  refine timed_consistent ?_ hT
-  exact {
-    eids := fun i hi => (hid' i hi).1
-    poTotal := by
-      rintro i j ⟨⟨hs, hne⟩, hn⟩
-      have hs' := sthd_iff.1 hs
-      apply hn
-      rcases hpo i j hs'.1 hs'.2.1 hs'.2.2 hne with hx | hx
-      · exact .inl (po_iff.2 ⟨hs'.1, hs'.2.1, hs'.2.2, hx.1⟩)
-      · exact .inr (po_iff.2 ⟨hs'.2.1, hs'.1, hs'.2.2.symm, hx.1⟩)
-    semantics := fun i hi => by
-      have := he i hi; simp only [eventOk, Bool.and_eq_true] at this; exact this.1.1.1.1
-    accesses := fun i hi => by
-      have := he i hi; simp only [eventOk, Bool.and_eq_true] at this; exact this.1.1.1.2
-    barrierOncePerThread := by
-      rintro i j ⟨hb, hx | hx⟩
-      · have h1 := hT.po _ _ hx; have h2 := hT.bar _ _ hb; omega
-      · have h1 := hT.po _ _ hx; have h2 := hT.bar _ _ hb; omega
-    barrierOrder := by
-      rintro i j ⟨⟨a, h1, b, h2, h3⟩, h4⟩
-      have := hT.po _ _ h1; have := hT.bar _ _ h2; have := hT.po _ _ h3; have := hT.bar _ _ h4
-      omega
-    barrierScope := fun s _ => agree (P := fun e => e.memScope == s) fun e f _ _ h _ => by simp [h]
-    barrierAcq := agree (P := MemEvent.isACQ) fun e f h1 h2 _ h => (syncEq e f h1 h2 h).1
-    barrierRel := agree (P := MemEvent.isREL) fun e f h1 h2 _ h => (syncEq e f h1 h2 h).2
-    barrierSem := fun c _ => agree (P := fun e => e.isSync && [c].all fun c => e.memSem.has c.flag)
-      fun e f h1 h2 _ h => by simp [MemEvent.isSync, syncEq e f h1 h2 h, h]
-    rfSize := by rw [hrf, hsize]
-    rfRow := fun r hr => by
-      have := he r hr; simp only [eventOk, Bool.and_eq_true, beq_iff_eq] at this; exact this.1.2
-    rfSource := fun r hr k hk => by
-      obtain ⟨w, h1, h2⟩ := hsrc r k hr hk; rw [h1]; exact h2
-    coNodup := hco
-    coWrites := fun w hw => ⟨hsize ▸ (hcw w hw).1, (hcw w hw).2⟩
-    coTotal := fun w hw hW => (hid' w hw).2 hW
-    asmoTrans := by rintro i j ⟨⟨_, h1, _⟩, _⟩; exact hT.no_asmo h1 }
+  exact hT.consistent_of (fun i hi => (hid' i hi).1)
+    (fun i j hi hj ht hne => (hpo i j hi hj ht hne).imp And.left And.left)
+    (fun i hi => by have := he i hi; simp only [eventOk, Bool.and_eq_true] at this; exact this.1.1.1.1)
+    (fun i hi => by have := he i hi; simp only [eventOk, Bool.and_eq_true] at this; exact this.1.1.1.2)
+    (fun i j hb => (hbar i j hb).2) (by rw [hrf, hsize])
+    (fun r hr => by have := he r hr; simp only [eventOk, Bool.and_eq_true, beq_iff_eq] at this; exact this.1.2)
+    (fun r hr k hk => by obtain ⟨w, h1, h2⟩ := hsrc r k hr hk; rw [h1]; exact h2)
+    hco (fun w hw => ⟨hsize ▸ (hcw w hw).1, (hcw w hw).2⟩) (fun w hw hW => (hid' w hw).2 hW)
 
 #leanspv_verify_axioms timed_consistent
+#leanspv_verify_axioms Timed.consistent_of
 #leanspv_verify_axioms timedOk_consistent
 
 end LeanSpv.Vulkan

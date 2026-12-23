@@ -126,26 +126,30 @@ def firstBit (bits : List Nat) (a : BitVec 32) : BitVec 32 :=
 /-- `count` bits starting at `offset`. -/
 def fieldMask (w offset count : Nat) : BitVec w := BitVec.ofNat w (2 ^ count - 1) <<< offset
 
-/-- `OpBitFieldInsert`. "The resulting value is undefined if Count or Offset or their sum is greater
+/-- `OpBitFieldInsert`. `Offset` and `Count` are integers of any width, "consumed as unsigned". "The resulting value is undefined if Count or Offset or their sum is greater
 than the number of bits in the result." -/
 def evalBitFieldInsert : Scalar → Scalar → Scalar → Scalar → Res Scalar
-  | .u32 base, .u32 ins, .u32 o, .u32 c =>
-    if o.toNat + c.toNat ≤ 32 then
-      let m := fieldMask 32 o.toNat c.toNat
-      .ok (.u32 ((base &&& ~~~m) ||| ((ins <<< o.toNat) &&& m)))
+  | .u32 base, .u32 ins, o, c => do
+    let o ← o.asIndex
+    let c ← c.asIndex
+    if o + c ≤ 32 then
+      let m := fieldMask 32 o c
+      .ok (.u32 ((base &&& ~~~m) ||| ((ins <<< o) &&& m)))
     else .ok .poison
-  | .poison, _, _, _ | _, .poison, _, _ | _, _, .poison, _ | _, _, _, .poison => .ub .taintedPoison
+  | .poison, _, _, _ | _, .poison, _, _ => .ub .taintedPoison
   | _, _, _, _ => .ub .illTyped
 
 /-- `OpBitFieldUExtract` and `OpBitFieldSExtract`. An empty field is zero. -/
 def evalBitFieldExtract (signed : Bool) : Scalar → Scalar → Scalar → Res Scalar
-  | .u32 base, .u32 o, .u32 c =>
-    if o.toNat + c.toNat ≤ 32 then
-      let f := (base >>> o.toNat) &&& fieldMask 32 0 c.toNat
-      let sign := c.toNat ≠ 0 ∧ f.getLsbD (c.toNat - 1) = true
-      .ok (.u32 (if signed = true ∧ sign then f ||| ~~~fieldMask 32 0 c.toNat else f))
+  | .u32 base, o, c => do
+    let o ← o.asIndex
+    let c ← c.asIndex
+    if o + c ≤ 32 then
+      let f := (base >>> o) &&& fieldMask 32 0 c
+      let sign := c ≠ 0 ∧ f.getLsbD (c - 1) = true
+      .ok (.u32 (if signed = true ∧ sign then f ||| ~~~fieldMask 32 0 c else f))
     else .ok .poison
-  | .poison, _, _ | _, .poison, _ | _, _, .poison => .ub .taintedPoison
+  | .poison, _, _ => .ub .taintedPoison
   | _, _, _ => .ub .illTyped
 
 /-- `OpUConvert` and `OpSConvert`, whose result must differ in width from the operand. -/

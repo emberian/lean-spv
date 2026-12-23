@@ -565,28 +565,38 @@ theorem Agreed.extend {o : Fin n → Nat → Oracle} {k : Fin n → Nat} {A : Fi
   exact ⟨j, ths, fun t ht => (h1 t ht).congr fun i hi => (extend_old (by have := hlt t ht; omega)).symm,
     fun t ht => by rw [extend_old (hlt t ht)]; exact h2 t ht⟩
 
-/-- One step keeps `Runs`. -/
+/-- A running lane can take its next step, with any oracle value. -/
+theorem Runs.next (hm : Meets env prog M dec th₀ part) {tr : List Emit} {c : Core n} {o : Fin n → Nat → Oracle}
+    {k : Fin n → Nat} (h : Runs env prog M dec th₀ part tr c o k) (t : Fin n) (rv : Oracle)
+    (hr : (c.threads t).running = true) : ∃ r, laneF prog M (dec t) rv (c.threads t) = some r := by
+  have hN := h.lane t
+  let o' : Nat → Oracle := fun j => if j = k t then rv else o t j
+  obtain ⟨K, r, hr', hfin⟩ := hm.finish t o'
+  have h0 : laneN prog M (dec t) o' (k t) (th₀ t) = _ :=
+    (laneN_congr fun j hj => by simp [o', Nat.ne_of_lt hj]).trans hN
+  rcases laneN_final hr' hfin h0 with h1 | ⟨-, h1⟩
+  · have h2 := laneN_some_of_le (k := k t + 1) h1.1 (hr' ▸ rfl : (laneN prog M (dec t) o' K (th₀ t)).isSome)
+    simp only [laneN, h0] at h2
+    simp only [o', ite_true] at h2
+    cases hF : laneF prog M (dec t) rv (c.threads t) with
+    | none => rw [hF] at h2; cases h2
+    | some r => exact ⟨r, rfl⟩
+  · rw [← h1] at hfin; rw [hr] at hfin; cases hfin
+
+/-- One step keeps `Runs`: the lanes in `A` each take a step of their run, with the oracle values `rv`. -/
 theorem Runs.step (hm : Meets env prog M dec th₀ part) (hf : env.memMode = .free) {s s' : State n}
     {tr ev : List Emit} {c : Choice n} {o : Fin n → Nat → Oracle} {k : Fin n → Nat}
     (h : Runs env prog M dec th₀ part tr s.core o k) (hs : Simt.step SSO env prog s c = some (s', ev)) :
-    ∃ o' k', Runs env prog M dec th₀ part (tr ++ ev) s'.core o' k' := by
+    ∃ (A : Fin n → Bool) (rv : Fin n → Oracle),
+      (∀ u, A u = true → laneF prog M (dec u) (rv u) (s.core.threads u) =
+        some (s'.core.threads u, (ofThread ev (env.tid u)).map erase)) ∧
+      (∀ u, A u = false → s'.core.threads u = s.core.threads u ∧ ofThread ev (env.tid u) = []) ∧
+      (∀ t, c = .group t → A = part (here (s.core.threads t)) ∧
+        A = s.core.atSite (s.core.threads t).dyn (s.core.threads t).pc) ∧
+      Runs env prog M dec th₀ part (tr ++ ev) s'.core (extend o k A rv) (fun t => if A t then k t + 1 else k t) := by
   -- a running lane can take its next step with any oracle value
   have next : ∀ t rv, (s.core.threads t).running = true →
-      ∃ r, laneF prog M (dec t) rv (s.core.threads t) = some r := by
-    intro t rv hr
-    have hN := h.lane t
-    let o' : Nat → Oracle := fun j => if j = k t then rv else o t j
-    obtain ⟨K, r, hr', hfin⟩ := hm.finish t o'
-    have h0 : laneN prog M (dec t) o' (k t) (th₀ t) = _ :=
-      (laneN_congr fun j hj => by simp [o', Nat.ne_of_lt hj]).trans hN
-    rcases laneN_final hr' hfin h0 with h1 | ⟨-, h1⟩
-    · have h2 := laneN_some_of_le (k := k t + 1) h1.1 (hr' ▸ rfl : (laneN prog M (dec t) o' K (th₀ t)).isSome)
-      simp only [laneN, h0] at h2
-      simp only [o', ite_true] at h2
-      cases hF : laneF prog M (dec t) rv (s.core.threads t) with
-      | none => rw [hF] at h2; cases h2
-      | some r => exact ⟨r, rfl⟩
-    · rw [← h1] at hfin; rw [hr] at hfin; cases hfin
+      ∃ r, laneF prog M (dec t) rv (s.core.threads t) = some r := h.next hm
   -- the runs after the lanes in `A` have taken a step
   have lane' : ∀ (A : Fin n → Bool) (rv : Fin n → Oracle),
       (∀ t, A t = true → laneF prog M (dec t) (rv t) (s.core.threads t) =
@@ -621,9 +631,12 @@ theorem Runs.step (hm : Meets env prog M dec th₀ part) (hf : env.memMode = .fr
       rw [past_extend (h.lane u) (hA u)]
       refine ⟨fun hp => hp.resolve_right fun ⟨hu, he⟩ => hnm ?_, .inl⟩
       rw [← beq_iff_eq.mp hu, he]; exact hx
-    refine ⟨extend o k (· == t) fun _ => rv, _, h0.trans h.defined, h1, lane' (· == t) (fun _ => rv) ?_ ?_, ?_, ?_⟩
-    · intro u hu; obtain rfl := beq_iff_eq.mp hu; rw [hF, h2]
-    · intro u hu; exact h3 u (by simpa using hu)
+    have m1 : ∀ u, (u == t) = true → laneF prog M (dec u) rv (s.core.threads u) =
+        some (s'.core.threads u, (ofThread (laneStep env prog t rv s.core).2 (env.tid u)).map erase) := by
+      intro u hu; obtain rfl := beq_iff_eq.mp hu; rw [hF, h2]
+    have m2 := fun u (hu : (u == t) = false) => h3 u (by simpa using hu)
+    refine ⟨(· == t), fun _ => rv, m1, m2, fun _ h => (by cases h), h0.trans h.defined, h1,
+      lane' (· == t) (fun _ => rv) m1 m2, ?_, ?_⟩
     · intro x hx u v hu hv hp
       exact (hpast x hx v).2 (h.together x hx u v hu hv ((hpast x hx u).1 hp))
     · intro x u hu hp b r op args hsx
@@ -691,14 +704,23 @@ theorem Runs.step (hm : Meets env prog M dec th₀ part) (hf : env.memMode = .fr
           ofThread (groupStep env i (part x) s.core).2 (env.tid u) = []) →
         (∀ b r op args, siteAt prog x.1.label x.2 = some (.instr b (.group r op args)) → ∀ u, part x u = true →
           groupEval op (part x) (fun v => operands args (s.core.threads v)) u = .ok (dec u r (rv u))) →
-        ∃ o' k', Runs env prog M dec th₀ part (tr ++ (groupStep env i (part x) s.core).2) s'.core o' k' := by
+        ∃ (A : Fin n → Bool) (rv : Fin n → Oracle),
+          (∀ u, A u = true → laneF prog M (dec u) (rv u) (s.core.threads u) =
+            some (s'.core.threads u, (ofThread (groupStep env i (part x) s.core).2 (env.tid u)).map erase)) ∧
+          (∀ u, A u = false → s'.core.threads u = s.core.threads u ∧
+            ofThread (groupStep env i (part x) s.core).2 (env.tid u) = []) ∧
+          (∀ t', Choice.group t = .group t' → A = part (here (s.core.threads t')) ∧
+            A = s.core.atSite (s.core.threads t').dyn (s.core.threads t').pc) ∧
+          Runs env prog M dec th₀ part (tr ++ (groupStep env i (part x) s.core).2) s'.core (extend o k A rv)
+            (fun t => if A t then k t + 1 else k t) := by
       intro rv h1 h2 h3 h4 h5
       have hpast : ∀ y u, (Past prog M dec th₀ (extend o k (part x) rv) (fun u => if part x u = true then k u + 1 else k u) y u ↔
           Past prog M dec th₀ o k y u ∨ (part x u = true ∧ x = y)) := by
         intro y u
         rw [past_extend (hN u) fun hu => (run_part u hu).1]
         exact or_congr_right ⟨fun ⟨a, b⟩ => ⟨a, (run_part u a).2.symm.trans b⟩, fun ⟨a, b⟩ => ⟨a, (run_part u a).2.trans b⟩⟩
-      refine ⟨extend o k (part x) rv, _, h1, h2, lane' (part x) rv h3 h4, ?_, ?_⟩
+      refine ⟨part x, rv, h3, h4, fun t' ht' => ?_, h1, h2, lane' (part x) rv h3 h4, ?_, ?_⟩
+      · cases ht'; rw [hx', hd, hpc]; exact ⟨rfl, hact.symm⟩
       · intro y hy u v hu hv hp
         rw [hpast] at hp ⊢
         rcases hp with hp | ⟨-, rfl⟩
@@ -819,7 +841,7 @@ theorem subgroup_runs (hf : env.memMode = .free) {s s' : State n} (hm : Meets en
   | nil => exact ⟨fun _ _ => 0, fun _ => 0, hub, hM, fun _ => rfl,
       fun _ _ _ _ _ _ ⟨_, _, h, _⟩ => absurd h (Nat.not_lt_zero _),
       fun _ _ _ ⟨_, _, h, _⟩ => absurd h (Nat.not_lt_zero _)⟩
-  | snoc c _ hs ih => obtain ⟨o, k, h⟩ := ih; exact h.step hm hf hs
+  | snoc c _ hs ih => obtain ⟨o, k, h⟩ := ih; obtain ⟨_, _, -, -, -, h'⟩ := h.step hm hf hs; exact ⟨_, _, h'⟩
 
 /-- **Lanes that meet are safe under every subgroup model.** -/
 theorem Meets.safe (hf : env.memMode = .free) {s : State n} (hm : Meets env prog M dec s.core.threads part)

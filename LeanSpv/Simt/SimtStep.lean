@@ -17,7 +17,8 @@ states: the lanes in `d` are those whose `dyn` is `d`, and the unknown lanes are
 reach `d`, no lane ever enters it again.
 
 **Reconvergence.** A header pushes a `Frame` naming its merge block (and, for loops, the continue
-target of the current iteration). Branching to a label on the stack pops to that frame. A loop header
+target of the current iteration, for switches the case constructs the lane may still fall through to). Branching to
+a label on the stack pops to that frame. A loop header
 reached through its back edge finds its own frame on top and keeps it, so lanes leaving in different
 iterations meet in one dynamic merge block, while each iteration has its own continue instance.
 
@@ -68,12 +69,13 @@ def RmwOp.eval {w : Nat} (op : RmwOp) (old v : BitVec w) : BitVec w := match op 
   | .or => old ||| v
   | .xor => old ^^^ v
 
-/-- One index of an access chain: the register holding it, the distance between elements in bytes, and
-the number of elements when the type fixes it. -/
+/-- One index of an access chain: the register holding it, the distance between elements in bytes, the number
+of elements when the type fixes it, and whether the index has a signed type. -/
 structure PtrIndex where
   idx    : Id
   stride : Nat
   bound  : Option Nat := none
+  signed : Bool := false
   deriving DecidableEq, Repr, Inhabited
 
 /-- What a call needs to know of a function: its entry block and parameters. -/
@@ -106,7 +108,9 @@ inductive Instr where
   | load (r p : Id) (acc : Access)
   | store (p v : Id) (acc : Access)
   | atomicRmw (r p : Id) (op : RmwOp) (v : Id) (acc : Access)
-  | atomicCompareExchange (r p v comparator : Id) (acc : Access)
+  /-- `eqAcc` holds if the exchange takes place, and `neqAcc`, whose semantics are the operand `Unequal`, if
+  the instruction only reads. -/
+  | atomicCompareExchange (r p v comparator : Id) (eqAcc : Access) (neqAcc : Access := {})
   /-- `OpLoad` and `OpStore` of a vector or structure whose scalars are at the given offsets from
   `p`. -/
   | loadComposite (r p : Id) (layout : MemLayout) (acc : Access)
@@ -182,6 +186,9 @@ def SimtStepPolicy.mode (p : SimtStepPolicy) : Class → Mode
   | .local_ => p.local_
   | .subgroup => .collective
 
+/-- Every instruction is collective, those without effects on other lanes too. The strongest policy: what it admits,
+every policy admits. -/
+def Lockstep : SimtStepPolicy := { control := .collective, memory := .collective, local_ := .collective }
 /-- Collective Memory: memory, subgroup operations, branches and labels are collective. -/
 def CM : SimtStepPolicy := { control := .collective, memory := .collective }
 /-- Synchronous Memory: memory is synchronous but not collective. -/
@@ -222,17 +229,31 @@ structure Frame where
   mergeLabel : Id
   /-- Continue target and header instance of the current iteration, until the lane reaches it. -/
   cont       : Option (Id × Dyn) := none
+  /-- Case constructs of an `OpSwitch` that the lane may still enter, in order. -/
+  cases      : List Id := []
   deriving DecidableEq, Repr, Inhabited
 
-/-- Open the construct a header block declares. A loop header whose own frame is on top was reached
-through its back edge. -/
-def openFrame (d : Dyn) : MergeAnn → List Frame → List Frame
+/-- The case constructs of an `OpSwitch`, in an order in which one falls through only to a later one. SPIR-V asks
+this of the operands ("T1 must immediately precede T2 in the list of Target operands"), but leaves open where the
+default construct belongs: it comes last, unless a literal selects it too. -/
+def caseTargets : Term → List Id
+  | .switch _ d cs => (cs.map (·.2) ++ [d]).eraseDups
+  | _ => []
+
+/-- The elements after the first `l`. -/
+def after (l : Id) : List Id → List Id
+  | [] => []
+  | x :: xs => if x = l then xs else after l xs
+
+/-- Open the construct a header block declares, whose case constructs are `cs`. A loop header whose own frame is on
+top was reached through its back edge. -/
+def openFrame (d : Dyn) (cs : List Id) : MergeAnn → List Frame → List Frame
   | .none, fs => fs
-  | .selectionMerge m, fs => ⟨d, m, none⟩ :: fs
-  | .loopMerge m c, [] => [⟨d, m, some (c, d)⟩]
+  | .selectionMerge m, fs => ⟨d, m, none, cs⟩ :: fs
+  | .loopMerge m c, [] => [⟨d, m, some (c, d), []⟩]
   | .loopMerge m c, f :: fs =>
     if f.mergeLabel = m then { f with cont := some (c, d) } :: fs
-    else ⟨d, m, some (c, d)⟩ :: f :: fs
+    else ⟨d, m, some (c, d), []⟩ :: f :: fs
 
 /-- The innermost open construct for which `l` is the merge block or the continue target. -/
 def reconverge (l : Id) : List Frame → Option (Dyn × List Frame)
@@ -244,16 +265,22 @@ def reconverge (l : Id) : List Frame → Option (Dyn × List Frame)
         else reconverge l fs
       | none => reconverge l fs
 
-/-- Destination of a branch to `l` out of a block instance `d` with merge annotation `m`. -/
-def branchTo (d : Dyn) (m : MergeAnn) (fs : List Frame) (l : Id) : Dyn × List Frame :=
-  (reconverge l (openFrame d m fs)).getD (.step d l, openFrame d m fs)
+/-- The dynamic block of a branch that leaves no construct. A case construct is a child of the switch, whether a lane
+comes from there or falls through from another case (`SameSwitchHeader` in the TLA+ model). -/
+def advance (d : Dyn) (l : Id) : List Frame → Dyn × List Frame
+  | [] => (.step d l, [])
+  | f :: fs => if l ∈ f.cases then (.step f.header l, ⟨f.header, f.mergeLabel, none, after l f.cases⟩ :: fs) else (.step d l, f :: fs)
+
+/-- Destination of a branch to `l` out of a block instance `d` with merge annotation `m` and case constructs `cs`. -/
+def branchTo (d : Dyn) (cs : List Id) (m : MergeAnn) (fs : List Frame) (l : Id) : Dyn × List Frame :=
+  (reconverge l (openFrame d cs m fs)).getD (advance d l (openFrame d cs m fs))
 
 /-- May a lane at `pc` of `e` with open constructs `fs` still enter the dynamic block (argument)
 before it returns from the function it is in? This is membership in the paper's unknown set `U`. The
 program counter matters for calls: a lane past a call does not make it again. -/
 def mayReach (e : Dyn) (pc : Nat) (fs : List Frame) : Dyn → Bool
   | .entry _ => false
-  | .step p _ => e == p || mayReach e pc fs p
+  | .step p l => e == p || mayReach e pc fs p || fs.any fun f => f.header == p && f.cases.contains l
   | .merge h l => e == h || mayReach e pc fs h || fs.any fun f => f.header == h && f.mergeLabel == l
   | .cont it l => e == it || mayReach e pc fs it || fs.any fun f => f.cont == some (l, it)
   | .call p k _ => (e == p && decide (pc ≤ k)) || mayReach e pc fs p
@@ -397,7 +424,7 @@ def getAll (th : Thread) : List Id → Res (List Value)
 
 /-- Leave block `b` for label `l`. -/
 def goto (th : Thread) (b : Block Instr) (l : Id) : Thread :=
-  let t := branchTo th.dyn b.merge th.stack l
+  let t := branchTo th.dyn (caseTargets b.term) b.merge th.stack l
   { th with dyn := t.1, stack := t.2, pc := 0, prev := b.label }
 
 /-- All `OpPhi`s of a block read their operands before any is bound. -/
@@ -439,7 +466,7 @@ end Thread
 def Thread.chain (th : Thread) : List PtrIndex → Nat → Res Nat
   | [], off => .ok off
   | x :: xs, off => do
-    let i ← (← th.getS x.idx).asIndex
+    let i ← (← th.getS x.idx).asElement x.signed
     if x.bound.all (i < ·) then th.chain xs (off + x.stride * i) else .ub .outOfBoundsAccess
 
 /-- An access performed by an instruction, before thread and position are attached. -/
@@ -560,7 +587,7 @@ def execInstr (mode : MemMode) (rv : Oracle) (th : Thread) (mem : Mem) :
     let ms ← storeCell th mem p new
     .ok ({ th with priv := ms.1 }.def_ r (.scalar (.ofCell p.ty old)), ms.2,
       rmwEvent p old new acc)
-  | .atomicCompareExchange r p v cmp acc => do
+  | .atomicCompareExchange r p v cmp eqAcc neqAcc => do
     let p ← (← th.getS p).asPtr
     let v ← (← th.getS v).toCell p.ty
     let cmp ← (← th.getS cmp).toCell p.ty
@@ -568,8 +595,8 @@ def execInstr (mode : MemMode) (rv : Oracle) (th : Thread) (mem : Mem) :
     if old = cmp then
       let ms ← storeCell th mem p v
       .ok ({ th with priv := ms.1 }.def_ r (.scalar (.ofCell p.ty old)), ms.2,
-        rmwEvent p old v acc)
-    else .ok (th.def_ r (.scalar (.ofCell p.ty old)), mem, readEvent p old acc)
+        rmwEvent p old v eqAcc)
+    else .ok (th.def_ r (.scalar (.ofCell p.ty old)), mem, readEvent p old neqAcc)
   | .memoryBarrier scope sem =>
     .ok ({ th with pc := th.pc + 1 }, mem, [(.memoryBarrier, { scope, sem })])
   | .loadComposite r p layout acc => do

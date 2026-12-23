@@ -1,3 +1,4 @@
+import LeanSpv.Verify.Inhabited
 import LeanSpv.Verify.FissionScanLanes
 
 /-!
@@ -522,6 +523,24 @@ theorem correct_sequential {pol : SimtStepPolicy} {R : (dispatch s c x).Runs} {e
   · rename_i h; rw [h2]; simp only [decide_eq_true_eq] at h; omega
   · rename_i h; rw [h4]; simp only [decide_eq_true_eq] at h; omega
 
+/-! ## Executions exist -/
+
+theorem scheduled (s c : UInt32) (x : Fin 128 → UInt32) :
+    Scheduled (dispatch s c x) mem₀ (fun _ => dec) (fun _ => [barrierPt]) where
+  steady := by show steady prog = true; decide +kernel
+  shared := rfl
+  distinct := extent_distinct s c x
+  barriers a o K es l h := by
+    rw [start_lane] at h
+    refine (barriers_of_rows (lane_run (idx a) o) h).trans ?_
+    show ([scanPt, barrierPt, carryPt].filter (wgPoint prog)) = [barrierPt]
+    decide +kernel
+
+/-- **The dispatch has an execution**, for all inputs and under every subgroup model. -/
+theorem inhabited (s c : UInt32) (x : Fin 128 → UInt32) (pol : SimtStepPolicy) :
+    ∃ R ex, VulkanDispatchExec pol (dispatch s c x) R ex := (certified s c x).inhabited (scheduled s c x) pol
+
+#leanspv_verify_axioms inhabited
 #leanspv_verify_axioms sound
 #leanspv_verify_axioms correct
 #leanspv_verify_axioms correct_sequential

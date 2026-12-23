@@ -189,14 +189,19 @@ def collect {α : Type} (f : Fin n → Res α) : List (Fin n) → Res (List α)
 
 end
 
-/-- The operand lane `src` contributed, or poison when `src` is not an active lane of the subgroup:
-"If `Id` is an inactive invocation or is greater than or equal to the size of the group, the
-resulting value is undefined." -/
-def fromLane {n : Nat} (active : Fin n → Bool) (args : Fin n → List Value) (src : Nat) :
+/-- An undefined value of the type of `v`: every component is undefined. -/
+def Value.undefinedLike : Value → Value
+  | .scalar _ => .scalar .poison
+  | .comp xs => .comp (xs.map fun _ => .poison)
+
+/-- The operand lane `src` contributed, or an undefined value of the type of lane `i`'s own operand when `src` is
+not an active lane of the subgroup: "If `Id` is an inactive invocation or is greater than or equal to the size of the
+group, the resulting value is undefined." -/
+def fromLane {n : Nat} (active : Fin n → Bool) (args : Fin n → List Value) (i : Fin n) (src : Nat) :
     Res Value :=
   if h : src < n then
-    if active ⟨src, h⟩ then arg0 args ⟨src, h⟩ else .ok (.scalar .poison)
-  else .ok (.scalar .poison)
+    if active ⟨src, h⟩ then arg0 args ⟨src, h⟩ else do .ok (← arg0 args i).undefinedLike
+  else do .ok (← arg0 args i).undefinedLike
 
 /-- The value of the second operand, which "must be dynamically uniform", in the lanes `ls`. -/
 def uniform1 {n : Nat} (args : Fin n → List Value) (ls : List (Fin n)) (i : Fin n) : Res Nat := do
@@ -217,8 +222,8 @@ def groupEval {n : Nat} (op : GroupInstr) (active : Fin n → Bool) (args : Fin 
     let bs ← collect (fun j => do (← scalar0 args j).asBool) ls
     .ok (.scalar (.bool (bs.any id)))
   | .allEqual => do
-    let xs ← collect (scalar0 args) ls
-    if xs.contains .poison then .ub .taintedPoison
+    let xs ← collect (arg0 args) ls
+    if xs.any (·.scalars.contains .poison) then .ub .taintedPoison
     else .ok (.scalar (.bool (xs.all fun x => xs.head? == some x)))
   | .ballot => do
     let bs ← collect (fun j => do .ok (j.val, ← (← scalar0 args j).asBool)) ls
@@ -242,18 +247,18 @@ def groupEval {n : Nat} (op : GroupInstr) (active : Fin n → Bool) (args : Fin 
   | .broadcastFirst => match ls.head? with
     | some j => arg0 args j
     | none => .ub .illTyped
-  | .broadcast => do fromLane active args (← uniform1 args ls i)
+  | .broadcast => do fromLane active args i (← uniform1 args ls i)
   | .quadBroadcast => do
     let k ← uniform1 args ls i
-    if k < 4 then fromLane active args (i.val / 4 * 4 + k) else .ok (.scalar .poison)
+    if k < 4 then fromLane active args i (i.val / 4 * 4 + k) else do .ok (← arg0 args i).undefinedLike
   | .quadSwap d =>
-    if d < 3 then fromLane active args (i.val ^^^ (d + 1)) else .ub .illTyped
-  | .shuffle => do fromLane active args (← (← scalar1 args i).asU32).toNat
-  | .shuffleXor => do fromLane active args (i.val ^^^ (← (← scalar1 args i).asU32).toNat)
+    if d < 3 then fromLane active args i (i.val ^^^ (d + 1)) else .ub .illTyped
+  | .shuffle => do fromLane active args i (← (← scalar1 args i).asU32).toNat
+  | .shuffleXor => do fromLane active args i (i.val ^^^ (← (← scalar1 args i).asU32).toNat)
   | .shuffleUp => do
     let δ := (← (← scalar1 args i).asU32).toNat
-    if δ ≤ i.val then fromLane active args (i.val - δ) else .ok (.scalar .poison)
-  | .shuffleDown => do fromLane active args (i.val + (← (← scalar1 args i).asU32).toNat)
+    if δ ≤ i.val then fromLane active args i (i.val - δ) else do .ok (← arg0 args i).undefinedLike
+  | .shuffleDown => do fromLane active args i (i.val + (← (← scalar1 args i).asU32).toNat)
   | .arith op g cluster =>
     if g = .clusteredReduce ∧ cluster = 0 then .ub .illTyped else do
     let e ← op.identity (← scalar0 args i)
@@ -326,6 +331,15 @@ theorem broadcasts :
       List.replicate 3 (.ub .nonUniformOperand) := by
   decide +kernel
 
+/-- Operands of a vector type: equality compares all components, a poison component taints it, and an inactive source
+gives a vector of undefined components. -/
+theorem vectors :
+    groupEval .allEqual m (fun _ => [.comp [.u32 1, .u32 2]]) 1 = .ok (.scalar (.bool true)) ∧
+    groupEval .allEqual m (fun j => [.comp [.u32 1, .u32 (BitVec.ofNat 32 j.val)]]) 1 = .ok (.scalar (.bool false)) ∧
+    groupEval .allEqual m (fun _ => [.comp [.u32 1, .poison]]) 1 = .ub .taintedPoison ∧
+    groupEval .shuffle m (fun _ => [.comp [.u32 1, .u32 2], .scalar (.u32 2)]) 1 = .ok (.comp [.poison, .poison]) := by
+  decide +kernel
+
 /-- Lanes 1 and 3 share quad 0, lane 4 is alone in quad 1. -/
 theorem quads :
     (lanes m).map (groupEval .quadBroadcast m (args (10 * ·) fun _ => 3)) =
@@ -351,6 +365,7 @@ end Tests
 #leanspv_verify_axioms Tests.shuffle_inactive
 #leanspv_verify_axioms Tests.ballots
 #leanspv_verify_axioms Tests.broadcasts
+#leanspv_verify_axioms Tests.vectors
 #leanspv_verify_axioms Tests.quads
 
 end LeanSpv.Simt

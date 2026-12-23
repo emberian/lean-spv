@@ -715,13 +715,13 @@ theorem rmw_atomicity (hc : VulkanConsistent ex) {c : Cell} {w w' m : Nat} (hrf 
   exact (hc.coherence c).not_two (.inl (.inr (fr_of_asmo hc.wf hrf h₁ ht hne)))
     (.inr (at_intro h₂ ht htm))
 
-/-- The events `S` are atomic read-modify-writes of the same bytes, mutually ordered, and nothing else
-writes those bytes. -/
+/-- The events `S` are atomic read-modify-writes of the same bytes, mutually ordered, and what else writes those
+bytes comes before all of them, as the host's writes before a dispatch do. -/
 structure AtomicCounter (ex : Exec) (S : Nat → Prop) : Prop where
   read : ∀ m, S m → ex.R m
   write : ∀ m, S m → ex.W m
   mutord : ∀ m m', S m → S m' → m ≠ m' → ex.mutordatom m m'
-  only : ∀ m w, S m → ex.W w → ex.sloc m w → S w
+  only : ∀ m w, S m → ex.W w → ex.sloc m w → S w ∨ ∀ m', S m' → ex.locord w m'
 
 theorem before_getElem {l : List Nat} (hl : l.Nodup) {a b : Nat} (hab : a < b) (hb : b < l.length) :
     before l (l[a]'(by omega)) l[b] = true := by
@@ -756,12 +756,13 @@ theorem mutordatom_sameFootprint {i j : Nat} (h : ex.mutordatom i j) :
     (ex.ev i).sameFootprint ex.layout (ex.ev j) = true := h.1.1.1.1.2.2
 
 /-- **Concurrent read-modify-writes form one chain.** In a consistent execution the read-modify-writes `S`
-of a location can be listed `m₀, m₁, …` so that `m₀` reads initial memory and every `mₖ₊₁` reads the
-write of `mₖ`. -/
+of a location can be listed `m₀, m₁, …` so that `m₀` reads initial memory or an earlier write that is not one of
+them, and every `mₖ₊₁` reads the write of `mₖ`. -/
 theorem atomic_rmw_chain_total_unique (hc : VulkanConsistent ex) {S : Nat → Prop}
     (hS : AtomicCounter ex S) : ∃ l : List Nat, l.Nodup ∧ (∀ m, m ∈ l ↔ S m) ∧
       ∀ (k : Nat) (hk : k < l.length) (c : Cell), ex.touch c l[k] →
-        if h : k = 0 then ex.initAt c l[k] else ex.rfAt c (l[k - 1]'(by omega)) l[k] := by
+        if h : k = 0 then ex.initAt c l[k] ∨ ∃ w₀, ¬ S w₀ ∧ (∀ m', S m' → ex.locord w₀ m') ∧ ex.rfAt c w₀ l[k]
+        else ex.rfAt c (l[k - 1]'(by omega)) l[k] := by
   classical
   let l := ex.co.filter fun m => decide (S m)
   have hnd : l.Nodup := hc.wf.coNodup.sublist List.filter_sublist
@@ -806,10 +807,22 @@ theorem atomic_rmw_chain_total_unique (hc : VulkanConsistent ex) {S : Nat → Pr
       have hS0 := (hmem _).1 (List.getElem_mem (by omega : 0 < l.length))
       exact hacy.not_two (.inl (.inr (fr_of_init hi (hS.write _ hS0) ht0 (hinj h0 hk).symm)))
         (.inr (at_intro (hasmo h0 hk) ht0 ht))
-    simpa [hk0] using hk0 ▸ hi
+    simp only [hk0, dite_true]; exact .inl (hk0 ▸ hi)
   · -- reading from another member, which must be the immediate predecessor
     have hs := source_spec hc.wf hrf
-    have hSw : S w := hS.only _ w hSk hs.1 (sloc_iff.2 ⟨c, ht, hs.2.1⟩)
+    by_cases hSw : S w
+    rotate_left
+    · -- the source is an earlier write, over which the first member of the chain has already written
+      have hpre := (hS.only _ w hSk hs.1 (sloc_iff.2 ⟨c, ht, hs.2.1⟩)).resolve_left hSw
+      have hk0 : k = 0 := by
+        apply Classical.byContradiction; intro hk0
+        have h0 : 0 < k := by omega
+        have ht0 : ex.touch c (l[0]'(by omega)) := htouch hk (by omega) ht
+        have hS0 := (hmem _).1 (List.getElem_mem (by omega : 0 < l.length))
+        exact hacy.not_two (.inl (.inr (fr_of_locord hc.wf hrf (hpre _ hS0) (hS.write _ hS0) ht0 (hinj h0 hk).symm)))
+          (.inr (at_intro (hasmo h0 hk) ht0 ht))
+      subst hk0
+      simp only [dite_true]; exact .inr ⟨w, hSw, hpre, hrf⟩
     obtain ⟨a, ha, rfl⟩ := List.getElem_of_mem ((hmem w).2 hSw)
     have hak : a < k := by
       rcases Nat.lt_trichotomy a k with h | h | h
@@ -827,10 +840,12 @@ theorem atomic_rmw_chain_total_unique (hc : VulkanConsistent ex) {S : Nat → Pr
     simpa [hk0] using hrf
 
 /-- **Tickets are unique.** `N` concurrent `atomicAdd(counter, 1)` operations on a counter that starts at
-`v₀` return `v₀, v₀ + 1, …, v₀ + N - 1`, each exactly once: no slot is handed to two threads. -/
+`v₀`, in initial memory or by an earlier write, return `v₀, v₀ + 1, …, v₀ + N - 1`, each exactly once: no slot is handed to two threads. -/
 theorem atomicAdd_tickets (hc : VulkanConsistent ex) {S : Nat → Prop} (hS : AtomicCounter ex S)
     {v₀ : UInt64}
-    (hinit : ∀ m k, S m → k < (ex.ev m).width → (ex.init ((ex.ev m).cell ex.layout k)).toNat = byteOf v₀ k)
+    (hinit : ∀ m c, S m → ex.initAt c m → (ex.init c).toNat = byteOf v₀ ((ex.ev m).offset ex.layout c))
+    (hpre : ∀ m c w, S m → ¬ S w → ex.rfAt c w m →
+      (ex.ev w).writtenByte ex.layout c = byteOf v₀ ((ex.ev m).offset ex.layout c))
     (hadd : ∀ m, S m → (ex.ev m).writtenVal.toNat
       = ((ex.ev m).readVal.toNat + 1) % 2 ^ (8 * (ex.ev m).width)) :
     ∃ l : List Nat, l.Nodup ∧ (∀ m, m ∈ l ↔ S m) ∧
@@ -851,15 +866,20 @@ theorem atomicAdd_tickets (hc : VulkanConsistent ex) {S : Nat → Prop} (hS : At
       have : (ex.ev l[0]).readVal = v₀ := by
         refine eq_of_bytes (vals_lt hc.wf hrw).1 hv0 fun j hj => ?_
         have hcl := cell_touches (L := ex.layout) hrw.2 hj
-        have hi : ex.initAt ((ex.ev l[0]).cell ex.layout j) l[0] := by
-          simpa using hch 0 hk _ ⟨hR.1, hcl.1⟩
-        have hsrc := hi.2
-        simp only [Bool.and_eq_true, beq_iff_eq] at hsrc
-        have hok := hc.wf.rfSource _ hR.1 j (by simpa [MemEvent.readWidth, hR.2] using hj)
-        rw [hcl.2] at hsrc
-        rw [hsrc.2] at hok
-        simp only [srcOk, beq_iff_eq] at hok
-        rw [← hok]; exact hinit _ j hSk hj
+        have h0 := hch 0 hk _ ⟨hR.1, hcl.1⟩
+        simp only [dite_true] at h0
+        rcases h0 with hi | ⟨w₀, hn, -, hrf⟩
+        · have hsrc := hi.2
+          simp only [Bool.and_eq_true, beq_iff_eq] at hsrc
+          have hok := hc.wf.rfSource _ hR.1 j (by simpa [MemEvent.readWidth, hR.2] using hj)
+          rw [hcl.2] at hsrc
+          rw [hsrc.2] at hok
+          simp only [srcOk, beq_iff_eq] at hok
+          rw [← hok, hinit _ _ hSk hi, hcl.2]
+        · have hs := (source_spec hc.wf hrf).2.2.2
+          rw [hpre _ _ _ hSk hn hrf] at hs
+          simp only [MemEvent.readByte, hcl.2] at hs
+          exact hs.symm
       rw [this]; rfl
     | succ k ih =>
       intro hk

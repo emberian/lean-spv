@@ -253,47 +253,57 @@ theorem weakensTo_sso (p : SimtStepPolicy) : p.weakensTo SSO = true := by
   rcases p with ⟨a, b, c⟩
   cases a <;> cases b <;> cases c <;> rfl
 
+/-- `Lockstep` is above every policy. -/
+theorem lockstep_weakensTo (p : SimtStepPolicy) : Lockstep.weakensTo p = true := rfl
+
 theorem safe_of_safe_sso {env : Env} {prog : Prog} {s : State n} (h : Safe SSO env prog s)
     (p : SimtStepPolicy) : Safe p env prog s := safe_mono (weakensTo_sso p) h
 
 /-! ## Stability of participant sets -/
 
-theorem mayReach_header {d : Dyn} {pc : Nat} {m : MergeAnn} {fs : List Frame} {f : Frame}
-    (hf : f ∈ openFrame d m fs) :
+theorem mayReach_header {d : Dyn} {pc : Nat} {cs : List Id} {m : MergeAnn} {fs : List Frame} {f : Frame}
+    (hf : f ∈ openFrame d cs m fs) :
     (∀ l, f.mergeLabel = l → mayReach d pc fs (.merge f.header l) = true) ∧
-    (∀ l it, f.cont = some (l, it) → mayReach d pc fs (.cont it l) = true) := by
+    (∀ l it, f.cont = some (l, it) → mayReach d pc fs (.cont it l) = true) ∧
+    (∀ l ∈ f.cases, mayReach d pc fs (.step f.header l) = true) := by
   have old : ∀ g ∈ fs, (∀ l, g.mergeLabel = l → mayReach d pc fs (.merge g.header l) = true) ∧
-      (∀ l it, g.cont = some (l, it) → mayReach d pc fs (.cont it l) = true) := by
+      (∀ l it, g.cont = some (l, it) → mayReach d pc fs (.cont it l) = true) ∧
+      (∀ l ∈ g.cases, mayReach d pc fs (.step g.header l) = true) := by
     intro g hg
-    constructor
+    refine ⟨?_, ?_, fun l hl => ?_⟩
+    rotate_left 2
+    · simp only [mayReach, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem]
+      exact .inr ⟨g, hg, rfl, hl⟩
     · intro l hl
       simp only [mayReach, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, beq_iff_eq]
       exact .inr ⟨g, hg, rfl, hl⟩
     · intro l it hc
       simp only [mayReach, Bool.or_eq_true, List.any_eq_true, beq_iff_eq]
       exact .inr ⟨g, hg, hc⟩
-  have new : ∀ l, mayReach d pc fs (.merge d l) = true ∧ mayReach d pc fs (.cont d l) = true := by
+  have new : ∀ l, mayReach d pc fs (.merge d l) = true ∧ mayReach d pc fs (.cont d l) = true ∧
+      mayReach d pc fs (.step d l) = true := by
     intro l; simp [mayReach]
   cases m with
   | none => exact old f hf
   | selectionMerge m =>
     rcases List.mem_cons.mp hf with rfl | hf
-    · exact ⟨fun l _ => (new l).1, fun l it hc => by cases hc⟩
+    · exact ⟨fun l _ => (new l).1, fun l it hc => (by cases hc), fun l _ => (new l).2.2⟩
     · exact old f hf
   | loopMerge m c =>
     cases fs with
     | nil =>
       simp only [openFrame, List.mem_singleton] at hf
       subst hf
-      exact ⟨fun l _ => (new l).1, fun l it hc => by cases hc; exact (new _).2⟩
+      exact ⟨fun l _ => (new l).1, fun l it hc => by cases hc; exact (new _).2.1, fun l h => by cases h⟩
     | cons g gs =>
       simp only [openFrame] at hf
       split at hf
       · rcases List.mem_cons.mp hf with rfl | hf
-        · exact ⟨fun l hl => (old g (by simp)).1 l hl, fun l it hc => by cases hc; exact (new _).2⟩
+        · exact ⟨fun l hl => (old g (by simp)).1 l hl, fun l it hc => by cases hc; exact (new _).2.1,
+            fun l hl => (old g (by simp)).2.2 l hl⟩
         · exact old f (by simp [hf])
       · rcases List.mem_cons.mp hf with rfl | hf
-        · exact ⟨fun l _ => (new l).1, fun l it hc => by cases hc; exact (new _).2⟩
+        · exact ⟨fun l _ => (new l).1, fun l it hc => by cases hc; exact (new _).2.1, fun l h => by cases h⟩
         · exact old f hf
 
 /-- What a reconvergence returns, in terms of the frames it searched. -/
@@ -302,7 +312,7 @@ theorem reconverge_spec {l : Id} : ∀ {fs : List Frame} {d' : Dyn} {fs' : List 
     ((∃ f ∈ fs, f.mergeLabel = l ∧ d' = .merge f.header l) ∨
       (∃ f ∈ fs, ∃ it, f.cont = some (l, it) ∧ d' = .cont it l)) ∧
     ∀ g ∈ fs', ∃ f ∈ fs, g.header = f.header ∧ g.mergeLabel = f.mergeLabel ∧
-      ∀ x, g.cont = some x → f.cont = some x
+      (∀ x, g.cont = some x → f.cont = some x) ∧ ∀ l ∈ g.cases, l ∈ f.cases
   | [], _, _, h => by simp [reconverge] at h
   | f :: fs, d', fs', h => by
     have rest : reconverge l fs = some (d', fs') → _ := fun h => reconverge_spec h
@@ -310,7 +320,7 @@ theorem reconverge_spec {l : Id} : ∀ {fs : List Frame} {d' : Dyn} {fs' : List 
         ((∃ f' ∈ f :: fs, f'.mergeLabel = l ∧ d' = .merge f'.header l) ∨
           (∃ f' ∈ f :: fs, ∃ it, f'.cont = some (l, it) ∧ d' = .cont it l)) ∧
         ∀ g ∈ fs', ∃ f' ∈ f :: fs, g.header = f'.header ∧ g.mergeLabel = f'.mergeLabel ∧
-          ∀ x, g.cont = some x → f'.cont = some x := by
+          (∀ x, g.cont = some x → f'.cont = some x) ∧ ∀ l ∈ g.cases, l ∈ f'.cases := by
       intro h
       obtain ⟨h1, h2⟩ := rest h
       refine ⟨?_, fun g hg => ?_⟩
@@ -323,7 +333,7 @@ theorem reconverge_spec {l : Id} : ∀ {fs : List Frame} {d' : Dyn} {fs' : List 
     split at h
     · rename_i hl
       cases h
-      exact ⟨.inl ⟨f, by simp, hl, rfl⟩, fun g hg => ⟨g, by simp [hg], rfl, rfl, fun _ h => h⟩⟩
+      exact ⟨.inl ⟨f, by simp, hl, rfl⟩, fun g hg => ⟨g, by simp [hg], rfl, rfl, fun _ h => h, fun _ h => h⟩⟩
     · split at h
       · rename_i c it hc
         split at h
@@ -332,42 +342,74 @@ theorem reconverge_spec {l : Id} : ∀ {fs : List Frame} {d' : Dyn} {fs' : List 
           subst hcl
           refine ⟨.inr ⟨f, by simp, it, hc, rfl⟩, fun g hg => ?_⟩
           rcases List.mem_cons.mp hg with rfl | hg
-          · exact ⟨f, by simp, rfl, rfl, fun x hx => by cases hx⟩
-          · exact ⟨g, by simp [hg], rfl, rfl, fun _ h => h⟩
+          · exact ⟨f, by simp, rfl, rfl, fun x hx => (by cases hx), fun _ h => h⟩
+          · exact ⟨g, by simp [hg], rfl, rfl, fun _ h => h, fun _ h => h⟩
         · exact lift h
       · exact lift h
 
+theorem mem_after {l x : Id} : ∀ {cs : List Id}, x ∈ after l cs → x ∈ cs
+  | [], h => h
+  | y :: cs, h => by
+    unfold after at h
+    split at h
+    · exact List.mem_cons_of_mem _ h
+    · exact List.mem_cons_of_mem _ (mem_after h)
+
+/-- `advance` stays in the constructs of `fs`, and enters a child of `d` or a case construct. -/
+theorem advance_spec {d : Dyn} {l : Id} {fs : List Frame} :
+    ((advance d l fs).1 = .step d l ∨ ∃ f ∈ fs, l ∈ f.cases ∧ (advance d l fs).1 = .step f.header l) ∧
+    ∀ g ∈ (advance d l fs).2, ∃ f ∈ fs, g.header = f.header ∧ g.mergeLabel = f.mergeLabel ∧
+      (∀ x, g.cont = some x → f.cont = some x) ∧ ∀ l ∈ g.cases, l ∈ f.cases := by
+  cases fs with
+  | nil => exact ⟨.inl rfl, fun g hg => by cases hg⟩
+  | cons f fs =>
+    simp only [advance]
+    split
+    · rename_i hl
+      refine ⟨.inr ⟨f, by simp, hl, rfl⟩, fun g hg => ?_⟩
+      rcases List.mem_cons.mp hg with rfl | hg
+      · exact ⟨f, by simp, rfl, rfl, fun _ h => (by cases h), fun _ h => mem_after h⟩
+      · exact ⟨g, by simp [hg], rfl, rfl, fun _ h => h, fun _ h => h⟩
+    · exact ⟨.inl rfl, fun g hg => ⟨g, hg, rfl, rfl, fun _ h => h, fun _ h => h⟩⟩
+
 /-- A branch only enters dynamic blocks the lane was already counted as possibly entering. -/
-theorem branchTo_mayReach (d : Dyn) (pc : Nat) (m : MergeAnn) (fs : List Frame) (l : Id) :
-    mayReach d pc fs (branchTo d m fs l).1 = true := by
+theorem branchTo_mayReach (d : Dyn) (pc : Nat) (cs : List Id) (m : MergeAnn) (fs : List Frame) (l : Id) :
+    mayReach d pc fs (branchTo d cs m fs l).1 = true := by
   unfold branchTo
-  cases h : reconverge l (openFrame d m fs) with
-  | none => simp [mayReach]
+  cases h : reconverge l (openFrame d cs m fs) with
+  | none =>
+    rcases (advance_spec (d := d) (l := l) (fs := openFrame d cs m fs)).1 with h1 | ⟨f, hf, hl, h1⟩
+    · simp only [Option.getD_none, h1]; simp [mayReach]
+    · simp only [Option.getD_none, h1]; exact (mayReach_header hf).2.2 l hl
   | some r =>
     obtain ⟨d', fs'⟩ := r
     rcases (reconverge_spec h).1 with ⟨f, hf, hl, rfl⟩ | ⟨f, hf, it, hc, rfl⟩
     · exact (mayReach_header hf).1 l hl
-    · exact (mayReach_header hf).2 l it hc
+    · exact (mayReach_header hf).2.1 l it hc
 
 /-- A branch never makes a dynamic block reachable that was not. -/
-theorem mayReach_of_branchTo (d : Dyn) (pc pc' : Nat) (m : MergeAnn) (fs : List Frame) (l : Id) :
-    ∀ x, mayReach (branchTo d m fs l).1 pc' (branchTo d m fs l).2 x = true →
+theorem mayReach_of_branchTo (d : Dyn) (pc pc' : Nat) (cs : List Id) (m : MergeAnn) (fs : List Frame) (l : Id) :
+    ∀ x, mayReach (branchTo d cs m fs l).1 pc' (branchTo d cs m fs l).2 x = true →
       mayReach d pc fs x = true := by
-  have hin := branchTo_mayReach d pc m fs l
-  have hfr : ∀ g ∈ (branchTo d m fs l).2, ∃ f ∈ openFrame d m fs, g.header = f.header ∧
-      g.mergeLabel = f.mergeLabel ∧ ∀ x, g.cont = some x → f.cont = some x := by
+  have hin := branchTo_mayReach d pc cs m fs l
+  have hfr : ∀ g ∈ (branchTo d cs m fs l).2, ∃ f ∈ openFrame d cs m fs, g.header = f.header ∧
+      g.mergeLabel = f.mergeLabel ∧ (∀ x, g.cont = some x → f.cont = some x) ∧ ∀ l ∈ g.cases, l ∈ f.cases := by
     unfold branchTo
-    cases h : reconverge l (openFrame d m fs) with
-    | none => exact fun g hg => ⟨g, hg, rfl, rfl, fun _ h => h⟩
+    cases h : reconverge l (openFrame d cs m fs) with
+    | none => exact advance_spec.2
     | some r => exact (reconverge_spec h).2
   intro x
   induction x with
   | entry _ => simp [mayReach]
   | step p k ih =>
-    simp only [mayReach, Bool.or_eq_true, beq_iff_eq]
-    rintro (h | h)
-    · exact .inr (h ▸ hin)
-    · exact .inr (ih h)
+    intro hx
+    simp only [mayReach, Bool.or_eq_true, beq_iff_eq, List.any_eq_true, Bool.and_eq_true, List.contains_iff_mem] at hx
+    rcases hx with (hx | hx) | ⟨g, hg, hh, hl⟩
+    · simp [mayReach, ← hx, hin]
+    · simp [mayReach, ih hx]
+    · obtain ⟨f, hf, h1, -, -, h4⟩ := hfr g hg
+      have := (mayReach_header (pc := pc) hf).2.2 k (h4 k hl)
+      rwa [← h1, hh] at this
   | call p c k ih =>
     simp only [mayReach, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq]
     rintro (⟨h, -⟩ | h)
@@ -388,8 +430,8 @@ theorem mayReach_of_branchTo (d : Dyn) (pc pc' : Nat) (m : MergeAnn) (fs : List 
     rcases hx with (hx | hx) | ⟨g, hg, hc⟩
     · simp [mayReach, ← hx, hin]
     · simp [mayReach, ih hx]
-    · obtain ⟨f, hf, _, _, h3⟩ := hfr g hg
-      exact (mayReach_header hf).2 k it (h3 _ hc)
+    · obtain ⟨f, hf, _, _, h3, _⟩ := hfr g hg
+      exact (mayReach_header hf).2.1 k it (h3 _ hc)
 
 /-- Advancing within a block only loses the calls already made. -/
 theorem mayReach_mono {e : Dyn} {pc pc' : Nat} {fs : List Frame} (hp : pc ≤ pc') :
@@ -440,7 +482,7 @@ inductive Thread.follows (th th' : Thread) : Prop where
   /-- Onward in the same dynamic block, or finished. -/
   | stay (hd : th'.dyn = th.dyn) (hs : th'.stack = th.stack) (hc : th'.calls = th.calls)
       (hp : th.pc ≤ th'.pc) (hr : th'.running = true → th.running = true)
-  | branch (m : MergeAnn) (l : Id) (hb : (th'.dyn, th'.stack) = branchTo th.dyn m th.stack l)
+  | branch (cs : List Id) (m : MergeAnn) (l : Id) (hb : (th'.dyn, th'.stack) = branchTo th.dyn cs m th.stack l)
       (hc : th'.calls = th.calls) (hr : th'.running = true → th.running = true)
   | enter (l : Id) (c : CallFrame) (hd : th'.dyn = .call th.dyn th.pc l) (hp : th'.pc = 0)
       (hs : th'.stack = []) (hc : th'.calls = c :: th.calls) (cd : c.dyn = th.dyn)
@@ -468,12 +510,12 @@ theorem gone_of_follows {d : Dyn} {th th' : Thread} (h : th.follows th') (hg : t
   | stay hd hs hc hp hr =>
     rw [hd, hs, hc]
     exact ⟨hne, h1, neg (mayReach_mono hp d) h2⟩
-  | branch m l hb hc hr =>
-    have e1 : th'.dyn = (branchTo th.dyn m th.stack l).1 := by rw [← hb]
-    have e2 : th'.stack = (branchTo th.dyn m th.stack l).2 := by rw [← hb]
+  | branch cs m l hb hc hr =>
+    have e1 : th'.dyn = (branchTo th.dyn cs m th.stack l).1 := by rw [← hb]
+    have e2 : th'.stack = (branchTo th.dyn cs m th.stack l).2 := by rw [← hb]
     rw [e1, e2, hc]
-    refine ⟨fun hd => ?_, h1, neg (mayReach_of_branchTo _ _ _ _ _ _ d) h2⟩
-    have := branchTo_mayReach th.dyn th.pc m th.stack l
+    refine ⟨fun hd => ?_, h1, neg (mayReach_of_branchTo _ _ _ _ _ _ _ d) h2⟩
+    have := branchTo_mayReach th.dyn th.pc cs m th.stack l
     rw [hd, h2] at this
     cases this
   | enter l c hd hp hs hc cd cs cp hr =>
@@ -562,13 +604,13 @@ theorem execTerm_follows {th th' : Thread} {b : Block Instr} (h : execTerm th b 
     th.follows th' := by
   unfold execTerm at h
   split at h
-  · cases h; exact .branch b.merge _ rfl rfl id
+  · cases h; exact .branch _ b.merge _ rfl rfl id
   · simp only [Res.bind_eq_ok] at h
     obtain ⟨_, -, _, -, h⟩ := h
-    cases h; exact .branch b.merge _ rfl rfl id
+    cases h; exact .branch _ b.merge _ rfl rfl id
   · simp only [Res.bind_eq_ok] at h
     obtain ⟨_, -, _, -, h⟩ := h
-    cases h; exact .branch b.merge _ rfl rfl id
+    cases h; exact .branch _ b.merge _ rfl rfl id
   · exact leave_follows h
   · simp only [Res.bind_eq_ok] at h
     obtain ⟨_, -, h⟩ := h
@@ -596,7 +638,7 @@ theorem follows_po {th th' : Thread} (h : th.follows th') (k : Nat) :
     th.follows { th' with po := k } := by
   cases h with
   | stay h1 h2 h3 h4 h5 => exact .stay h1 h2 h3 h4 h5
-  | branch m l h1 h2 h3 => exact .branch m l h1 h2 h3
+  | branch cs m l h1 h2 h3 => exact .branch cs m l h1 h2 h3
   | enter l c h1 h2 h3 h4 h5 h6 h7 h8 => exact .enter l c h1 h2 h3 h4 h5 h6 h7 h8
   | leave c h1 h2 h3 h4 h5 => exact .leave c h1 h2 h3 h4 h5
 

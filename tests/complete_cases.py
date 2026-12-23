@@ -93,7 +93,14 @@ OpFunctionEnd
 OpReturnValue %d
 OpFunctionEnd
 """
-# name: (line of the base, its replacement, what our message must contain)
+FOUR = ("%c264 = OpConstant %u32 264", "%c264 = OpConstant %u32 264\n%c4 = OpConstant %u32 4")
+VULKAN_MODEL = [("OpCapability Int64", "OpCapability Int64\nOpCapability VulkanMemoryModel"), ("Logical GLSL450", "Logical Vulkan")]
+# `spirv-val` accepts these. The memory model has no synchronization at invocation scope, and the semantics here reads the
+# lane operand of a shuffle as 32 bits.
+STRICTER = {"atomic-invocation-scope", "shuffle-wide-index"}
+# Versions of `spirv-val` before the rule VUID-StandaloneSpirv-MemorySemantics-10870 accept this.
+NEW_RULE = {"atomic-release-without-class"}
+# name: ([(text of the base, its replacement), ...], what our message must contain), or with one replacement: (line of the base, its replacement, what our message must contain)
 CASES = {
     "valid": ("", "", ""),
     # SSA
@@ -124,6 +131,16 @@ CASES = {
     "return-type": ("OpReturnValue %d", "OpReturnValue %long", "the function returns another type"),
     "group-scope": ("%s = OpGroupNonUniformIAdd %u32 %c3 Reduce %r", "%s = OpGroupNonUniformIAdd %u32 %c2 Reduce %r", "whose scope must be Subgroup"),
     "barrier-scope-not-constant": ("OpControlBarrier %c2 %c2 %c264", "OpControlBarrier %c2 %x %c264", "must be constants that Vulkan allows"),
+    # atomics and barriers
+    "atomic-invocation-scope": ([FOUR, ("%old = OpAtomicIAdd %u32 %p %c1 %c0 %s", "%old = OpAtomicIAdd %u32 %p %c4 %c0 %s")], "a constant scope and constant semantics"),
+    "barrier-invocation-scope": ([FOUR, ("OpControlBarrier %c2 %c2 %c264", "OpControlBarrier %c2 %c4 %c264")], "must be constants that Vulkan allows"),
+    "atomic-release-without-class": ([FOUR, ("%old = OpAtomicIAdd %u32 %p %c1 %c0 %s", "%old = OpAtomicIAdd %u32 %p %c1 %c4 %s")], "a constant scope and constant semantics"),
+    "barrier-acquire-make-available": ([*VULKAN_MODEL, ("%c264 = OpConstant %u32 264", "%c264 = OpConstant %u32 0x2102")], "must be constants that Vulkan allows"),
+    "barrier-release-make-visible": ([*VULKAN_MODEL, ("%c264 = OpConstant %u32 264", "%c264 = OpConstant %u32 0x4104")], "must be constants that Vulkan allows"),
+    "shuffle-wide-index": ([("OpCapability Int64", "OpCapability Int64\nOpCapability GroupNonUniformShuffle"), ("%s = OpGroupNonUniformIAdd %u32 %c3 Reduce %r", "%s = OpGroupNonUniformShuffle %u32 %c3 %r %long")], "do not fit the subgroup operation"),
+    # local variables and copies
+    "variable-in-loop": ([("%long = OpConstant", "%pf = OpTypePointer Function %u32\n%long = OpConstant"), ("%m = OpIAdd %u32 %n %c1", "%v = OpVariable %pf Function\n%m = OpIAdd %u32 %n %c1")], "is not declared in the entry block"),
+    "copy-memory-operands": ([("OpStore %p %f", "OpCopyMemory %p %p Aligned 4 Aligned 4\nOpStore %p %f")], ""),
     # module level and interface
     "function-type": ("%main = OpFunction %void None %fn", "%main = OpFunction %u32 None %fn", "does not have the type it names"),
     "vector-of-64": ("%bool = OpTypeBool", "%bool = OpTypeBool\n%big = OpTypeVector %u32 7", "OpTypeVector (id"),
@@ -144,14 +161,17 @@ def verdict(path):
 def make():
     OUT.mkdir(exist_ok=True)
     expected = {}
-    for name, (old, new, error) in CASES.items():
-        assert BASE.count(old) == 1 or not old, name
+    for name, (*edits, error) in CASES.items():
+        text = BASE
+        for old, new in edits[0] if len(edits) == 1 else [edits] if edits[0] else []:
+            assert text.count(old) == 1, name
+            text = text.replace(old, new)
         asm, spv = OUT / f"{name}.spvasm", OUT / f"{name}.spv"
-        asm.write_text(BASE.replace(old, new) if old else BASE)
+        asm.write_text(text)
         subprocess.run(["spirv-as", "--target-env", "vulkan1.3", asm, "-o", spv], check=True)
         ok, message = verdict(spv)
-        expected[name] = dict(ok=ok, error=error, spirv_val=message)
-        assert ok == (not error), f"{name}: spirv-val: {ok} {message}"
+        expected[name] = dict(ok=not error, error=error, spirv_val=message, spirv_val_ok=ok)
+        assert ok == (not error or name in STRICTER), f"{name}: spirv-val: {ok} {message}"
     (OUT / "expected.json").write_text(json.dumps(expected, indent=1) + "\n")
 
 
@@ -169,8 +189,8 @@ def run(check, exe):
         want = expected[n]
         check(before["ok"], f"complete {n}: already refused by --vulkan: {before.get('error')}")
         check(got["ok"] == want["ok"] and want["error"] in got.get("error", ""), f"complete {n}: wanted '{want['error']}', got {got.get('error')}")
-        if again:
-            check(verdict(OUT / f"{n}.spv")[0] == want["ok"], f"complete {n}: spirv-val has changed its mind")
+        if again and n not in NEW_RULE:
+            check(verdict(OUT / f"{n}.spv")[0] == want["spirv_val_ok"], f"complete {n}: spirv-val has changed its mind")
     return len(names)
 
 

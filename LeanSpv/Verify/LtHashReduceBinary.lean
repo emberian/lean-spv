@@ -51,22 +51,22 @@ def prog : Prog := ⟨[
   { label := 174, merge := .loopMerge 187 177, phis := [⟨175, [(45, 173), (186, 177)]⟩], body := [.bin 176
     .uLessThan 175 42], term := .branchCond 176 177 187 },
   { label := 177, body := [.bin 178 .iSub 169 65, .bin 179 .iAdd 171 175, .bin 180 .iMul 169 58, .bin 181 .iAdd
-    180 171, .bin 182 .iAdd 181 175, .ptrChain 183 73 0 [⟨182, 4, none⟩], .load 184 183 plain, .ptrChain 185 63 0
-    [⟨178, 512, some 3⟩, ⟨179, 4, some 128⟩], .store 185 184 ldsW, .bin 186 .iAdd 175 89], term := .branch 174 },
+    180 171, .bin 182 .iAdd 181 175, .ptrChain 183 73 0 [⟨182, 4, none, false⟩], .load 184 183 plain, .ptrChain 185 63 0
+    [⟨178, 512, some 3, false⟩, ⟨179, 4, some 128, false⟩], .store 185 184 ldsW, .bin 186 .iAdd 175 89], term := .branch 174 },
   { label := 187, term := .branch 188 },
   { label := 188, merge := .selectionMerge 217, body := [.controlBarrier .workgroup .workgroup ⟨264⟩, .bin 189
     .iEqual 169 45], term := .branchCond 189 190 217 },
   { label := 190, term := .branch 191 },
   { label := 191, merge := .loopMerge 216 214, phis := [⟨192, [(45, 190), (215, 214)]⟩], body := [.bin 193
     .uLessThan 192 42], term := .branchCond 193 194 216 },
-  { label := 194, body := [.bin 195 .iAdd 171 192, .ptrChain 196 73 0 [⟨195, 4, none⟩], .load 197 196 plain], term
+  { label := 194, body := [.bin 195 .iAdd 171 192, .ptrChain 196 73 0 [⟨195, 4, none, false⟩], .load 197 196 plain], term
     := .branch 198 },
   { label := 198, merge := .loopMerge 212 202, phis := [⟨199, [(197, 194), (210, 202)]⟩, ⟨200, [(45, 194), (211,
     202)]⟩], body := [.bin 201 .uLessThan 200 60], term := .branchCond 201 202 212 },
-  { label := 202, body := [.ptrChain 203 63 0 [⟨200, 512, some 3⟩, ⟨195, 4, some 128⟩], .load 204 203 ldsR, .bin
+  { label := 202, body := [.ptrChain 203 63 0 [⟨200, 512, some 3, false⟩, ⟨195, 4, some 128, false⟩], .load 204 203 ldsR, .bin
     205 .iAdd 199 204, .bin 206 .bitwiseAnd 205 17, .bin 207 .bitwiseAnd 199 21, .bin 208 .bitwiseAnd 204 21, .bin
     209 .iAdd 207 208, .bin 210 .bitwiseOr 209 206, .bin 211 .iAdd 200 89], term := .branch 198 },
-  { label := 212, body := [.ptrChain 213 134 0 [⟨195, 4, none⟩], .store 213 199 plain], term := .branch 214 },
+  { label := 212, body := [.ptrChain 213 134 0 [⟨195, 4, none, false⟩], .store 213 199 plain], term := .branch 214 },
   { label := 214, body := [.bin 215 .iAdd 192 89], term := .branch 191 },
   { label := 216, term := .branch 217 },
   { label := 217, term := .return_ }]⟩

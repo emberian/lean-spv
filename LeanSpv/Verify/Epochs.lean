@@ -76,6 +76,9 @@ structure At (R : D.Runs) (ex : Memory.Exec) (n : Nat) (a : Inv D) (p : Nat) (e 
   priv   : (ex.ev n).isPriv = e.isPriv
   read   : readOf (ex.ev n).kind = readOf e.kind
   write  : writeOf (ex.ev n).kind = writeOf e.kind
+  kind   : eraseKind (ex.ev n).kind = e.kind
+  /-- In the graph barriers have their numbers. -/
+  number : isWgBarrier e.kind = true → (ex.ev n).kind = .controlBarrier (epochOf (events R a) p) .workgroup
 
 theorem countP_before {l : List Emit} (h : l.map (·.poIndex) = List.range' 0 l.length) (p : Nat) (q : Emit → Bool) :
     l.countP (fun x => q x && decide (x.poIndex < p)) = (l.take p).countP q := by
@@ -101,7 +104,7 @@ theorem countP_before {l : List Emit} (h : l.map (·.poIndex) = List.range' 0 l.
   rw [h1, h2, Nat.add_zero]
 
 section
-variable (h : Staged D R ex)
+variable (h : Traced D R ex)
 include h
 
 theorem events_po (a : Inv D) :
@@ -118,8 +121,13 @@ theorem at_mk {n : Nat} {a : Inv D} {e : Emit} (hn : D.IsShader R n) (he : Shade
     (hord : Dispatch.ordinal (R.trace a.w a.g) e = epochOf (events R a) p) : At R ex n a p (erase e) := by
   have hs := renumber_same (R.trace a.w a.g) e
   refine ⟨hn, he.lt, by simp only [events, List.getElem?_map, hp, Option.map_some], he.thread.trans ht, he.po.trans hpo,
-    by rw [he.stage, hord], by rw [he.ev]; exact hs.2.2.1, by rw [he.ev]; exact hs.2.2.2.1, ?_, ?_, ?_⟩
+    by rw [he.stage, hord], by rw [he.ev]; exact hs.2.2.1, by rw [he.ev]; exact hs.2.2.2.1, ?_, ?_, ?_, ?_, ?_⟩
   · rw [he.ev]; simp only [asEvent, Dispatch.renumber]; split <;> rfl
+  rotate_left 2
+  rotate_left
+  · intro hw
+    rw [isWg_erase] at hw
+    rw [he.ev]; simp only [asEvent, Dispatch.renumber, hw, ite_true, hord]
   all_goals
     rw [he.ev]
     simp only [asEvent, Dispatch.renumber, erase]
@@ -129,7 +137,9 @@ theorem at_mk {n : Nat} {a : Inv D} {e : Emit} (hn : D.IsShader R n) (he : Shade
       split at hw
       · rename_i hk; simp only [hk, eraseKind, readOf, writeOf]
       · cases hw
-    · cases e.kind <;> rfl
+    · first
+        | rfl
+        | cases e.kind <;> rfl
 
 theorem at_trace {a : Inv D} {e : Emit} (he : e ∈ R.trace a.w a.g) (ht : e.thread = a.tid) :
     ∃ p, (ofThread (R.trace a.w a.g) a.tid)[p]? = some e ∧ e.poIndex = p ∧
@@ -171,6 +181,12 @@ theorem at_exists {a : Inv D} {p : Nat} {e : LaneEvent} (hp : (events R a)[p]? =
   subst hq
   obtain ⟨n, hn, he⟩ := shaderEvent_of_mem h.events hm.1
   exact ⟨n, at_mk hn he hm.2 h1 h2 h3⟩
+
+end
+
+section
+variable (h : Staged D R ex)
+include h
 
 theorem at_unique {n m : Nat} {a : Inv D} {p : Nat} {e e' : LaneEvent} (hn : At R ex n a p e) (hm : At R ex m a p e') :
     n = m := Classical.byContradiction fun hne => by
@@ -354,8 +370,8 @@ theorem Owned.word {O : Ownership D} (ho : Owned O R) {n : Nat} {a : Inv D} {p :
 theorem Owned.disjoint {O : Ownership D} (h : Staged D R ex) (hb : fullBarriers D.prog = true) (ho : Owned O R) :
     EpochDisjoint D R ex := by
   intro n m hn hm hs hc ht
-  obtain ⟨a, p, e, E⟩ := at_of_shader h hn
-  obtain ⟨b, q, f, F⟩ := at_of_shader h hm
+  obtain ⟨a, p, e, E⟩ := at_of_shader h.toTraced hn
+  obtain ⟨b, q, f, F⟩ := at_of_shader h.toTraced hm
   have hrw := sloc_rw hs
   have hab : a ≠ b := fun e => ht (by rw [E.thread, F.thread, e])
   have hl := (same_word h.layout hs (ho.word E hrw.1) (ho.word F hrw.2)).1
@@ -457,8 +473,8 @@ theorem read_shader {O : Ownership D} {pol : SimtStepPolicy} (he : VulkanDispatc
       (c = b ∧ r ≤ q) ∨ epochOf (events R c) r < epochOf (events R b) q ∨
         epochOf (events R a) p < epochOf (events R c) r ∨ (c = a ∧ p < r)) : v = u := by
   have h := he.staged
-  obtain ⟨n, E⟩ := at_exists h hp
-  obtain ⟨m, F⟩ := at_exists h hq
+  obtain ⟨n, E⟩ := at_exists h.toTraced hp
+  obtain ⟨m, F⟩ := at_exists h.toTraced hq
   have kr : readOf (ex.ev n).kind = _ := E.read.trans hr
   have kw : writeOf (ex.ev m).kind = _ := F.write.trans hw
   have hW : ex.W m := ⟨F.lt, (write_facts kw).1⟩
@@ -486,7 +502,7 @@ theorem read_shader {O : Ownership D} {pol : SimtStepPolicy} (he : VulkanDispatc
         · simp [MemEvent.isW, hq] at hw
         · simp [MemEvent.isW, hq] at hw
         · simp [MemEvent.isW, ← hq] at hw
-    obtain ⟨c, r, g, G⟩ := at_of_shader h hsh
+    obtain ⟨c, r, g, G⟩ := at_of_shader h.toTraced hsh
     refine ⟨c, r, g, G, ?_⟩
     have hrw := sloc_rw hs
     have hsw := same_word h.layout hs (ho.word G hrw.1) (ho.word F hrw.2)
@@ -566,7 +582,7 @@ theorem cells_word {O : Ownership D} (hg : O.HostGrain) {l : MemLoc} {w : Nat} {
   exact ⟨⟨ElemTy.bytes_pos _, (hg _ _ hv).symm, Nat.dvd_mul_left _ _⟩, hv⟩
 
 /-- The host's writes: one for every cell that has a value. -/
-theorem host_write (h : Staged D R ex) {n : Nat} (hn : n < D.pre.length) (hW : ex.W n) :
+theorem host_write (h : Traced D R ex) {n : Nat} (hn : n < D.pre.length) (hW : ex.W n) :
     ∃ l w u, (l, w, some u) ∈ D.cells ∧ writeOf (ex.ev n).kind = some (l, w, u) ∧ D.hostWrites[n]? = some (.write l w u false) := by
   have hk := (hostPre h.events (R := R) hn).kind
   have hget : some (ex.ev n).kind = (D.hostWrites ++ [.deviceAvail, .deviceVis])[n]? := by
@@ -613,7 +629,7 @@ theorem hostWrites_apart (hd : Distinct D) {n m : Nat} {l l' : MemLoc} {w w' : N
     exact this ⟨h1.symm, h2.symm, a, h4, h3⟩
 
 /-- A write in the graph is one of the host's or of the shader's. -/
-theorem write_shader (h : Staged D R ex) {n : Nat} (hW : ex.W n) (hn : ¬ n < D.pre.length) : D.IsShader R n := by
+theorem write_shader (h : Traced D R ex) {n : Nat} (hW : ex.W n) (hn : ¬ n < D.pre.length) : D.IsShader R n := by
   rcases event_cases h.events hW.1 with hx | hx | ⟨x, hx, rfl⟩
   · exact absurd hx hn
   · exact hx
@@ -630,7 +646,7 @@ theorem write_shader (h : Staged D R ex) {n : Nat} (hW : ex.W n) (hn : ¬ n < D.
     · simp [MemEvent.isW, ← hq] at hw
 
 /-- The host's write of a cell. -/
-theorem host_cell (h : Staged D R ex) {l : MemLoc} {w : Nat} {u : UInt64} (hc : (l, w, some u) ∈ D.cells) :
+theorem host_cell (h : Traced D R ex) {l : MemLoc} {w : Nat} {u : UInt64} (hc : (l, w, some u) ∈ D.cells) :
     ∃ n, n < D.pre.length ∧ ex.W n ∧ writeOf (ex.ev n).kind = some (l, w, u) := by
   have hm : EventKind.write l w u false ∈ D.hostWrites := by
     simp only [Dispatch.hostWrites, List.mem_filterMap]
@@ -649,8 +665,8 @@ theorem read_host {O : Ownership D} {pol : SimtStepPolicy} (he : VulkanDispatchE
     (hr : readOf e.kind = some (l, w, v)) (hc : (l, w, some u) ∈ D.cells)
     (none_ : ∀ c r g w' u', (events R c)[r]? = some g → writeOf g.kind = some (l, w', u') → c = a ∧ p < r) : v = u := by
   have h := he.staged
-  obtain ⟨n, E⟩ := at_exists h hp
-  obtain ⟨m, hm, hW, kw⟩ := host_cell h hc
+  obtain ⟨n, E⟩ := at_exists h.toTraced hp
+  obtain ⟨m, hm, hW, kw⟩ := host_cell h.toTraced hc
   have kr : readOf (ex.ev n).kind = _ := E.read.trans hr
   have hR : ex.R n := ⟨E.lt, (read_facts kr).1⟩
   have hd := ho.disjoint h hb
@@ -663,18 +679,18 @@ theorem read_host {O : Ownership D} {pol : SimtStepPolicy} (he : VulkanDispatchE
   · rw [(read_facts kr).2.2.2, fw.2.2.2] at hval; exact hval
   · exfalso
     have hm' : m' < D.pre.length := Classical.byContradiction fun hx => by
-      have := (h.stage_shader (write_shader h hW' hx)).1
+      have := (h.stage_shader (write_shader h.toTraced hW' hx)).1
       rw [hst, Staged.stage_pre hm] at this; omega
-    obtain ⟨l1, w1, u1, -, k1, g1⟩ := host_write h hm' hW'
-    obtain ⟨l2, w2, u2, -, k2, g2⟩ := host_write h hm hW
+    obtain ⟨l1, w1, u1, -, k1, g1⟩ := host_write h.toTraced hm' hW'
+    obtain ⟨l2, w2, u2, -, k2, g2⟩ := host_write h.toTraced hm hW
     refine hostWrites_apart hdis g1 g2 hne ?_
     have f1 := write_facts k1
     have f2 := write_facts k2
     have := sloc_distinct h.layout hs
     rw [f1.2.1, f1.2.2.1, f2.2.1, f2.2.2.1] at this
     exact this
-  · have hsh := write_shader h hW' fun hx => by rw [Staged.stage_pre hx] at hst; omega
-    obtain ⟨c, r, g, G⟩ := at_of_shader h hsh
+  · have hsh := write_shader h.toTraced hW' fun hx => by rw [Staged.stage_pre hx] at hst; omega
+    obtain ⟨c, r, g, G⟩ := at_of_shader h.toTraced hsh
     have hsw := same_word (O := O) h.layout hs (ho.word G (sloc_rw hs).1) (by rw [fw.2.1, fw.2.2.1]; exact hwd.1)
     have kg := G.write ▸ write_some hW'.2
     rw [hsw.1, fw.2.1] at kg
@@ -700,7 +716,7 @@ theorem host_reads {O : Ownership D} {pol : SimtStepPolicy} (he : VulkanDispatch
     (last : ∀ c r g w' u', (events R c)[r]? = some g → writeOf g.kind = some (l, w', u') → c = b ∧ r ≤ q) :
     R.out l = u := by
   have h := he.staged
-  obtain ⟨m, F⟩ := at_exists h hq
+  obtain ⟨m, F⟩ := at_exists h.toTraced hq
   obtain ⟨n, hR, kr, hst⟩ := host_read h hc
   have kw : writeOf (ex.ev m).kind = _ := F.write.trans hw
   have hW : ex.W m := ⟨F.lt, (write_facts kw).1⟩
@@ -709,7 +725,7 @@ theorem host_reads {O : Ownership D} {pol : SimtStepPolicy} (he : VulkanDispatch
   simp only [fullBarriers, Bool.and_eq_true] at hb
   have other : ∀ m', ex.W m' → ex.sloc m' m → D.stage R m' ≠ 0 → ∃ r g, At R ex m' b r g ∧ r ≤ q := by
     intro m' hW' hs hst
-    obtain ⟨c, r, g, G⟩ := at_of_shader h (write_shader h hW' fun hx => hst (Staged.stage_pre hx))
+    obtain ⟨c, r, g, G⟩ := at_of_shader h.toTraced (write_shader h.toTraced hW' fun hx => hst (Staged.stage_pre hx))
     have hsw := same_word h.layout hs (ho.word G (sloc_rw hs).1) (ho.word F (sloc_rw hs).2)
     have kg := G.write ▸ write_some hW'.2
     rw [hsw.1, (write_facts kw).2.1] at kg

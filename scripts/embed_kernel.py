@@ -24,8 +24,8 @@ def compact(s):
     access = {(".queueFamily", "0"): "plain", (".workgroup", "16384"): "ldsR", (".workgroup", "8192"): "ldsW"}
     s = re.sub(r"\{ atomic := false, scope := (\.\w+), sem := \{ bits := (\d+) \}, isPriv := false \}",
                lambda m: access[m.groups()], s)
-    s = re.sub(r"\{ idx := (\d+), stride := (\d+), bound := none \}", r"⟨\1, \2, none⟩", s)
-    s = re.sub(r"\{ idx := (\d+), stride := (\d+), bound := some \(?(\d+)\)? \}", r"⟨\1, \2, some \3⟩", s)
+    s = re.sub(r"\{ idx := (\d+), stride := (\d+), bound := none, signed := (\w+) \}", r"⟨\1, \2, none, \3⟩", s)
+    s = re.sub(r"\{ idx := (\d+), stride := (\d+), bound := some \(?(\d+)\)?, signed := (\w+) \}", r"⟨\1, \2, some \3, \4⟩", s)
     s = re.sub(r"\{ result := (\d+), incoming := (\[[^\]]*\]) \}", r"⟨\1, \2⟩", s)
     s = re.sub(r"\{ bits := (\d+) \}", r"⟨\1⟩", s)
     s = re.sub(r"\{ sc := (\.\w+), binding := (\d+), offset := (\d+), ty := (\.\w+) \}", r"⟨\1, \2, \3, \4⟩", s)
@@ -66,7 +66,7 @@ def plain : Access := {{}}
 def ldsR : Access := {{ scope := .workgroup, sem := .makeVisible }}
 def ldsW : Access := {{ scope := .workgroup, sem := .makeAvailable }}
 
-def prog : Prog := ⟨[""")
+{"set_option maxRecDepth 100000 in" + chr(10) if len(blocks.splitlines()) > 50 else ""}def prog : Prog := ⟨[""")
 print(",\n".join(fill(compact(b), "    ", "  ") for b in blocks.splitlines()) + "]⟩")
 print(f"""
 /-- What the lifter makes of the entry point. -/

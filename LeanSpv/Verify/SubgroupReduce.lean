@@ -1,3 +1,4 @@
+import LeanSpv.Verify.Inhabited
 import LeanSpv.Verify.Lanes
 import LeanSpv.Verify.SubgroupReduceBinary
 
@@ -371,6 +372,23 @@ theorem correct {pol : SimtStepPolicy} {R : (dispatch x).Runs} {ex : Memory.Exec
         rw [e1, e2])
   rw [hout, handed 0 27 rfl, handed 1 29 rfl, reduced, reduced, ← split_sum, word_toUInt64]
 
+/-! ## Executions exist -/
+
+theorem scheduled (x : Fin 64 → UInt32) : Scheduled (dispatch x) mem₀ (fun _ => dec) (fun _ => [barrierPt]) where
+  steady := by show steady prog = true; decide +kernel
+  shared := rfl
+  distinct := extent_distinct x
+  barriers a o K es l h := by
+    rw [start_lane] at h
+    refine (barriers_of_rows (lane_run (idx a) o) h).trans ?_
+    show ([reductionPt, barrierPt].filter (wgPoint prog)) = [barrierPt]
+    decide +kernel
+
+/-- **The dispatch has an execution**, for all inputs and under every subgroup model. -/
+theorem inhabited (x : Fin 64 → UInt32) (pol : SimtStepPolicy) : ∃ R ex, VulkanDispatchExec pol (dispatch x) R ex :=
+  (certified x).inhabited (scheduled x) pol
+
+#leanspv_verify_axioms inhabited
 #leanspv_verify_axioms sound
 #leanspv_verify_axioms correct
 

@@ -2,7 +2,7 @@ import LeanSpv.Simt.Litmus
 import LeanSpv.Cfg.OfModule
 
 /-!
-# Barriers, 64-bit switches and calls (`LeanSpv.Simt.ControlLitmus`)
+# Barriers, switches and calls (`LeanSpv.Simt.ControlLitmus`)
 -/
 
 namespace LeanSpv.Simt.Litmus
@@ -143,6 +143,38 @@ theorem switch_64bit :
     switchTarget .poison = .ub .taintedPoison ∧ switchTarget (.bool true) = .ub .illTyped := by
   decide +kernel
 
+/-! ## Case constructs that fall through -/
+
+/-- `switch (tid) { case 0: /* fall through */ case 1: c = subgroupAdd(1); break; default: }` -/
+def fallThrough : Prog := ⟨[
+  { label := 10, merge := .selectionMerge 14, term := .switch 1 13 [(0, 11), (1, 12)] },
+  { label := 11, term := .branch 12 },
+  { label := 12, term := .branch 14, body := [.group 24 (.arith .iAdd .reduce) [3]] },
+  { label := 13, term := .branch 14 },
+  { label := 14, term := .return_ }]⟩
+
+/-- `switch (tid) { case 0: /* fall through */ default: c = subgroupAdd(1); }` -/
+def fallToDefault : Prog := ⟨[
+  { label := 10, merge := .selectionMerge 14, term := .switch 1 12 [(0, 11)] },
+  { label := 11, term := .branch 12 },
+  { label := 12, term := .branch 14, body := [.group 24 (.arith .iAdd .reduce) [3]] },
+  { label := 14, term := .return_ }]⟩
+
+theorem fallThrough_valid : StructurallyValid fallThrough ∧ StructurallyValid fallToDefault :=
+  ⟨checkStructuredCfg_sound _ (by decide +kernel), checkStructuredCfg_sound _ (by decide +kernel)⟩
+
+/-- Both lanes count two. -/
+def bothCounted (s : State 2) : Bool :=
+  s.core.ub.isNone && (!isDone s || (reg s 0 24 == some (u32 2) && reg s 1 24 == some (u32 2)))
+
+/-- **A lane that falls through into a case construct meets the lanes that branched there from the switch.** Lane 0
+comes from `case 0`, lane 1 from the header, and the collective counts both in every execution of every model. -/
+theorem fallThrough_reconverges {tr : List Emit} {s : State 2} :
+    (Exec SSO env fallThrough (start fallThrough []) tr s → bothCounted s = true) ∧
+    (Exec SSO env fallToDefault (start fallToDefault []) tr s → bothCounted s = true) :=
+  ⟨explored_all (fuel := 1000) (P := bothCounted) rfl (by decide +kernel),
+    explored_all (fuel := 1000) (P := bothCounted) rfl (by decide +kernel)⟩
+
 /-! ## Calls -/
 
 /-- `uint count() { uint a = subgroupAdd(1); if (tid == 0) return a; return a + subgroupAdd(1); }` -/
@@ -207,6 +239,13 @@ def firstChoices {n : Nat} (pol : SimtStepPolicy) (prog : Prog) : Nat → State 
       | none => []
       | some r => c :: firstChoices pol prog k r.1
 
+/-- Neither switch gets stuck: they run to completion in lockstep, and hence under every model. -/
+theorem fallThrough_complete :
+    (∃ tr s, Exec Lockstep env fallThrough (start (n := 2) fallThrough []) tr s ∧ isDone s = true) ∧
+    ∃ tr s, Exec Lockstep env fallToDefault (start (n := 2) fallToDefault []) tr s ∧ isDone s = true :=
+  ⟨exec_of_schedule (P := isDone) (firstChoices Lockstep fallThrough 40 (start fallThrough [])) (by decide +kernel),
+    exec_of_schedule (P := isDone) (firstChoices Lockstep fallToDefault 40 (start fallToDefault [])) (by decide +kernel)⟩
+
 /-- Both programs run to completion under the strongest model, and hence under all. -/
 theorem calls_complete : (∃ tr s, Exec CM env earlyReturn (start (n := 2) earlyReturn []) tr s ∧ isDone s = true) ∧
     ∃ tr s, Exec CM env callSites (start (n := 2) callSites []) tr s ∧ isDone s = true :=
@@ -241,6 +280,9 @@ theorem call_teeth :
 #leanspv_verify_axioms case_literals
 #leanspv_verify_axioms decoded_switch
 #leanspv_verify_axioms switch_64bit
+#leanspv_verify_axioms fallThrough_valid
+#leanspv_verify_axioms fallThrough_reconverges
+#leanspv_verify_axioms fallThrough_complete
 #leanspv_verify_axioms calls_valid
 #leanspv_verify_axioms earlyReturn_all
 #leanspv_verify_axioms callSites_all

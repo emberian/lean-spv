@@ -258,8 +258,8 @@ end ShaderEvent
 
 /-! ## Ordering across stages -/
 
-/-- What the theorems below use of a dispatch execution. -/
-structure Staged (D : Dispatch) (R : D.Runs) (ex : Memory.Exec) : Prop where
+/-- An event graph made of runs of the subgroups, whether the memory model allows it or not. -/
+structure Traced (D : Dispatch) (R : D.Runs) (ex : Memory.Exec) : Prop where
   run : ∀ (w : Fin D.numWg) (g : Fin D.sgPerWg), ∃ s,
     Simt.Exec SSO (D.env w g) D.prog (D.start w g) (R.trace w g) s
   count : ∀ (w : Fin D.numWg) (g g' : Fin D.sgPerWg) (t t' : Fin D.sgSize), D.active w g t = true →
@@ -269,18 +269,21 @@ structure Staged (D : Dispatch) (R : D.Runs) (ex : Memory.Exec) : Prop where
   refs : ex.refs = (D.graph R).map Dispatch.refOf
   layout : ex.layout = .distinct
   ssw : ex.ssw = D.ssw R
+
+/-- What the theorems below use of a dispatch execution. -/
+structure Staged (D : Dispatch) (R : D.Runs) (ex : Memory.Exec) : Prop extends Traced D R ex where
   consistent : VulkanConsistent ex
 
 theorem _root_.LeanSpv.Vulkan.VulkanDispatchExec.staged {pol : SimtStepPolicy}
     (h : VulkanDispatchExec pol D R ex) : Staged D R ex := by
   obtain ⟨R', h1, h2, h3, -, h'⟩ := vulkanDispatch_sso h
-  refine ⟨fun w g => ⟨_, h1 ▸ (h'.run w g).exec⟩, fun w g g' t t' ht ht' => ?_, h.events, h.refs, h.layout, h.ssw,
+  refine ⟨⟨fun w g => ⟨_, h1 ▸ (h'.run w g).exec⟩, fun w g g' t t' ht ht' => ?_, h.events, h.refs, h.layout, h.ssw⟩,
     h.consistent⟩
   rw [h.together w g t ht, h.together w g' t' ht', h.aligned w g g']
 
-namespace Staged
+namespace Traced
 
-variable (h : Staged D R ex)
+variable (h : Traced D R ex)
 include h
 
 /-- A shader event is an event of an existing invocation. -/
@@ -297,6 +300,13 @@ theorem not_host {i : Nat} (hi : D.IsShader R i) : (ex.ev i).thread ≠ D.host :
   intro hx
   simp only [Env.tid, Dispatch.env, Dispatch.host, ThreadId.mk.injEq] at hx
   omega
+
+end Traced
+
+namespace Staged
+
+variable (h : Staged D R ex)
+include h
 
 /-- Events of one invocation come from one trace. -/
 theorem same_trace {i j : Nat} {w w' : Fin D.numWg} {g g' : Fin D.sgPerWg} {e e' : Emit}

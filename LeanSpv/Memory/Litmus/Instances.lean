@@ -193,7 +193,7 @@ theorem takeSlots_counter {a b c : UInt64} {rf : List (List (Option Nat))} {co :
   write m hm := ⟨hm, by
     obtain rfl | rfl | rfl : m = 0 ∨ m = 1 ∨ m = 2 := by omega
     all_goals rfl⟩
-  only m w _ hw _ := hw.1
+  only m w _ hw _ := .inl hw.1
   mutord m m' hm hm' hne := by
     have h : ∀ i, i < 3 → i < ((run (takeSlots a b c)).withWitness rf co).size := fun i hi => hi
     refine ⟨⟨⟨⟨⟨h _ hm, h _ hm', ?_⟩, h _ hm, h _ hm', ?_⟩, ⟨h _ hm, ?_⟩, h _ hm', ?_⟩, ?_⟩, hne⟩
@@ -214,7 +214,8 @@ theorem add_one_fits {v : UInt64} (h1 : v.toNat < 2 ^ (8 * 4)) (h2 : (v + 1).toN
 theorem takeSlots_distinct {a b c : UInt64} {rf : List (List (Option Nat))} {co : List Nat}
     (hc : VulkanConsistent ((run (takeSlots a b c)).withWitness rf co)) : a ≠ b ∧ a ≠ c ∧ b ≠ c := by
   obtain ⟨l, hnd, hmem, h⟩ := atomicAdd_tickets hc takeSlots_counter (v₀ := 0)
-    (fun m k _ _ => by simp [byteOf, Exec.withWitness, run]) (fun m hm => by
+    (fun m c _ _ => by simp [byteOf, Exec.withWitness, run])
+    (fun m c w _ hn hrf => absurd (source_spec hc.wf hrf).1.1 hn) (fun m hm => by
       have hlt := (vals_lt hc.wf (i := m) ⟨hm, by
         obtain rfl | rfl | rfl : m = 0 ∨ m = 1 ∨ m = 2 := by omega
         all_goals rfl⟩)

@@ -34,7 +34,7 @@ def Instr.uses : Instr → List Id
   | .load _ p _ => [p]
   | .store p v _ => [p, v]
   | .atomicRmw _ p _ v _ => [p, v]
-  | .atomicCompareExchange _ p v c _ => [p, v, c]
+  | .atomicCompareExchange _ p v c _ _ => [p, v, c]
   | .loadComposite _ p _ _ | .convertPtrToU _ p _ => [p]
   | .storeComposite p v _ _ => [p, v]
   | .copyMemory d s _ _ _ => [d, s]

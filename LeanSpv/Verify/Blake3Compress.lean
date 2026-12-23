@@ -1,3 +1,4 @@
+import LeanSpv.Verify.Inhabited
 import LeanSpv.Verify.Blake3CompressLanes
 
 /-!
@@ -178,6 +179,21 @@ theorem correct {pol : SimtStepPolicy} {R : (dispatch x).Runs} {ex : Memory.Exec
     rcases h with ⟨h3, h⟩ | ⟨h3, h⟩ <;> have h := outAt_inj h <;> split <;> omega
   exact ⟨by rw [inv_eq d, Fin.ext key.1], key.2⟩
 
+/-! ## Executions exist -/
+
+theorem scheduled (x : Fin 896 → UInt32) : Scheduled (dispatch x) mem₀ (fun _ => dec) (fun _ => []) where
+  steady := by show steady prog = true; decide +kernel
+  shared := rfl
+  distinct := extent_distinct x
+  barriers a o K es l h := by
+    rw [start_lane] at h
+    exact barriers_of_rows (lane_run a.t.isLt o) h
+
+/-- **The dispatch has an execution**, for all inputs and under every subgroup model. -/
+theorem inhabited (x : Fin 896 → UInt32) (pol : SimtStepPolicy) : ∃ R ex, VulkanDispatchExec pol (dispatch x) R ex :=
+  (certified x).inhabited (scheduled x) pol
+
+#leanspv_verify_axioms inhabited
 #leanspv_verify_axioms sound
 #leanspv_verify_axioms correct
 

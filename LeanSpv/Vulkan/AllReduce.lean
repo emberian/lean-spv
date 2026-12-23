@@ -33,23 +33,23 @@ def prog : Prog := ⟨[
   { label := 75, term := .return_, body := [
       .variable 76 .function .u32 1, .variable 77 .function .u32 1, .load 78 10 plain, .store 76 78 plain,
       -- slot[i] = a = x[i]
-      .load 79 76 plain, .ptrChain 80 16 0 [⟨79, 4, none⟩], .load 81 80 plain, .store 77 81 plain,
-      .load 82 76 plain, .load 83 77 plain, .ptrChain 84 26 0 [⟨82, 4, some 24⟩], .store 84 83 ldsW,
+      .load 79 76 plain, .ptrChain 80 16 0 [⟨79, 4, none, false⟩], .load 81 80 plain, .store 77 81 plain,
+      .load 82 76 plain, .load 83 77 plain, .ptrChain 84 26 0 [⟨82, 4, some 24, false⟩], .store 84 83 ldsW,
       bar,
       -- slot[8 + i] = a += slot[i ^ 1]
-      .load 85 76 plain, .bin 86 .bitwiseXor 85 34, .ptrChain 87 26 0 [⟨86, 4, some 24⟩], .load 88 87 ldsR,
+      .load 85 76 plain, .bin 86 .bitwiseXor 85 34, .ptrChain 87 26 0 [⟨86, 4, some 24, false⟩], .load 88 87 ldsR,
       .load 89 77 plain, .bin 90 .iAdd 89 88, .store 77 90 plain, .load 91 76 plain, .bin 92 .iAdd 40 91,
-      .load 93 77 plain, .ptrChain 94 26 0 [⟨92, 4, some 24⟩], .store 94 93 ldsW,
+      .load 93 77 plain, .ptrChain 94 26 0 [⟨92, 4, some 24, false⟩], .store 94 93 ldsW,
       bar,
       -- slot[16 + i] = a += slot[8 + (i ^ 2)]
-      .load 95 76 plain, .bin 96 .bitwiseXor 95 31, .bin 97 .iAdd 40 96, .ptrChain 98 26 0 [⟨97, 4, some 24⟩],
+      .load 95 76 plain, .bin 96 .bitwiseXor 95 31, .bin 97 .iAdd 40 96, .ptrChain 98 26 0 [⟨97, 4, some 24, false⟩],
       .load 99 98 ldsR, .load 100 77 plain, .bin 101 .iAdd 100 99, .store 77 101 plain, .load 102 76 plain,
-      .bin 103 .iAdd 52 102, .load 104 77 plain, .ptrChain 105 26 0 [⟨103, 4, some 24⟩], .store 105 104 ldsW,
+      .bin 103 .iAdd 52 102, .load 104 77 plain, .ptrChain 105 26 0 [⟨103, 4, some 24, false⟩], .store 105 104 ldsW,
       bar,
       -- sum[i] = a + slot[16 + (i ^ 4)]
       .load 106 76 plain, .load 107 77 plain, .load 108 76 plain, .bin 109 .bitwiseXor 108 64,
-      .bin 110 .iAdd 52 109, .ptrChain 111 26 0 [⟨110, 4, some 24⟩], .load 112 111 ldsR,
-      .bin 113 .iAdd 107 112, .ptrChain 114 60 0 [⟨106, 4, none⟩], .store 114 113 plain] }]⟩
+      .bin 110 .iAdd 52 109, .ptrChain 111 26 0 [⟨110, 4, some 24, false⟩], .load 112 111 ldsR,
+      .bin 113 .iAdd 107 112, .ptrChain 114 60 0 [⟨106, 4, none, false⟩], .store 114 113 plain] }]⟩
 
 def consts : List (Id × Value) := [
   (18, .scalar (.u32 0)), (23, .scalar (.u32 24)), (31, .scalar (.u32 2)), (32, .scalar (.u32 264)),

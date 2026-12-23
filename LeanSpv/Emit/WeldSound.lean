@@ -439,7 +439,7 @@ theorem instr (S : Sim W e a b) (hinj : ∀ a a', W.rho.get? a = some a' → W.i
     subst hq
     refine ⟨?_, S.bind hinj h3 _⟩
     simp only [execInstr, S.usePtr h1 g1, Scalar.asPtr, Res.ok_bind, Thread.chain, S.usePlain h2 g3 (fun p e => by cases e),
-      Scalar.asIndex, Option.all_none, ite_true, Option.getD_none, shift, (shiftPtr_offset _).1, (shiftPtr_offset _).2,
+      Scalar.asElement_unsigned, Scalar.asIndex, Option.all_none, ite_true, Option.getD_none, shift, (shiftPtr_offset _).1, (shiftPtr_offset _).2,
       Nat.add_zero, g7, h5]
     refine congrArg (fun p => Res.ok (Thread.def_ b r' (.scalar (.ptr p)), m, [])) ?_
     unfold shiftPtr Ptr.isPrivate
@@ -473,8 +473,8 @@ theorem term (S : Sim W g.entry a b) {B B' : Block Instr} (hx : W.term g.entry B
       Sim W g.entry (a.goto B l) (b.goto B' l') := by
     intro l l' hl hne
     simp only [Weld.target, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hl
-    have h1 : (a.goto B l).dyn.label = l := branchTo_label _ _ _ _
-    have h2 : (b.goto B' l').dyn.label = l' := branchTo_label _ _ _ _
+    have h1 : (a.goto B l).dyn.label = l := branchTo_label _ _ _ _ _
+    have h2 : (b.goto B' l').dyn.label = l' := branchTo_label _ _ _ _ _
     refine ⟨by rw [ite_eq_left ⟨rfl, hne⟩, h1, hl.1]; rfl, S.running, S.calls, by rw [h1, h2]; exact hl.1, ?_, S.regs, S.priv, S.bases⟩
     rw [h1, ite_eq_right hl.2]; rfl
   have fin : ∀ {l l' : Id}, W.target g.entry l l' = true → B.term ≠ .return_ → t = a.goto B l →
@@ -829,18 +829,18 @@ theorem Weld.ok_sound {i : Interface} {k : LiftedKernel} (h : W.ok i g k = true)
         have a2 := enter (η := η) (prev := 0) (stack := []) (d := .entry k.prog.entry) g3 g5 (n := b₀.body.length)
           (by rw [List.take_length]; exact g4)
         have a3 := fun p s => enter (η := η) (prev := p) (stack := s)
-          (d := (branchTo (.entry k.prog.entry) b₀.merge [] l₀).1) (by rw [branchTo_label]; exact g7) f2 (n := W.nt) g8
+          (d := (branchTo (.entry k.prog.entry) (caseTargets b₀.term) b₀.merge [] l₀).1) (by rw [branchTo_label]; exact g7) f2 (n := W.nt) g8
         rw [List.length_take, Nat.min_eq_left f3, Nat.add_comm] at a1
         rw [List.length_take, Nat.min_self, Nat.add_comm] at a2
         simp only [List.length_take, Nat.min_eq_left f4, Nat.add_comm 1] at a3
         refine ⟨_, _, rfl, sourceStart_eq i g η ▸ a1, kernelStart_eq k η ▸ a2.trans (.head rfl (fun mode rv m => ?_)
-          (a3 b₀.label (branchTo (.entry k.prog.entry) b₀.merge [] l₀).2)), W.related_sim h3.1 h3.2 η (branchTo_label _ _ _ _) _ _ _ _⟩
+          (a3 b₀.label (branchTo (.entry k.prog.entry) (caseTargets b₀.term) b₀.merge [] l₀).2)), W.related_sim h3.1 h3.2 η (branchTo_label _ _ _ _ _) _ _ _ _⟩
         have hs : siteAt k.prog (Dyn.entry k.prog.entry).label (b₀.body.length + 1) = some (.term b₀) := by
           show siteAt k.prog k.prog.entry _ = _
           simp [siteAt, g3]
         have hs' : siteAt k.prog (t₀.th η (.entry k.prog.entry) (b₀.body.length + 1) 0 []).dyn.label
           (t₀.th η (.entry k.prog.entry) (b₀.body.length + 1) 0 []).pc = some (.term b₀) := hs
-        simp only [laneExec, hs', execTerm, g6, Res.ok_bind]
+        simp only [laneExec, hs', execTerm, g6, Res.ok_bind, Thread.goto]
         rfl
       · cases hp
     · cases h3

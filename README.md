@@ -34,11 +34,15 @@ Zero `sorry`, zero custom `axiom`s, zero `bv_decide`, and zero `native_decide` a
 - the type of every instruction, with storage classes, access chains, scopes and memory semantics (`TypeRules.lean`: `ruleOf` gives each opcode its rule, `Rule.Holds` says what it asks);
 - declarations at module level, block decorations and offsets, descriptors, built-in inputs, the variables an entry point lists, and no recursion.
 
-An instruction without a typing rule (images, matrices, ray queries, cooperative matrices) is refused. The alignment and overlap of block members and the limits of a device are not checked. Time grows with the cube of the number of blocks in a function: functions of up to 350 blocks take seconds, and beyond that it soon takes minutes. `ValidateTeeth.lean` proves about five malformed binaries that `validateVulkan` accepts them and this validator does not.
+An instruction without a typing rule (images, matrices, ray queries, cooperative matrices) is refused. The alignment and overlap of block members and the limits of a device are not checked. Time grows with the cube of the number of blocks in a function: functions of up to 350 blocks take seconds, and beyond that it soon takes minutes. `ValidateTeeth.lean` proves about eight malformed binaries that `validateVulkan` accepts them and this validator does not.
+
+Scopes and memory semantics that the memory model has no meaning for are refused: without this a binary could pass and have no consistent execution at all, and theorems about its executions would say nothing. `atomic_semantics_ok` and `barrier_semantics_ok` (`LeanSpv/Lift/SemanticsOk.lean`) prove that the accepted ones are well-formed. In two places this is stricter than `spirv-val`: atomics and barriers may not have memory scope `Invocation`, and the lane operand of a shuffle has to be a 32-bit integer.
 
 ## Verified kernels
 
 Each theorem of `LeanSpv/Verify/VerifiedKernels.lean` speaks about the words of a `.spv` file made by `glslc -O`: they pass the complete validator, no execution is undefined under any subgroup model, no execution that the Vulkan memory model allows has a data race, and the host reads the specified result, for all inputs. Workgroup and subgroup sizes are fixed.
+
+Such executions exist. `subgroupReduce_inhabited` and its four siblings prove it for all inputs and every subgroup model, from a general theorem: `Certified.inhabited` (`LeanSpv/Verify/Inhabited.lean`) runs any dispatch that `kernel_sound` covers, with all lanes in lockstep, and turns the run into a consistent execution. It needs a program without atomics, accesses to whole composites, `OpMemoryBarrier` and subgroup-scope control barriers. `compileFlatSbpfBytes_inhabited` is the same for compiled sBPF.
 
 | theorem | shader | result |
 |---|---|---|

@@ -535,31 +535,31 @@ def ldsW : Access := { scope := .workgroup, sem := .makeAvailable }
 def prog : Prog := ⟨[
   { label := 10477, body := [.variable 3751 .private_ .u32 1, .store 3751 10478 plain], term := .branch 10479 },
   { label := 10479, body := [.load 10480 3751 plain, .bin 10481 .iMul 3749 10480, .bin 10482 .iMul 13 10480,
-    .ptrChain 10483 3774 0 [⟨10481, 4, none⟩], .load 10484 10483 plain, .bin 10485 .iAdd 10481 10458, .ptrChain
-    10486 3774 0 [⟨10485, 4, none⟩], .load 10487 10486 plain, .bin 10488 .iAdd 10481 10459, .ptrChain 10489 3774 0
-    [⟨10488, 4, none⟩], .load 10490 10489 plain, .bin 10491 .iAdd 10481 10460, .ptrChain 10492 3774 0 [⟨10491, 4,
-    none⟩], .load 10493 10492 plain, .bin 10494 .iAdd 10481 3834, .ptrChain 10495 3774 0 [⟨10494, 4, none⟩], .load
-    10496 10495 plain, .bin 10497 .iAdd 10481 10461, .ptrChain 10498 3774 0 [⟨10497, 4, none⟩], .load 10499 10498
-    plain, .bin 10500 .iAdd 10481 10462, .ptrChain 10501 3774 0 [⟨10500, 4, none⟩], .load 10502 10501 plain, .bin
-    10503 .iAdd 10481 102, .ptrChain 10504 3774 0 [⟨10503, 4, none⟩], .load 10505 10504 plain, .bin 10506 .iAdd
-    10481 86, .ptrChain 10507 3774 0 [⟨10506, 4, none⟩], .load 10508 10507 plain, .bin 10509 .iAdd 10481 10463,
-    .ptrChain 10510 3774 0 [⟨10509, 4, none⟩], .load 10511 10510 plain, .bin 10512 .iAdd 10481 10464, .ptrChain
-    10513 3774 0 [⟨10512, 4, none⟩], .load 10514 10513 plain, .bin 10515 .iAdd 10481 10465, .ptrChain 10516 3774 0
-    [⟨10515, 4, none⟩], .load 10517 10516 plain, .bin 10518 .iAdd 10481 66, .ptrChain 10519 3774 0 [⟨10518, 4,
-    none⟩], .load 10520 10519 plain, .bin 10521 .iAdd 10481 10466, .ptrChain 10522 3774 0 [⟨10521, 4, none⟩], .load
-    10523 10522 plain, .bin 10524 .iAdd 10481 10467, .ptrChain 10525 3774 0 [⟨10524, 4, none⟩], .load 10526 10525
-    plain, .bin 10527 .iAdd 10481 10468, .ptrChain 10528 3774 0 [⟨10527, 4, none⟩], .load 10529 10528 plain, .bin
-    10530 .iAdd 10481 13, .ptrChain 10531 3774 0 [⟨10530, 4, none⟩], .load 10532 10531 plain, .bin 10533 .iAdd 10481
-    10469, .ptrChain 10534 3774 0 [⟨10533, 4, none⟩], .load 10535 10534 plain, .bin 10536 .iAdd 10481 10470,
-    .ptrChain 10537 3774 0 [⟨10536, 4, none⟩], .load 10538 10537 plain, .bin 10539 .iAdd 10481 10471, .ptrChain
-    10540 3774 0 [⟨10539, 4, none⟩], .load 10541 10540 plain, .bin 10542 .iAdd 10481 9921, .ptrChain 10543 3774 0
-    [⟨10542, 4, none⟩], .load 10544 10543 plain, .bin 10545 .iAdd 10481 10472, .ptrChain 10546 3774 0 [⟨10545, 4,
-    none⟩], .load 10547 10546 plain, .bin 10548 .iAdd 10481 10473, .ptrChain 10549 3774 0 [⟨10548, 4, none⟩], .load
-    10550 10549 plain, .bin 10551 .iAdd 10481 10474, .ptrChain 10552 3774 0 [⟨10551, 4, none⟩], .load 10553 10552
-    plain, .bin 10554 .iAdd 10481 3839, .ptrChain 10555 3774 0 [⟨10554, 4, none⟩], .load 10556 10555 plain, .bin
-    10557 .iAdd 10481 9922, .ptrChain 10558 3774 0 [⟨10557, 4, none⟩], .load 10559 10558 plain, .bin 10560 .iAdd
-    10481 10475, .ptrChain 10561 3774 0 [⟨10560, 4, none⟩], .load 10562 10561 plain, .bin 10563 .iAdd 10481 10476,
-    .ptrChain 10564 3774 0 [⟨10563, 4, none⟩], .load 10565 10564 plain, .bin 10566 .iAdd 10484 10496, .bin 10567
+    .ptrChain 10483 3774 0 [⟨10481, 4, none, false⟩], .load 10484 10483 plain, .bin 10485 .iAdd 10481 10458, .ptrChain
+    10486 3774 0 [⟨10485, 4, none, false⟩], .load 10487 10486 plain, .bin 10488 .iAdd 10481 10459, .ptrChain 10489 3774 0
+    [⟨10488, 4, none, false⟩], .load 10490 10489 plain, .bin 10491 .iAdd 10481 10460, .ptrChain 10492 3774 0 [⟨10491, 4,
+    none, false⟩], .load 10493 10492 plain, .bin 10494 .iAdd 10481 3834, .ptrChain 10495 3774 0 [⟨10494, 4, none, false⟩], .load
+    10496 10495 plain, .bin 10497 .iAdd 10481 10461, .ptrChain 10498 3774 0 [⟨10497, 4, none, false⟩], .load 10499 10498
+    plain, .bin 10500 .iAdd 10481 10462, .ptrChain 10501 3774 0 [⟨10500, 4, none, false⟩], .load 10502 10501 plain, .bin
+    10503 .iAdd 10481 102, .ptrChain 10504 3774 0 [⟨10503, 4, none, false⟩], .load 10505 10504 plain, .bin 10506 .iAdd
+    10481 86, .ptrChain 10507 3774 0 [⟨10506, 4, none, false⟩], .load 10508 10507 plain, .bin 10509 .iAdd 10481 10463,
+    .ptrChain 10510 3774 0 [⟨10509, 4, none, false⟩], .load 10511 10510 plain, .bin 10512 .iAdd 10481 10464, .ptrChain
+    10513 3774 0 [⟨10512, 4, none, false⟩], .load 10514 10513 plain, .bin 10515 .iAdd 10481 10465, .ptrChain 10516 3774 0
+    [⟨10515, 4, none, false⟩], .load 10517 10516 plain, .bin 10518 .iAdd 10481 66, .ptrChain 10519 3774 0 [⟨10518, 4,
+    none, false⟩], .load 10520 10519 plain, .bin 10521 .iAdd 10481 10466, .ptrChain 10522 3774 0 [⟨10521, 4, none, false⟩], .load
+    10523 10522 plain, .bin 10524 .iAdd 10481 10467, .ptrChain 10525 3774 0 [⟨10524, 4, none, false⟩], .load 10526 10525
+    plain, .bin 10527 .iAdd 10481 10468, .ptrChain 10528 3774 0 [⟨10527, 4, none, false⟩], .load 10529 10528 plain, .bin
+    10530 .iAdd 10481 13, .ptrChain 10531 3774 0 [⟨10530, 4, none, false⟩], .load 10532 10531 plain, .bin 10533 .iAdd 10481
+    10469, .ptrChain 10534 3774 0 [⟨10533, 4, none, false⟩], .load 10535 10534 plain, .bin 10536 .iAdd 10481 10470,
+    .ptrChain 10537 3774 0 [⟨10536, 4, none, false⟩], .load 10538 10537 plain, .bin 10539 .iAdd 10481 10471, .ptrChain
+    10540 3774 0 [⟨10539, 4, none, false⟩], .load 10541 10540 plain, .bin 10542 .iAdd 10481 9921, .ptrChain 10543 3774 0
+    [⟨10542, 4, none, false⟩], .load 10544 10543 plain, .bin 10545 .iAdd 10481 10472, .ptrChain 10546 3774 0 [⟨10545, 4,
+    none, false⟩], .load 10547 10546 plain, .bin 10548 .iAdd 10481 10473, .ptrChain 10549 3774 0 [⟨10548, 4, none, false⟩], .load
+    10550 10549 plain, .bin 10551 .iAdd 10481 10474, .ptrChain 10552 3774 0 [⟨10551, 4, none, false⟩], .load 10553 10552
+    plain, .bin 10554 .iAdd 10481 3839, .ptrChain 10555 3774 0 [⟨10554, 4, none, false⟩], .load 10556 10555 plain, .bin
+    10557 .iAdd 10481 9922, .ptrChain 10558 3774 0 [⟨10557, 4, none, false⟩], .load 10559 10558 plain, .bin 10560 .iAdd
+    10481 10475, .ptrChain 10561 3774 0 [⟨10560, 4, none, false⟩], .load 10562 10561 plain, .bin 10563 .iAdd 10481 10476,
+    .ptrChain 10564 3774 0 [⟨10563, 4, none, false⟩], .load 10565 10564 plain, .bin 10566 .iAdd 10484 10496, .bin 10567
     .iAdd 10566 10508, .bin 10568 .bitwiseXor 10556 10567, .bin 10569 .shiftRightLogical 10568 13, .bin 10570
     .shiftLeftLogical 10568 13, .bin 10571 .bitwiseOr 10569 10570, .bin 10572 .iAdd 3819 10571, .bin 10573
     .bitwiseXor 10496 10572, .bin 10574 .shiftRightLogical 10573 66, .bin 10575 .shiftLeftLogical 10573 9921, .bin
@@ -970,26 +970,26 @@ def prog : Prog := ⟨[
     11787 10547, .bin 11789 .bitwiseXor 11781 11788, .bin 11790 .shiftRightLogical 11789 86, .bin 11791
     .shiftLeftLogical 11789 3839, .bin 11792 .bitwiseOr 11790 11791, .bin 11793 .iAdd 11782 11792, .bin 11794
     .bitwiseXor 11786 11793, .bin 11795 .shiftRightLogical 11794 102, .bin 11796 .shiftLeftLogical 11794 9922, .bin
-    11797 .bitwiseOr 11795 11796, .bin 11798 .bitwiseXor 11722 11771, .ptrChain 11799 3865 0 [⟨10482, 4, none⟩],
+    11797 .bitwiseOr 11795 11796, .bin 11798 .bitwiseXor 11722 11771, .ptrChain 11799 3865 0 [⟨10482, 4, none, false⟩],
     .store 11799 11798 plain, .bin 11800 .iAdd 10482 86, .bin 11801 .bitwiseXor 11771 10484, .ptrChain 11802 3865 0
-    [⟨11800, 4, none⟩], .store 11802 11801 plain, .bin 11803 .iAdd 10482 10458, .bin 11804 .bitwiseXor 11744 11793,
-    .ptrChain 11805 3865 0 [⟨11803, 4, none⟩], .store 11805 11804 plain, .bin 11806 .iAdd 10482 10463, .bin 11807
-    .bitwiseXor 11793 10487, .ptrChain 11808 3865 0 [⟨11806, 4, none⟩], .store 11808 11807 plain, .bin 11809 .iAdd
-    10482 10459, .bin 11810 .bitwiseXor 11766 11727, .ptrChain 11811 3865 0 [⟨11809, 4, none⟩], .store 11811 11810
+    [⟨11800, 4, none, false⟩], .store 11802 11801 plain, .bin 11803 .iAdd 10482 10458, .bin 11804 .bitwiseXor 11744 11793,
+    .ptrChain 11805 3865 0 [⟨11803, 4, none, false⟩], .store 11805 11804 plain, .bin 11806 .iAdd 10482 10463, .bin 11807
+    .bitwiseXor 11793 10487, .ptrChain 11808 3865 0 [⟨11806, 4, none, false⟩], .store 11808 11807 plain, .bin 11809 .iAdd
+    10482 10459, .bin 11810 .bitwiseXor 11766 11727, .ptrChain 11811 3865 0 [⟨11809, 4, none, false⟩], .store 11811 11810
     plain, .bin 11812 .iAdd 10482 10464, .bin 11813 .bitwiseXor 11727 10490, .ptrChain 11814 3865 0 [⟨11812, 4,
-    none⟩], .store 11814 11813 plain, .bin 11815 .iAdd 10482 10460, .bin 11816 .bitwiseXor 11788 11749, .ptrChain
-    11817 3865 0 [⟨11815, 4, none⟩], .store 11817 11816 plain, .bin 11818 .iAdd 10482 10465, .bin 11819 .bitwiseXor
-    11749 10493, .ptrChain 11820 3865 0 [⟨11818, 4, none⟩], .store 11820 11819 plain, .bin 11821 .iAdd 10482 3834,
-    .bin 11822 .bitwiseXor 11797 11748, .ptrChain 11823 3865 0 [⟨11821, 4, none⟩], .store 11823 11822 plain, .bin
-    11824 .iAdd 10482 66, .bin 11825 .bitwiseXor 11748 10496, .ptrChain 11826 3865 0 [⟨11824, 4, none⟩], .store
+    none, false⟩], .store 11814 11813 plain, .bin 11815 .iAdd 10482 10460, .bin 11816 .bitwiseXor 11788 11749, .ptrChain
+    11817 3865 0 [⟨11815, 4, none, false⟩], .store 11817 11816 plain, .bin 11818 .iAdd 10482 10465, .bin 11819 .bitwiseXor
+    11749 10493, .ptrChain 11820 3865 0 [⟨11818, 4, none, false⟩], .store 11820 11819 plain, .bin 11821 .iAdd 10482 3834,
+    .bin 11822 .bitwiseXor 11797 11748, .ptrChain 11823 3865 0 [⟨11821, 4, none, false⟩], .store 11823 11822 plain, .bin
+    11824 .iAdd 10482 66, .bin 11825 .bitwiseXor 11748 10496, .ptrChain 11826 3865 0 [⟨11824, 4, none, false⟩], .store
     11826 11825 plain, .bin 11827 .iAdd 10482 10461, .bin 11828 .bitwiseXor 11731 11770, .ptrChain 11829 3865 0
-    [⟨11827, 4, none⟩], .store 11829 11828 plain, .bin 11830 .iAdd 10482 10466, .bin 11831 .bitwiseXor 11770 10499,
-    .ptrChain 11832 3865 0 [⟨11830, 4, none⟩], .store 11832 11831 plain, .bin 11833 .iAdd 10482 10462, .bin 11834
-    .bitwiseXor 11753 11792, .ptrChain 11835 3865 0 [⟨11833, 4, none⟩], .store 11835 11834 plain, .bin 11836 .iAdd
-    10482 10467, .bin 11837 .bitwiseXor 11792 10502, .ptrChain 11838 3865 0 [⟨11836, 4, none⟩], .store 11838 11837
+    [⟨11827, 4, none, false⟩], .store 11829 11828 plain, .bin 11830 .iAdd 10482 10466, .bin 11831 .bitwiseXor 11770 10499,
+    .ptrChain 11832 3865 0 [⟨11830, 4, none, false⟩], .store 11832 11831 plain, .bin 11833 .iAdd 10482 10462, .bin 11834
+    .bitwiseXor 11753 11792, .ptrChain 11835 3865 0 [⟨11833, 4, none, false⟩], .store 11835 11834 plain, .bin 11836 .iAdd
+    10482 10467, .bin 11837 .bitwiseXor 11792 10502, .ptrChain 11838 3865 0 [⟨11836, 4, none, false⟩], .store 11838 11837
     plain, .bin 11839 .iAdd 10482 102, .bin 11840 .bitwiseXor 11775 11726, .ptrChain 11841 3865 0 [⟨11839, 4,
-    none⟩], .store 11841 11840 plain, .bin 11842 .iAdd 10482 10468, .bin 11843 .bitwiseXor 11726 10505, .ptrChain
-    11844 3865 0 [⟨11842, 4, none⟩], .store 11844 11843 plain], term := .return_ }]⟩
+    none, false⟩], .store 11841 11840 plain, .bin 11842 .iAdd 10482 10468, .bin 11843 .bitwiseXor 11726 10505, .ptrChain
+    11844 3865 0 [⟨11842, 4, none, false⟩], .store 11844 11843 plain], term := .return_ }]⟩
 
 /-- What the lifter makes of the entry point. -/
 def entry : Entry where

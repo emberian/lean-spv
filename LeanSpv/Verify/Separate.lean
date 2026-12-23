@@ -33,8 +33,8 @@ theorem read_own {O : Ownership D} {pol : SimtStepPolicy} (he : VulkanDispatchEx
     (last : ∀ c r g w' u', (events R c)[r]? = some g → writeOf g.kind = some (l, w', u') → c = a ∧ (r ≤ q ∨ p < r)) :
     v = u := by
   have h := he.staged
-  obtain ⟨n, E⟩ := at_exists h hp
-  obtain ⟨m, F⟩ := at_exists h hq
+  obtain ⟨n, E⟩ := at_exists h.toTraced hp
+  obtain ⟨m, F⟩ := at_exists h.toTraced hq
   have kr : readOf (ex.ev n).kind = _ := E.read.trans hr
   have kw : writeOf (ex.ev m).kind = _ := F.write.trans hw
   have hW : ex.W m := ⟨F.lt, (write_facts kw).1⟩
@@ -50,7 +50,7 @@ theorem read_own {O : Ownership D} {pol : SimtStepPolicy} (he : VulkanDispatchEx
     have hs : ex.sloc w' m := sloc_iff.2 ⟨c, ht', htw⟩
     by_cases hpre : w' < D.pre.length
     · exact .inl (h.pre_locord hpre F.shader hs hW')
-    · obtain ⟨c', r, g, G⟩ := at_of_shader h (write_shader h hW' hpre)
+    · obtain ⟨c', r, g, G⟩ := at_of_shader h.toTraced (write_shader h.toTraced hW' hpre)
       have hsw := same_word h.layout hs (ho.word G (sloc_rw hs).1) (ho.word F (sloc_rw hs).2)
       have kg := G.write ▸ write_some hW'.2
       rw [hsw.1, (write_facts kw).2.1] at kg
@@ -69,7 +69,7 @@ theorem host_unwritten {O : Ownership D} {pol : SimtStepPolicy} (he : VulkanDisp
     (none_ : ∀ c (r : Nat) (g : LaneEvent) w' u', (events R c)[r]? = some g → writeOf g.kind ≠ some (l, w', u')) : R.out l = u := by
   have h := he.staged
   obtain ⟨n, hR, kr, hst⟩ := host_read h hc
-  obtain ⟨m, hm, hW, kw⟩ := host_cell h hc
+  obtain ⟨m, hm, hW, kw⟩ := host_cell h.toTraced hc
   have hd := ho.disjoint h hb
   have hwd := cells_word hg hc
   have fw := write_facts kw
@@ -80,10 +80,10 @@ theorem host_unwritten {O : Ownership D} {pol : SimtStepPolicy} (he : VulkanDisp
   · rw [(read_facts kr).2.2.2, fw.2.2.2] at hval; exact hval
   · exfalso
     have hm' : m' < D.pre.length := Classical.byContradiction fun hx => by
-      have := (h.stage_shader (write_shader h hW' hx)).1
+      have := (h.stage_shader (write_shader h.toTraced hW' hx)).1
       rw [hst', Staged.stage_pre hm] at this; omega
-    obtain ⟨l1, w1, u1, -, k1, g1⟩ := host_write h hm' hW'
-    obtain ⟨l2, w2, u2, -, k2, g2⟩ := host_write h hm hW
+    obtain ⟨l1, w1, u1, -, k1, g1⟩ := host_write h.toTraced hm' hW'
+    obtain ⟨l2, w2, u2, -, k2, g2⟩ := host_write h.toTraced hm hW
     refine hostWrites_apart hdis g1 g2 hne ?_
     have f1 := write_facts k1
     have f2 := write_facts k2
@@ -91,8 +91,8 @@ theorem host_unwritten {O : Ownership D} {pol : SimtStepPolicy} (he : VulkanDisp
     rw [f1.2.1, f1.2.2.1, f2.2.1, f2.2.2.1] at this
     exact this
   · exfalso
-    have hsh := write_shader h hW' fun hx => by rw [Staged.stage_pre hx] at hst'; omega
-    obtain ⟨c, r, g, G⟩ := at_of_shader h hsh
+    have hsh := write_shader h.toTraced hW' fun hx => by rw [Staged.stage_pre hx] at hst'; omega
+    obtain ⟨c, r, g, G⟩ := at_of_shader h.toTraced hsh
     have hsw := same_word (O := O) h.layout hs (ho.word G (sloc_rw hs).1) (by rw [fw.2.1, fw.2.2.1]; exact hwd.1)
     have kg := G.write ▸ write_some hW'.2
     rw [hsw.1, fw.2.1] at kg

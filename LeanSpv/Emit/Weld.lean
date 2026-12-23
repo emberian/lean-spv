@@ -460,7 +460,7 @@ def instr : Instr → Instr → Bool
   | .select r c a b, .select r' c' a' b' => W.use c c' && W.use a a' && W.use b b' && W.def_ r r'
   | .load r p x, .load r' p' x' => x == x' && W.use p p' && W.def_ r r'
   | .store p v x, .store p' v' x' => x == x' && W.use p p' && W.use v v'
-  | .accessChain r b i, .ptrChain r' b' 0 [⟨i', st, none⟩] none =>
+  | .accessChain r b i, .ptrChain r' b' 0 [⟨i', st, none, false⟩] none =>
     W.use b b' && W.use i i' && W.def_ r r' && (W.bases.lookup b).any (·.bytes == st)
   | _, _ => false
 
