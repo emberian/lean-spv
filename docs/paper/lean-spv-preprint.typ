@@ -1,6 +1,6 @@
 // Mechanized SPIR-V in Lean 4. Build: typst compile --ignore-system-fonts lean-spv-preprint.typ
 // verify_paper_claims.py checks this file against claims.toml and the repository.
-#set document(title: "Mechanized SPIR-V 1.6, Vulkan Weak Memory, and SIMT-Step Subgroup Semantics in Lean 4, with a Verified sBPF-to-SPIR-V Shader Compiler", author: "Ember Arlynx", date: datetime(year: 2026, month: 12, day: 22))
+#set document(title: "Mechanized SPIR-V 1.6, Vulkan Weak Memory, and SIMT-Step Subgroup Semantics in Lean 4, with a Verified sBPF-to-SPIR-V Shader Compiler", author: "Ember Arlynx", date: datetime(year: 2026, month: 12, day: 23))
 #set page(paper: "us-letter", margin: (x: 0.75in, y: 0.9in), columns: 2, numbering: "1")
 #set columns(gutter: 0.28in)
 #set text(font: "Libertinus Serif", size: 9.6pt, lang: "en")
@@ -110,7 +110,7 @@
 // BODY
 
 #text(weight: "bold")[Abstract.]
-SPIR-V is the binary language in which Vulkan drivers receive GPU programs. Its meaning is spread over a grammar, a set of structured control-flow rules, a subgroup model that the specification leaves open, and an axiomatic weak memory model. We present `lean-spv`, a Lean 4 library that puts these parts into one formal development and proves theorems about the words of `.spv` files. It has a binary codec with round-trip theorems over tables generated from the Khronos grammar; a decision procedure for structured control flow, proved equivalent to a specification by paths and fast enough to run inside the Lean kernel on shaders of more than a hundred blocks; a validator for compute modules whose acceptance is proved to imply structured control flow, SSA dominance and well-typedness; an operational semantics of subgroups after SIMT-Step, with its four synchronization policies; and the Vulkan memory model, stated per byte, with a sound and complete checker for finite executions. On top of these we prove five kernels compiled by an unverified compiler correct from their binaries: for all inputs, under every policy and in every execution the memory model allows, they have no undefined behaviour and no data race, and the host reads the specified result. That such executions exist is proved as well, for all inputs and policies. We also give a compiler from flat sBPF bytecode, with arbitrary jumps, calls and byte-sized memory accesses, to SPIR-V. It checks its own output, and whenever it returns bytes, a theorem says that they are a valid module and compute what the bytecode computes. The proofs use only Lean's three standard axioms. We state what is assumed, what is only tested, and what the library refuses.
+SPIR-V is the binary language in which Vulkan drivers receive GPU programs. Its meaning is spread over a grammar, a set of structured control-flow rules, a subgroup model that the specification leaves open, and an axiomatic weak memory model. We present `lean-spv`, a Lean 4 library that puts these parts into one formal development and proves theorems about the words of `.spv` files. It has a binary codec with round-trip theorems over tables generated from the Khronos grammar; a decision procedure for structured control flow, proved equivalent to a specification by paths and fast enough to run inside the Lean kernel on shaders of several hundred blocks; a validator for compute modules whose acceptance is proved to imply structured control flow, SSA dominance and well-typedness; an operational semantics of subgroups after SIMT-Step, with its four synchronization policies; and the Vulkan memory model, stated per byte, with a sound and complete checker for finite executions. On top of these we prove eight kernels compiled by unverified compilers correct from their binaries: for all inputs, under every policy and in every execution the memory model allows, they have no undefined behaviour and no data race, and the host reads the specified result. Three of them are shaders of a production prover, taken as its build leaves them. That such executions exist is proved as well, for all inputs and policies. Six larger production shaders, of up to 38,215 words, are proved valid. We also give a compiler from flat sBPF bytecode, with arbitrary jumps, calls and byte-sized memory accesses, to SPIR-V. It checks its own output, and whenever it returns bytes, a theorem says that they are a valid module and compute what the bytecode computes. The proofs use only Lean's three standard axioms. We state what is assumed, what is only tested, and what the library refuses.
 
 = Introduction <intro>
 
@@ -144,13 +144,13 @@ Our contributions are the following.
 + *One development from words to memory* (@binary to @dispatch). SPIR-V 1.6 binaries, their validation, subgroup semantics and the Vulkan memory model are defined in Lean 4 and connected, so that a theorem can start from an array of 32-bit words and end in what the host reads.
 + *A decision procedure for structured control flow* (@cfg) that is proved equivalent to a specification by paths, for all graphs and without side conditions, and that the Lean kernel can evaluate on compiled shaders as they come, including those in which macros produce loops around every few instructions.
 + *A memory model at the level of bytes* (@memory). Coherence is stated per byte, because overlap between accesses of different widths is not transitive. We prove when this agrees with the published formulation, and give a checker for finite executions that is sound and complete.
-+ *Theorems about compiled kernels* (@kernels). Five kernels, compiled from GLSL by `glslc -O`, are proved safe, race-free and functionally correct from their binaries. The proof rule reduces a whole dispatch to conditions on one invocation at a time, and a companion theorem shows that every dispatch it covers has an execution (@exist).
-+ *Negative results as theorems.* Kernels without their barrier, with a barrier of the wrong semantics, or with a barrier in divergent control flow are shown to have the race or the undefined behaviour that the rules predict.
++ *Theorems about compiled kernels* (@kernels). Eight kernels are proved safe, race-free and functionally correct from their binaries, among them three shaders of a production prover, in dispatches of any subgroup size (@shipped). The proof rule reduces a whole dispatch to conditions on one invocation at a time, and a companion theorem shows that every dispatch it covers has an execution (@exist).
++ *Negative results as theorems.* Kernels without their barrier, with a barrier of the wrong semantics, or with a barrier in divergent control flow are shown to have the race or the undefined behaviour that the rules predict. So is a way of polling a shared word that we found in two production shaders.
 + *A compiler with a theorem about its bytes* (@compiler). Flat sBPF programs with irreducible loops, calls and accesses of one to eight bytes are compiled to SPIR-V. Inlining and structuring are proved for all programs. The last step to bytes is checked for each program by a checker that is proved sound.
 
 We know of no earlier mechanization of SPIR-V in a proof assistant, and our searches in December 2026 found none. Neighbouring languages have been treated: PTX in Lean @koska26, and CUDA-like languages and MLIR in several systems (@related). The models we build on are not ours. Our contribution there is to port them, to join them, and to correct what did not fit when they met.
 
-The development has 162 Lean files with about 50,000 lines outside the generated tables, and 2,232 theorems and lemmas. It contains no `sorry`, no added axiom, and neither `native_decide` nor `bv_decide`, so every proof is checked by the Lean kernel. All statements in this paper refer to commit `05fa8a6`.
+The development has 176 Lean files with about 59,000 lines outside the generated tables, some 6,900 of them the words of binaries, and 2,348 theorems and lemmas. It contains no `sorry`, no added axiom, and neither `native_decide` nor `bv_decide`, so every proof is checked by the Lean kernel. All statements in this paper refer to commit `57e0bb4`.
 
 *How to read the theorems.* Names set in this type, such as #decl("kernel_sound"), are declarations in the repository, and @index says where each is. We use _invocation_ and _lane_ for the same thing, a single thread of a shader. A _subgroup_ (a warp or a wave in vendor terms) is a set of up to 128 lanes that can exchange values without memory; a _workgroup_ is a set of subgroups that share `Workgroup` memory and can meet at barriers; a _dispatch_ is a grid of workgroups. Code excerpts are abridged where they contain an ellipsis.
 
@@ -285,7 +285,7 @@ The proof goes rule by rule. For each table there is a statement of what it repr
 
 `LeanSpv/Cfg/Teeth.lean` decides the examples of the POPL paper in the kernel. For the refused ones it also proves which rules fire. An irreducible graph violates exactly acyclicity (#decl("irreducible_violations")), and a branch that bypasses a merge block violates exactly the rule on entries (#decl("bypassMerge_violations")). Such theorems guard the rules themselves. A rule that had become vacuous by a mistake in its definition would break them.
 
-The BLAKE3 compression shader of @kernels has 134 blocks: seven rounds, each a loop around eight loops, all of them from the `do { … } while (false)` of two nested macros. Under the earlier checker we had to rewrite the source without the idiom before its validity could be evaluated in the kernel. Now the macros stand as they do in the production shader, and the kernel evaluates the check on the binary they compile to.
+The BLAKE3 compression shader of @kernels has 134 blocks: seven rounds, each a loop around eight loops, all of them from the `do { … } while (false)` of two nested macros. Under the earlier checker we had to rewrite the source without the idiom before its validity could be evaluated in the kernel. Now the macros stand as they do in the production shader, and the kernel evaluates the check on the binary they compile to. The largest shader it has decided so far is the BLAKE3 lattice hash of a production validator, with 662 blocks in 13 functions (@shipped).
 
 = Validating and lifting a module <valid>
 
@@ -377,7 +377,7 @@ _Calls._ Functions are inlined. The call becomes a construct whose merge block i
 
 _Built-ins and constants._ An input such as `LocalInvocationIndex` becomes a private variable that the first block fills from registers. The constants of the module are registers that are set at the start, with specialization constants at their default or at a given value.
 
-What the lifter cannot translate it refuses. It is a definition and not a verified translation: there is no other formal semantics of SPIR-V modules that one could prove it correct against. It _is_ the semantics that this library gives to a module, together with the step relation. That makes it part of what has to be read and believed (@trust), and we test it by running lifted production shaders, a Reed-Solomon coder and a BLAKE3 lattice hash among them, against independent implementations. The executor used for this is itself proved to follow the step relation (#decl("run_sound")).
+What the lifter cannot translate it refuses. It is a definition and not a verified translation: there is no other formal semantics of SPIR-V modules that one could prove it correct against. It _is_ the semantics that this library gives to a module, together with the step relation. That makes it part of what has to be read and believed (@trust), and we test it by running lifted production shaders, among them a Reed-Solomon coder, a BLAKE3 lattice hash and Keccak-256 Merkle trees, against independent implementations. The executor used for this is itself proved to follow the step relation (#decl("run_sound")).
 
 == Where availability comes from <avail>
 
@@ -599,13 +599,13 @@ theorem checkVulkanExec_iff (ex : Exec) :
 
 The checker is not a second implementation of the model. A relation on $n$ events is represented by a number with $n^2$ bits. There is one type-class instance for each operator of the relational algebra, union, composition, closure and so on, and each is a pair of a function on numbers and a proof that it represents the operator. Lean then derives the checker from the definitions of the model by instance search. If someone changes the definition of `locord`, the checker changes with it, and there is no proof to repair.
 
-The library contains 149 checked litmus verdicts, drawn from the Khronos and Dat3M suites and from our own cases. @litmus lists them by file. A verdict that something is _allowed_ exhibits a witness. A verdict that an outcome is _forbidden_, or that it always races, quantifies over all witnesses, and is proved by a search over `rf` and `co` that is itself proved complete.
+The library contains 157 checked litmus verdicts, drawn from the Khronos and Dat3M suites and from our own cases. @litmus lists them by file. A verdict that something is _allowed_ exhibits a witness. A verdict that an outcome is _forbidden_, or that it always races, quantifies over all witnesses, and is proved by a search over `rf` and `co` that is itself proved complete.
 
 #figure(caption: [Litmus verdicts proved in the kernel. "Teeth" are verdicts that something is forbidden, racy or ill-formed.], table(
   columns: (auto, auto, auto, 1fr), align: (left, right, right, left),
   table.hline(), [*File*], [*Allowed*], [*Teeth*], [*Subject*], table.hline(stroke: 0.5pt),
   [`Khronos`], [15], [23], [message passing, fences, scopes, chains],
-  [`Compute`], [14], [23], [barriers, storage classes, counters, footprints],
+  [`Compute`], [17], [28], [barriers, storage classes, counters, polling, footprints],
   [`Dat3MAtomic`], [17], [16], [spin loops on one word],
   [`Dat3MBarrier`], [9], [13], [barriers of several threads],
   [`Aliasing`], [6], [11], [descriptors and device addresses],
@@ -715,13 +715,13 @@ theorem Certified.inhabited …
   ∃ R ex, VulkanDispatchExec pol D R ex
 ```
 
-Besides certification it asks for one more condition, `Scheduled`: the program is _steady_, all memory is shared, bindings are distinct, and every invocation of a workgroup comes to the same barriers.
+Besides certification it asks for one more condition, `Scheduled`: the program is _steady_, all memory is shared or read-only, bindings are distinct, and every invocation of a workgroup comes to the same barriers.
 
 The proof runs the dispatch. It keeps a state of all subgroups and a log of the events so far, each with a time. In each step, either one subgroup executes one instruction in lockstep, or all subgroups of a workgroup, having arrived at the same barrier, pass it at one instant. A load returns the latest bytes in the log. Three things have to be shown. There is always a next step: among the dynamic blocks of a subgroup there is one that waits for nobody (#decl("Lock.progress")), which is found by an order on their names. The run ends, since each invocation ends whatever it loads. And the log is a consistent execution of the axiomatic model, by the theorem about time orders at the end of @memory.
 
 The run uses the policy `Lockstep`, and so exists under every policy. If it had been made under the weakest, it would say nothing about the stronger ones.
 
-A steady program has no atomics, no accesses to whole composites, no memory barriers apart from control barriers, and no control barriers of subgroup scope. The five kernels of @kernels and all output of the compiler are steady. The theorem also does not cover read-only memory yet, that is, push constants. These are limits of the proof, and we know of no reason why such programs should lack executions.
+A steady program has no atomics, no accesses to whole composites, no memory barriers apart from control barriers, and no control barriers of subgroup scope. The kernels of @kernels and all output of the compiler are steady. Memory that no shader can write, such as push constants, may be used. The other restrictions are limits of the proof, and we know of no reason why such programs should lack executions.
 
 = Kernels verified from their binaries <kernels>
 
@@ -737,7 +737,7 @@ A steady program has no atomics, no accesses to whole composites, no memory barr
   [#decl("blake3Compress_verified")], [32 lanes], [the BLAKE3 compression function, seven rounds],
   table.hline())) <kerneltable>
 
-@kerneltable lists the kernels. Each was compiled by `glslc -O`. Each theorem has the same four parts: the words pass the complete validator and lift to a program; that program is the one the dispatch runs; it is safe under every policy, in every subgroup; and in every consistent execution there is no data race and the host reads the stated result. The inputs are universally quantified. For each kernel a second theorem says that a consistent execution exists, for all inputs and under every policy: #decl("subgroupReduce_inhabited"), #decl("lthashReduce_inhabited"), #decl("fissionScan_inhabited"), #decl("gf2_64Butterfly_inhabited") and #decl("blake3Compress_inhabited").
+@kerneltable lists five kernels that we wrote or adapted for these proofs. Each was compiled by `glslc -O`. Each theorem has the same four parts: the words pass the complete validator and lift to a program; that program is the one the dispatch runs; it is safe under every policy, in every subgroup; and in every consistent execution there is no data race and the host reads the stated result. The inputs are universally quantified. For each kernel a second theorem says that a consistent execution exists, for all inputs and under every policy: #decl("subgroupReduce_inhabited"), #decl("lthashReduce_inhabited"), #decl("fissionScan_inhabited"), #decl("gf2_64Butterfly_inhabited") and #decl("blake3Compress_inhabited").
 
 == A reduction in full
 
@@ -790,9 +790,54 @@ What should the specification of such a product be? A second implementation in L
 
 `blake3Compress_verified` says that 32 invocations each compute the BLAKE3 compression function: all sixteen words of its output, for any chaining value, message block, counter, length and flags. The reference is a Lean definition of about eighty lines that follows the specification, and is checked in the kernel on the hash of the empty string (#decl("empty_hash")). The shader has the macros for the quarter-round and the round copied from a production shader. It loads its input, runs seven rounds and stores the result, and the message schedule, which the reference computes by a permutation between rounds, is written out in it by hand. Its binary has 134 blocks.
 
-== What these kernels are
+== Shaders as they are shipped <shipped>
 
-We wrote the shaders for these proofs. The arithmetic of the last two is copied from production shaders and the rest follows production patterns, but the binaries of a shipped system are not proved here. Each dispatch has one workgroup, fixed sizes and full subgroups. None uses floating point.
+We wrote the shaders above for these proofs. The arithmetic of the last two is copied from production shaders and the rest follows production patterns, but nobody ships their binaries. Each dispatch has one workgroup, fixed sizes and full subgroups.
+
+The three theorems of @shippedtable are about shaders that we did not touch. They belong to `dsig-vulkan`, the Vulkan backend of a prover that works with sumchecks and Merkle trees over binary fields, and the words are those that its build produces. It uses `glslang` without an optimizer, so each local variable is memory and each call a construct of its own.
+
+#figure(caption: [Production shaders proved from their binaries, for any subgroup size and any contents of the buffers.], placement: auto, scope: "parent", table(
+  columns: (auto, auto, 1fr), align: (left, left, left),
+  table.hline(), [*Theorem*], [*Dispatch*], [*What the host reads*], table.hline(stroke: 0.5pt),
+  [#decl("keccakGkrLut192_verified")], [768 workgroups of 64], [32 tables of 256 elements of GF(2#super[192]), in which entry $v$ of table $d$ is the sum of the coefficients $8d + t$ over the bits $t$ that are set in $v$],
+  [#decl("keccakGkrLut320_verified")], [1,280 workgroups of 64], [the same over GF(2#super[320])],
+  [#decl("keccakGkrReduce_verified")], [any number of workgroups of 64], [the sum of `ranges` rows of `n` words each, for all values of these two push constants],
+  table.hline())) <shippedtable>
+
+The first two are the dispatches that the prover makes. Such a table lets the next shader contract a layer of Keccak circuits against 256 coefficients one byte at a time. The third adds up the partial sums that the workgroups of a sumcheck round leave behind.
+
+Evaluation alone does not prove these. A run whose loop is bounded by a push constant cannot be evaluated for every bound, and 81,920 invocations are too many to evaluate one after the other. `LeanSpv/Verify/LaneWp.lean` has a small program logic for them. #decl("Wp") says of a lane at some point of the program that, whatever its loads return, it stops after a given number of steps, has met no other lane, and its events satisfy a postcondition. Each kind of instruction has a rule, and a loop is an induction. A lane with a symbolic number is thus treated once for all lanes.
+
+What the three shaders have in common is a theorem too. In a #decl("WordMap"), invocation $i$ reads words of an input buffer and push constants, and stores at most word $i$ of an output buffer. Given the run of one invocation, #thm("WordMap.verified") gives safety, race freedom and the result for every number of workgroups, every subgroup size, also one that does not divide the workgroup, and every policy, and #thm("WordMap.inhabited") gives the executions. For the last row of the table this leaves:
+
+```lean
+theorem keccakGkrReduce_verified …
+    (h : Ready numWg m ranges p x y) (n : Nat) :
+  let D := entry.dispatch numWg n (mapMem p x y)
+  CompilesTo words entry ∧ … ∧
+  ∀ {pol R ex}, VulkanDispatchExec pol D R ex →
+    VulkanRaceFree ex ∧ ¬ HasDataRace ex ∧
+    (0 < n → ∀ i < m.toNat, i < numWg * 64 →
+      R.out (outAt i) =
+        word (rows x m.toNat i ranges.toNat))
+```
+
+`Ready` is what the host has to provide: buffers that are long enough, and indices and invocation numbers below 2#super[32]. The executions exist by #decl("keccakGkrLut192_inhabited"), #decl("keccakGkrLut320_inhabited") and #decl("keccakGkrReduce_inhabited"). The two table shaders lift to one program with different constants (#thm("kernel_192"), #thm("kernel_320")), so one proof serves both fields.
+
+These binaries have 463 to 565 words. For larger ones we stop at a weaker statement. Each row of @validtable is a theorem `valid` that the binary satisfies every rule of the complete validator, evaluated in the kernel from its words. What these shaders compute is not proved. The library's tests run the Merkle, Möbius and lattice hash shaders after lifting and compare the results with independent implementations.
+
+#figure(caption: [Production shaders proved valid in the kernel. The files are in `LeanSpv/Verify`.], table(
+  columns: (auto, 1fr, auto, auto), align: (left, left, right, right),
+  table.hline(), [*File*], [*Shader*], [*Words*], [*Blocks*], table.hline(stroke: 0.5pt),
+  [`LtHashShader`], [BLAKE3 lattice hash], [38,215], [662],
+  [`BinPcsSumcheckShader`], [sumcheck, GF(2#super[192])], [28,663], [493],
+  [`KeccakGkrGridShader`], [sums of a GKR round], [5,565], [130],
+  [`BinMerkleNodeShader`], [Merkle nodes, Keccak-256], [5,475], [176],
+  [`BinMerkleLeafShader`], [Merkle leaves, Keccak-256], [5,303], [159],
+  [`BinPcsMobiusShader`], [Möbius transform], [3,007], [88],
+  table.hline())) <validtable>
+
+For the largest of them lifting is the obstacle. It inlines every call, and the lattice hash, which calls one BLAKE3 function from many places, grows from 662 to 8,561 blocks. Evaluating that in the kernel took more than 36 GB before we stopped it. Lifting each function once, with a theorem that a call is that result with its registers renamed, would remove it. None of the kernels uses floating point.
 
 == Kernels that are wrong <wrong>
 
@@ -803,6 +848,8 @@ _No barrier._ #decl("noBarrier_races") takes the scan compiled without `barrier(
 _The wrong barrier._ #decl("bufferBarrier_races") takes the same source with a barrier that names buffer memory in place of workgroup memory. All invocations arrive at it, and none passes it before the others have come. Still the shared array is not among what it orders, and the same race is there. SPIRV-Tools accepts this shader too. Testing need not reveal the mistake, since a device may order more than the model demands, and the error then waits for another device.
 
 _A barrier that not everyone reaches._ #thm("DivergentBarrier.undefined") is about a shader in which only the first lane of each subgroup executes `barrier()`. It is undefined under all four policies. #thm("InactiveShuffle.undefined") is about one that stores what a shuffle read from a lane that does not take part.
+
+_A plain load that polls._ The sources of the prover of @shipped have a mistake that no validator reports. In a search for a proof of work, each workgroup lowers a shared word with `atomicMin`, and reads it before each step to see whether to go on. The read is a plain load. The buffer is declared `coherent`, which makes the load see a value that has been made visible but does not order it with the updates, and so every consistent execution has a data race, whether the load returns the old value or the new one (#thm("poll_coherent"), #thm("poll_coherent_new")). Such executions exist (#thm("poll_coherent_racy")). Another shader tests a word with a plain load before it sets a bit in it atomically. An atomic load without any memory semantics is enough to repair both (#thm("poll_atomic")). These theorems are litmus tests of the pattern and not about the two binaries. On hardware that writes 32-bit words whole, the harm is likely none. The model promises nothing.
 
 For undefined behaviour it is enough to find it under the most synchronized policy, since each execution of CM is one of the other three. For races, an execution has to be exhibited with all its events, and the checker of @memory confirms it in the kernel.
 
@@ -914,7 +961,7 @@ Theorems relate definitions to each other. Whether the definitions describe SPIR
 
 == The test suite
 
-The test suite makes 5,285 checks, all of which pass. They compare decoding, validation and lifting with SPIRV-Tools on 19 modules, run rule cases and malformed variants, and check the output of lifted kernels against independent Python implementations. A second suite is about the module builder and the compiler. It emits 437 modules, most of them from random programs, gives each to `spirv-val`, compares the structured programs with the flat machine, and runs shaders on Vulkan drivers.
+The test suite makes 5,414 checks, all of which pass. They compare decoding, validation and lifting with SPIRV-Tools on 27 modules, run rule cases and malformed variants, and check the output of lifted kernels against independent Python implementations. A second suite is about the module builder and the compiler. It emits 437 modules, most of them from random programs, gives each to `spirv-val`, compares the structured programs with the flat machine, and runs shaders on Vulkan drivers.
 
 == Mutated binaries
 
@@ -923,13 +970,13 @@ We mutated valid modules at random and compared the complete validator with `spi
 #figure(caption: [Verdicts on 7,500 random mutants of valid modules.], table(
   columns: (auto, auto, auto), align: (left, right, right),
   table.hline(), [], [*`spirv-val` accepts*], [*`spirv-val` refuses*], table.hline(stroke: 0.5pt),
-  [*accepted here*], [960], [58],
-  [*refused here*], [8], [6,474],
+  [*accepted here*], [1,011], [44],
+  [*refused here*], [12], [6,433],
   table.hline())) <fuzz>
 
-Eight mutants are refused only here. In each an input variable had lost its built-in decoration. We refuse this on purpose, since Vulkan has no such inputs in a compute shader.
+Twelve mutants are refused only here. In all but one an input variable had lost its built-in decoration. We refuse this on purpose, since Vulkan has no such inputs in a compute shader. In the last one a function calls itself that the entry point does not reach. SPIR-V forbids cycles only in the call graph of an entry point, and we refuse them everywhere.
 
-The other 58 are accepted only here, and are the more interesting ones. They break rules that we do not check. The most frequent complaints of `spirv-val` were that a block member or array stride is misaligned, that a decoration is applied to something it may not be applied to, and that a decoration or member offset is given twice. None of the reasons in the log concerns structured control flow, SSA form or the types of instructions. The rules are listed as unchecked in @valid because this experiment found them. A user of the library should read the soundness theorem as saying what it says, and run `spirv-val` as well.
+The other 44 are accepted only here, and are the more interesting ones. They break rules that we do not check. The most frequent complaints of `spirv-val` were that a decoration or member offset is given twice, that a local variable is not declared at the start of its function, that a debug name refers to a member that does not exist, and that a block member or array stride is misaligned. None of the reasons in the log concerns structured control flow, SSA form or the types of instructions. The rules are listed as unchecked in @valid because this experiment found them. A user of the library should read the soundness theorem as saying what it says, and run `spirv-val` as well.
 
 == Control-flow graphs
 
@@ -937,7 +984,9 @@ In an earlier comparison of the control-flow specification with `spirv-val` on 1
 
 == Production shaders
 
-On 187 modules, 168 compiled from production shaders and 19 fixtures, the complete validator accepts 182 and refuses 5. Four of these use cooperative matrices, and the fifth is a fixture that is invalid on purpose. All runs finish, in 25 seconds of processor time together. With the earlier, cubic checker, 17 of 210 such modules had not finished within eight seconds each. A function of 1,742 blocks now takes about a second, and one of 6,127 blocks about 20.
+On 187 modules, 168 compiled from production shaders and 19 fixtures, the complete validator accepts 182 and refuses 5. Four of these use cooperative matrices, and the fifth is a fixture that is invalid on purpose. All runs finish, in 26 seconds of processor time together. With the earlier, cubic checker, 17 of 210 such modules had not finished within eight seconds each. A shader with a function of 6,127 blocks now takes 10 seconds, and one with a function of 11,917 takes 3.
+
+The prover of @shipped builds 103 modules. The validator accepts 102 of them and refuses the one that uses cooperative matrices, in 1.4 seconds of processor time.
 
 == Memory model
 
@@ -950,14 +999,14 @@ Theorems about a memory model do not test a driver. We ran 123 compiled sBPF sha
 
 == Cost
 
-Proofs by evaluation have a price. The BLAKE3 binary is a literal of 10,437 words, and the kernel has to decode, validate and lift it. This takes 104 seconds and 16 GB of memory. The decoder reads its input by position, which in the kernel means walking a list each time, so a version that makes one pass is evaluated there, with a theorem that it gives the same result. We mention such things because they decide what is feasible. The definitions were written to be read, and where one was too slow for the kernel we added a second and a proof that the two agree.
+Proofs by evaluation have a price. The BLAKE3 binary is a literal of 10,437 words, and the kernel has to decode, validate and lift it. This takes 46 seconds of processor time and 3.3 GB of memory. It took 16 GB when the checks were one evaluation. Now the parser runs once, its result is written down as a definition that the kernel compares with the words, and each group of rules is a proof of its own about that definition. The lattice hash of @validtable, four times as long, takes 163 seconds and 9.6 GB. The decoder reads its input by position, which in the kernel means walking a list each time, so a version that makes one pass is evaluated there, with a theorem that it gives the same result. We mention such things because they decide what is feasible. The definitions were written to be read, and where one was too slow for the kernel we added a second and a proof that the two agree.
 
 = What has to be trusted <trust>
 
 - *The Lean kernel*, with the axioms `propext`, `Classical.choice` and `Quot.sound`. The library's gates reject any theorem that depends on others. In particular no proof relies on compiled code.
 - *The definitions.* The semantics are our reading of the specification and of two published models. This includes the lifter, the step relation, the memory model, the definition of a dispatch and the specifications of the kernels. Agreement with Khronos's tools and tests is evidence, and it is how we found the error about dominance of @cfg.
 - *Drivers and hardware.* The theorems end at the Vulkan memory model and SIMT-Step. Whether a given device implements them is a separate question. The authors of SIMT-Step report that a few devices show unusual behaviour @simtstep.
-- *Not* `glslc`, whose output is checked, and *not* our emitter, whose output is checked too.
+- *Not* `glslc`, `glslang` or our emitter, whose outputs are checked too.
 
 When an emitted shader is used outside Lean, one also relies on Lean's compiler, which turns `compileFlatSbpfBytes` into an executable, and on the tool that writes the file.
 
@@ -999,7 +1048,7 @@ RESOLVE validates kernels in three steps @resolve26. It perturbs timing by binar
 
 The grammar, control-flow rules, subgroup semantics and memory model of SPIR-V fit into one mechanized development, and theorems about real binaries can be proved in it. Putting them together was more than an exercise in porting. Two notions of dominance had to be told apart. The declaration of the memory model in the header of a module turned out to decide whether a barrier suffices. Coherence had to move from events to bytes before narrow accesses made sense. That executions exist at all had to be proved, and not assumed. And a specification of control flow by paths needed a decision procedure of a new shape before the kernel could apply it to shaders as compilers emit them.
 
-The clearest next steps are a proof that the emitter's check always succeeds within its size limits, floating point, and kernels as they are shipped, whose binaries have several hundred blocks. The control-flow check is no longer what stands in the way of the last.
+The clearest next steps are a proof that the emitter's check always succeeds within its size limits, floating point, and the results of larger kernels as they are shipped. Their validity can be proved now. What stands in the way of the rest is that calls are inlined.
 
 *Artifact.* The library is at #link("https://github.com/emberian/lean-spv") under the MIT and Apache 2.0 licences. `docs/paper/verify_paper_claims.py` checks the declarations, figures and files named here against the pinned commit.
 
@@ -1050,8 +1099,10 @@ The clearest next steps are a proof that the emitter's check always succeeds wit
     [`LeanSpv/Verify/Gf2_64.lean`], [#decl("gfMul_unique")],
     [`LeanSpv/Verify/Inhabited.lean`], [#decl("Certified.inhabited")],
     [`LeanSpv/Verify/KernelSound.lean`], [#decl("Certified"), #decl("kernel_sound")],
+    [`LeanSpv/Verify/LaneWp.lean`], [#decl("Wp")],
     [`LeanSpv/Verify/Separate.lean`], [#decl("Separate")],
-    [`LeanSpv/Verify/VerifiedKernels.lean`], [#decl("blake3Compress_inhabited"), #decl("blake3Compress_verified"), #decl("fissionScan_inhabited"), #decl("fissionScan_verified"), #decl("gf2_64Butterfly_inhabited"), #decl("gf2_64Butterfly_verified"), #decl("lthashReduce_inhabited"), #decl("lthashReduce_verified"), #decl("subgroupReduce_inhabited"), #decl("subgroupReduce_verified")],
+    [`LeanSpv/Verify/WordMap.lean`], [#decl("WordMap"), #thm("WordMap.inhabited"), #thm("WordMap.verified")],
+    [`LeanSpv/Verify/VerifiedKernels.lean`], [#decl("blake3Compress_inhabited"), #decl("blake3Compress_verified"), #decl("fissionScan_inhabited"), #decl("fissionScan_verified"), #decl("gf2_64Butterfly_inhabited"), #decl("gf2_64Butterfly_verified"), #decl("keccakGkrLut192_inhabited"), #decl("keccakGkrLut192_verified"), #decl("keccakGkrLut320_inhabited"), #decl("keccakGkrLut320_verified"), #decl("keccakGkrReduce_inhabited"), #decl("keccakGkrReduce_verified"), #decl("lthashReduce_inhabited"), #decl("lthashReduce_verified"), #decl("subgroupReduce_inhabited"), #decl("subgroupReduce_verified")],
     [`LeanSpv/Emit/EmitLiftSound.lean`], [#decl("emitSimtBytes_sound")],
     [`LeanSpv/Emit/WeldSound.lean`], [#decl("welded_ends"), #decl("welded_finishes")],
     [`LeanSpv/Sbpf/Flat.lean`], [#decl("FlatSbpfProg")],

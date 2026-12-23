@@ -5,7 +5,7 @@ paper = "lean-spv-preprint.typ"
 
 [repo.lean-spv]
 path = "."
-rev = "05fa8a6"
+rev = "57e0bb4"
 
 # Numbers that are not findings.
 [allow]
@@ -17,33 +17,40 @@ rev = "05fa8a6"
 "31" = "exponent in the stated bound"
 "16" = "word size; the 16 remaining verdicts are checked as a difference"
 "32" = "word size, lanes of a subgroup"
-"05" = "first digits of the name of the commit"
+"57" = "first digits of the name of the commit"
 
 [[count]]
 files = ["*.lean"]
 what = 'files'
-expect = 162
-text = ["162 Lean files"]
+expect = 176
+text = ["176 Lean files"]
 
 [[count]]
 files = ["*.lean"]
 except = ["*Generated*"]
 what = 'lines'
 round = 3
-expect = 50000
-text = ["about 50,000 lines outside the generated tables"]
+expect = 59000
+text = ["about 59,000 lines outside the generated tables"]
 
 [[count]]
 files = ["*.lean"]
 what = '^(?:private |protected |@\[[^\]]*\] *)*(?:theorem|lemma) '
-expect = 2232
-text = ["2,232 theorems and lemmas"]
+expect = 2348
+text = ["2,348 theorems and lemmas"]
+
+[[count]]
+files = ["LeanSpv/*.lean"]
+what = '^  0x[0-9a-f]{50,}'
+round = 2
+expect = 6900
+text = ["some 6,900 of them the words of binaries"]
 
 [[count]]
 files = ["LeanSpv/Memory/*.lean"]
 what = '^(?:litmus|#tooth) '
-expect = 149
-text = ["149 checked litmus verdicts"]
+expect = 157
+text = ["157 checked litmus verdicts"]
 
 [[count]]
 files = ["LeanSpv/Memory/Litmus/Khronos.lean"]
@@ -60,14 +67,14 @@ text = ["[`Khronos`], [15], [23]"]
 [[count]]
 files = ["LeanSpv/Memory/Litmus/Compute.lean"]
 what = '^litmus '
-expect = 14
-text = ["[`Compute`], [14], [23]"]
+expect = 17
+text = ["[`Compute`], [17], [28]"]
 
 [[count]]
 files = ["LeanSpv/Memory/Litmus/Compute.lean"]
 what = '^#tooth '
-expect = 23
-text = ["[`Compute`], [14], [23]"]
+expect = 28
+text = ["[`Compute`], [17], [28]"]
 
 [[count]]
 files = ["LeanSpv/Memory/Litmus/Dat3MAtomic.lean"]
@@ -126,8 +133,8 @@ text = ["gives eight malformed binaries"]
 [[count]]
 files = ["LeanSpv/Verify/VerifiedKernels.lean"]
 what = '^theorem \w+_verified '
-expect = 5
-text = ["Five kernels, compiled from GLSL"]
+expect = 8
+text = ["Eight kernels are proved safe"]
 
 [[count]]
 files = ["vendor/khronos/spirv.core.grammar.json"]
@@ -517,6 +524,46 @@ file = "LeanSpv/Verify/VerifiedKernels.lean"
 contains = ["Fin 32 → BitVec 64", "CompilesTo", "¬ HasDataRace ex", "Gf2_64.gfMul"]
 
 [[decl]]
+name = "Wp"
+file = "LeanSpv/Verify/LaneWp.lean"
+contains = ["∀ o, ∃ es, laneRows prog M dec o K th = some (false, es, []) ∧ P es"]
+
+[[decl]]
+name = "WordMap"
+file = "LeanSpv/Verify/WordMap.lean"
+contains = ["(F : Nat → Option (BitVec 32))", "Does x (outAt i) (F i) True", "∀ β, β .globalInvocationId 0 = i"]
+
+[[decl]]
+name = "keccakGkrLut192_verified"
+file = "LeanSpv/Verify/VerifiedKernels.lean"
+contains = ["KeccakGkrLut192.entry.dispatch 768 n", "CompilesTo", "¬ HasDataRace ex", "∀ d v w, d < 32 → v < 256 → w < 6"]
+
+[[decl]]
+name = "keccakGkrLut192_inhabited"
+file = "LeanSpv/Verify/VerifiedKernels.lean"
+contains = ["(pol : SimtStepPolicy)", "VulkanDispatchExec pol"]
+
+[[decl]]
+name = "keccakGkrLut320_verified"
+file = "LeanSpv/Verify/VerifiedKernels.lean"
+contains = ["KeccakGkrLut320.entry.dispatch 1280 n", "CompilesTo", "¬ HasDataRace ex", "∀ d v w, d < 32 → v < 256 → w < 10"]
+
+[[decl]]
+name = "keccakGkrLut320_inhabited"
+file = "LeanSpv/Verify/VerifiedKernels.lean"
+contains = ["(pol : SimtStepPolicy)", "VulkanDispatchExec pol"]
+
+[[decl]]
+name = "keccakGkrReduce_verified"
+file = "LeanSpv/Verify/VerifiedKernels.lean"
+contains = ["{m ranges : BitVec 32}", "KeccakGkrReduce.entry.dispatch numWg n", "CompilesTo KeccakGkrReduce.words KeccakGkrReduce.entry", "¬ HasDataRace ex", "(0 < n → ∀ i < m.toNat, i < numWg * 64 → R.out (outAt i) = word (KeccakGkrReduce.rows x m.toNat i ranges.toNat))"]
+
+[[decl]]
+name = "keccakGkrReduce_inhabited"
+file = "LeanSpv/Verify/VerifiedKernels.lean"
+contains = ["(pol : SimtStepPolicy)", "VulkanDispatchExec pol"]
+
+[[decl]]
 name = "lthashReduce_inhabited"
 file = "LeanSpv/Verify/VerifiedKernels.lean"
 contains = ["(pol : SimtStepPolicy)", "VulkanDispatchExec pol"]
@@ -623,13 +670,56 @@ text = ["is element 255 of an array if the index is an unsigned"]
 
 [[source]]
 file = "README.md"
-match = ["a function of 1,742 blocks takes about a second, one of 6,127 blocks about 20"]
-text = ["A function of 1,742 blocks now takes about a second, and one of 6,127 blocks about 20"]
+match = ["--vulkan-full takes 10 seconds of CPU for a shader with a function of 6,127 blocks, and 3 for one with a function of 11,917"]
+text = ["A shader with a function of 6,127 blocks now takes 10 seconds, and one with a function of 11,917 takes 3"]
 
 [[source]]
 file = "README.md"
-match = ["It needs a program without atomics, accesses to whole composites, OpMemoryBarrier and subgroup-scope control barriers"]
+match = ["The program may not have calls, and no invocation may come to an atomic, an access to a whole composite, an OpMemoryBarrier or a subgroup-scope control barrier"]
 text = ["A steady program has no atomics, no accesses to whole composites, no memory barriers apart from control barriers, and no control barriers of subgroup scope"]
+
+[[source]]
+file = "LeanSpv/Verify/Inhabited.lean"
+match = ["sharedOrInput D.mem = true"]
+text = ["all memory is shared or read-only, bindings are distinct"]
+
+[[source]]
+file = "LeanSpv/Verify/VerifiedKernels.lean"
+match = ["768 workgroups of 64", "over GF(2^192)", "over GF(2^320)", "in 1280 workgroups"]
+text = ["[768 workgroups of 64]", "[1,280 workgroups of 64]", "[the same over GF(2#super[320])]"]
+
+[[source]]
+file = "LeanSpv/Verify/WordMap.lean"
+match = ["theorem verified (n : Nat) : let D := e.dispatch numWg n (mapMem p x y)", "(∀ pol (w : Fin D.numWg) (g : Fin D.sgPerWg), Safe pol (D.env w g) D.prog (D.start w g))", "VulkanRaceFree ex ∧ ¬ HasDataRace ex ∧ (0 < n → ∀ i v, i < numWg * e.wgSize → F i = some v → R.out (outAt i) = word v)", "theorem inhabited (n : Nat) (pol : SimtStepPolicy) : ∃ R ex, VulkanDispatchExec pol", "The last subgroup of a workgroup may be partial"]
+text = ["#thm(\"WordMap.verified\") gives safety, race freedom and the result for every number of workgroups, every subgroup size, also one that does not divide the workgroup, and every policy", "#thm(\"WordMap.inhabited\") gives the executions"]
+
+[[source]]
+file = "LeanSpv/Verify/KeccakGkrLut.lean"
+match = ["one invocation for each word of the table", "What the host has to provide: 256 elements", "theorem kernel_192", "theorem kernel_320"]
+text = ["256 elements of GF(2#super[192])", "contract a layer of Keccak circuits against 256 coefficients", "(#thm(\"kernel_192\"), #thm(\"kernel_320\"))"]
+rounded = ["192", "320"]
+
+[[source]]
+file = "LeanSpv/Verify/LtHashShader.lean"
+match = ["It has 13 functions with 662 blocks", "ofLines 38215"]
+text = ["with 662 blocks in 13 functions", "of up to 38,215 words, are proved valid"]
+
+[[source]]
+file = "README.md"
+match = ["lifting inlines 8,561 blocks, and evaluating that in the kernel takes more than 36 GB", "| BinPcsSumcheckShader | sumcheck rounds over GF(2^192) | 28,663 | 493 |", "| KeccakGkrGridShader | sums of a GKR round | 5,565 | 130 |", "| BinMerkleNodeShader | Merkle nodes, Keccak-256 | 5,475 | 176 |", "| BinMerkleLeafShader | Merkle leaves, Keccak-256 | 5,303 | 159 |", "| BinPcsMobiusShader | Möbius transform and changes of layout | 3,007 | 88 |", "| LtHashShader | BLAKE3 lattice hash of a validator | 38,215 | 662 |"]
+text = ["grows from 662 to 8,561 blocks", "took more than 36 GB before we stopped it", "[38,215], [662]", "[sumcheck, GF(2#super[192])], [28,663], [493]", "[5,565], [130]", "[Merkle nodes, Keccak-256], [5,475], [176]", "[Merkle leaves, Keccak-256], [5,303], [159]", "[3,007], [88]"]
+
+[[source]]
+repo = "here"
+file = "evidence/fixtures.log"
+match = ["dsig_keccak_gkr_lut: 565 words", "dsig_keccak_gkr_lut_192: 565 words", "dsig_keccak_gkr_reduce: 463 words"]
+text = ["These binaries have 463 to 565 words"]
+
+[[derived]]
+expr = "1280 * 64"
+format = ","
+value = "81,920"
+text = ["81,920 invocations are too many"]
 
 [[source]]
 file = "LeanSpv/Lift/LiftModule.lean"
@@ -638,8 +728,8 @@ text = ["[`GLSL450`], [`Workgroup` variable], [available or visible at workgroup
 
 [[source]]
 file = "LeanSpv/Memory/Litmus/Compute.lean"
-match = ["#tooth shared_barrier_unavailable : AlwaysRacy", "litmus shared_barrier_avvis : Allowed", "#tooth shared_barrier_avOnly : AlwaysRacy", "litmus mixed_size_read : Allowed", "#tooth mixed_size_atomics : Racy"]
-text = ["every consistent execution in which the message arrives has a data race (#thm(\"shared_barrier_unavailable\"))", "it is allowed and race-free (#thm(\"shared_barrier_avvis\"))", "the race is back (#thm(\"shared_barrier_avOnly\"))", "is allowed (#thm(\"mixed_size_read\"))", "and race (#thm(\"mixed_size_atomics\"))"]
+match = ["#tooth shared_barrier_unavailable : AlwaysRacy", "litmus shared_barrier_avvis : Allowed", "#tooth shared_barrier_avOnly : AlwaysRacy", "litmus mixed_size_read : Allowed", "#tooth poll_coherent : AlwaysRacy", "#tooth poll_coherent_new : AlwaysRacy", "#tooth poll_coherent_racy : Racy", "litmus poll_atomic : NeverRacy", "#tooth mixed_size_atomics : Racy"]
+text = ["every consistent execution in which the message arrives has a data race (#thm(\"shared_barrier_unavailable\"))", "it is allowed and race-free (#thm(\"shared_barrier_avvis\"))", "the race is back (#thm(\"shared_barrier_avOnly\"))", "is allowed (#thm(\"mixed_size_read\"))", "every consistent execution has a data race, whether the load returns the old value or the new one (#thm(\"poll_coherent\"), #thm(\"poll_coherent_new\"))", "Such executions exist (#thm(\"poll_coherent_racy\"))", "is enough to repair both (#thm(\"poll_atomic\"))", "and race (#thm(\"mixed_size_atomics\"))"]
 
 [[source]]
 file = "LeanSpv/Verify/KernelTeeth.lean"
@@ -681,8 +771,8 @@ text = ["a literal of 10,437 words"]
 [[source]]
 repo = "here"
 file = "evidence/run_tests.log"
-match = ["19 modules against SPIRV-Tools", "5285/5285 checks pass"]
-text = ["makes 5,285 checks, all of which pass", "SPIRV-Tools on 19 modules"]
+match = ["27 modules against SPIRV-Tools", "5414/5414 checks pass"]
+text = ["makes 5,414 checks, all of which pass", "SPIRV-Tools on 27 modules"]
 
 [[source]]
 repo = "here"
@@ -693,14 +783,14 @@ text = ["It emits 437 modules", "We ran 123 compiled sBPF shaders", "AMD Radeon 
 [[source]]
 repo = "here"
 file = "evidence/recorded-measurements.md"
-match = ["on 168 modules compiled from production shaders and 19 fixtures", "187 modules: 182 accepted, 5 refused (4 use cooperative matrices, 1 is a deliberately invalid fixture), none unfinished; 25 s of CPU in all"]
-text = ["On 187 modules, 168 compiled from production shaders and 19 fixtures, the complete validator accepts 182 and refuses 5", "in 25 seconds of processor time"]
+match = ["on 168 modules compiled from production shaders and 19 fixtures", "187 modules: 182 accepted, 5 refused (4 use cooperative matrices, 1 is a deliberately invalid fixture), none unfinished; 26 s of CPU in all"]
+text = ["On 187 modules, 168 compiled from production shaders and 19 fixtures, the complete validator accepts 182 and refuses 5", "in 26 seconds of processor time"]
 
 [[source]]
 repo = "here"
 file = "evidence/recorded-measurements.md"
-match = ["104 s, 16 GB"]
-text = ["takes 104 seconds and 16 GB of memory"]
+match = ["46 s of CPU, 3.3 GB", "163 s of CPU, 9.6 GB", "104 s, 16 GB", "103 modules: 102 accepted, 1 refused (cooperative matrices); 1.4 s of CPU"]
+text = ["takes 46 seconds of processor time and 3.3 GB of memory", "takes 163 seconds and 9.6 GB", "It took 16 GB when the checks were one evaluation", "builds 103 modules. The validator accepts 102 of them", "in 1.4 seconds of processor time"]
 
 [[source]]
 repo = "here"
@@ -735,11 +825,11 @@ text = ["Of the 16 others"]
 [[source]]
 repo = "here"
 file = "evidence/fuzz.log"
-match = ["here accept, spirv-val accept: 960 here accept, spirv-val refuse: 58 here refuse, spirv-val accept: 8 here refuse, spirv-val refuse: 6474"]
-text = ["[*accepted here*], [960], [58]", "[*refused here*], [8], [6,474]", "The other 58 are accepted only here"]
+match = ["here accept, spirv-val accept: 1011 here accept, spirv-val refuse: 44 here refuse, spirv-val accept: 12 here refuse, spirv-val refuse: 6433"]
+text = ["[*accepted here*], [1,011], [44]", "[*refused here*], [12], [6,433]", "The other 44 are accepted only here", "Twelve mutants are refused only here"]
 
 [[derived]]
-expr = "960 + 6474 + 8 + 58"
+expr = "1011 + 6433 + 12 + 44"
 format = "d"
 value = "7500"
 text = ["on 7,500 mutants", "Verdicts on 7,500 random mutants"]
