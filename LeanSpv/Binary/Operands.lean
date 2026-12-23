@@ -162,6 +162,13 @@ def string? (i : Inst) : Option String :=
 
 end Inst
 
+/-- `f i.op`, with the opcode taken out of the instruction first. The kernel then computes `f` once for each opcode, and not
+again for every instruction: it recognizes the constructor, but not the unevaluated term `i.op`. -/
+def onOp {α : Type} (f : Opcode → α) : Inst → α
+  | ⟨_, o, _⟩ => f o
+
+@[simp] theorem onOp_apply {α : Type} (f : Opcode → α) (i : Inst) : onOp f i = f i.op := rfl
+
 /-- What fixes the width of type-dependent literals, for a whole module. -/
 structure WidthEnv where
   /-- Words per literal of each numeric type. -/

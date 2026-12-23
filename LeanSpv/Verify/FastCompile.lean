@@ -463,6 +463,15 @@ theorem validate_of_checked {m : RawModule} {v : ModuleView} (h : checkView v = 
   rw [validateVulkan_of (h hv) h4.2]
   simp only [passed_ok h5, passed_ok h6, passed_ok h7]
 
+/-- Words with a checked view are a valid module. -/
+theorem valid_of_view {ws : Array UInt32} {v : ModuleView} (hv : ViewOf ws v) (hc : Checked v) :
+    ∃ m, decodeWords ws = .ok m ∧ validateVulkanComplete m = .ok ⟨m, v, .ofView v⟩ ∧ ValidVulkanComplete m v := by
+  simp only [ViewOf, Option.map_eq_some_iff] at hv
+  obtain ⟨⟨m, v'⟩, h1, rfl⟩ := hv
+  obtain ⟨h2, h3⟩ := viewList_spec h1
+  have h4 := validate_of_checked h3 hc
+  exact ⟨m, h2, h4, (validateVulkanComplete_sound h4).2.2⟩
+
 /-- **Words with a checked view compile**, to what the lifter makes of the view. -/
 theorem compile_of_view {ws : Array UInt32} {v : ModuleView} {k : LiftedKernel} (hv : ViewOf ws v) (hc : Checked v)
     (hk : lift v = .ok k) : ∃ m, compile ws = some ⟨m, v, k⟩ := by
@@ -488,6 +497,7 @@ theorem compilesTo_view {ws : Array UInt32} {v : ModuleView} {e : Entry} (hv : V
   obtain ⟨m, h3⟩ := compile_of_view hv hc h1
   exact ⟨_, compile_ok h3, of_decide_eq_true h2⟩
 
+#leanspv_verify_axioms valid_of_view
 #leanspv_verify_axioms compile_of_view
 #leanspv_verify_axioms compilesTo_view
 

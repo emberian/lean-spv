@@ -209,16 +209,19 @@ def layoutOf (t : Ty) : L (List (Nat × Leaf)) := do
 /-- `r := *p`. -/
 def loadTo (r p : Id) (acc : Access) : L Unit := do
   let info ← ptrOf p
-  match ← layoutOf info.ty, info.ty.scalar?, info.cell with
-  | _, some .i32, _ | _, some .i64, .u64 => emit (.load r p acc)
-  | ls, _, _ => build r info.ty (← ls.mapM fun (off, l) => loadLeaf p info acc off l)
+  match info.ty.scalar?, info.cell with
+  | some .i32, _ | some .i64, .u64 => emit (.load r p acc)
+  | _, _ => build r info.ty (← (← layoutOf info.ty).mapM fun (off, l) => loadLeaf p info acc off l)
 
 /-- `*p := x`. -/
 def storeFrom (p x : Id) (acc : Access) : L Unit := do
   let info ← ptrOf p
-  let ls ← layoutOf info.ty
-  let xs ← leavesOf x info.ty 0 ls.length
-  for ((off, l), y) in ls.zip xs do storeLeaf p info acc off y l
+  match info.ty.scalar? with
+  | some .i32 => emit (.store p x acc)
+  | _ =>
+    let ls ← layoutOf info.ty
+    let xs ← leavesOf x info.ty 0 ls.length
+    for ((off, l), y) in ls.zip xs do storeLeaf p info acc off y l
 
 /-- Number of cells of a variable of known size. -/
 def cellCount (t : Ty) (cell : ElemTy) : Nat := (t.size + cell.bytes - 1) / cell.bytes
@@ -246,7 +249,7 @@ Otherwise accesses are non-private, `Coherent` ones are made available and visib
 scope, and `Workgroup` ones at workgroup scope. -/
 def accessOf (cx : Ctx) (info : PtrInfo) (write : Bool) (ops : List UInt32) : L Access := do
   let flag := if write then MemSemMask.makeAvailable else MemSemMask.makeVisible
-  if info.sc = .function ∨ info.sc = .private_ then return {}
+  if info.sc matches .function | .private_ then return {}
   if cx.vulkan then
     let mask := ops.headD 0
     -- the operands of the bits, lowest first: an alignment, then the scopes of availability and of visibility
@@ -722,10 +725,6 @@ def retarget (own : IdSet) (ends : IdMap Id) (b : Block Instr) : Block Instr :=
         { q with incoming := q.incoming.map fun e => (e.1, ends.getD e.2 e.2) } }
   else b
 
-/-- `f i.op`, with the opcode taken out of the instruction first: the kernel then computes `f` once for each opcode. -/
-def onOp {α : Type} (f : Opcode → α) : Inst → α
-  | ⟨_, o, _⟩ => f o
-
 /-- Lift a call, where `inline` lifts the body of the callee. -/
 def liftCall (cx : Ctx) (fr : Frame) (inline : Function → List Id → Id → Option Id → L (List (Id × Id))) (i : Inst) : L Unit := do
   let callee ← liftM (need "called function"
@@ -736,7 +735,7 @@ def liftCall (cx : Ctx) (fr : Frame) (inline : Function → List Id → Id → O
   let back ← fresh
   close (.selectionMerge back) (.branch inner)
   let rs ← inline callee ((i.argIds.drop 1).map (look fr)) inner (some back)
-  if ty = .void then startBlock { label := back }
+  if ty matches .void then startBlock { label := back }
   else
     setType r ty
     startBlock { label := back, phis := [⟨r, rs⟩] }
@@ -757,7 +756,7 @@ def inlineFn (cx : Ctx) : Nat → Function → List Id → Id → Option Id → 
     let mut ends : IdMap Id := {}
     let mut rets : List (Id × Id) := []
     for b in f.blocks do
-      let phis ← (b.body.filter (·.op == .OpPhi)).mapM fun i => do
+      let phis ← (b.body.filter (onOp (· == .OpPhi))).mapM fun i => do
         let r := look fr (i.resultId?.getD 0)
         let ty ← liftM (cx.table.ty (i.resultType?.getD 0))
         if ty matches .ptr .. then fail (.unsupported "OpPhi of pointers")

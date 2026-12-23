@@ -14,7 +14,7 @@ Compute shaders, most of them from two production Vulkan projects by the same au
 | `missing_barrier` | `tests/shaders/subgroup_reduce.comp`, by `glslc`; wrong on purpose | `-DLANES=8 -DNO_BARRIER` |
 | `fission_no_barrier`, `fission_buffer_barrier` | `tests/shaders/fission_scan.comp`, by `glslc -O`; wrong on purpose | `-DWAVES=2u -DWAVE=1u` with `-DNO_BARRIER` or `-DBUFFER_BARRIER` |
 | `mixed_widths` | `tests/shaders/mixed_widths.spvasm`, by `spirv-as --target-env spv1.5` | |
-| `emb_blake3_lthash` | emberdancer `src/ballet/gpu/blake3_lthash.comp` | |
+| `emb_blake3_lthash` | emberdancer `src/ballet/gpu/blake3_lthash.comp`, proved valid (`LeanSpv/Verify/LtHashShader.lean`) | |
 | `emb_reedsol_turbine` | emberdancer `src/ballet/gpu/reedsol_turbine.comp` | |
 | `emb_reedsol_turbine_g` | same | `-g` |
 | `emb_reedsol_turbine_gVS` | same | `-gVS` |

@@ -54,6 +54,8 @@ Such executions exist. `subgroupReduce_inhabited` and its four siblings prove it
 
 The shaders are in `tests/shaders`. The arithmetic of the butterflies and of BLAKE3 is copied from production shaders, and the shaders around it are written for these proofs. `scripts/embed_kernel.py` writes the Lean file for a binary.
 
+`LeanSpv/Verify/LtHashShader.lean` takes a whole shipped shader, 38,215 words with 662 blocks, compiled without changes: `valid` proves that it satisfies every rule of the complete validator. What it computes is not proved. The lifter inlines it to 8,561 blocks, and evaluating that in the kernel takes more than 36 GB.
+
 ## Building and testing
 
 ```

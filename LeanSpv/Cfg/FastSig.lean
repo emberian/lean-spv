@@ -289,7 +289,7 @@ include H hd h1
 theorem above_spec {c : Nat × Id} (hc : c.2 ∈ g.labels) : match (factsOf g p).above.get? (inPart (g.blocks.length + 1) p c) with
     | none => ∀ b, ¬ InC g d c b
     | some r => (∃ b, InC g d c b) ∧ Rep (fun c : Nat × Id => c.2 ∈ g.labels) (inPart (g.blocks.length + 1) p) r fun c' => ∀ b, InC g d c b → InC g d c' b := by
-  have h2 := common_spec (at0 (factsOf g p).sig) (g.labels.map p) [] .leaf (fun k => by simp [Trie.get?]) (inPart (g.blocks.length + 1) p c)
+  have h2 := common_spec (at0 (factsOf g p).sig) (g.labels.map p) [] .leaf (fun k => by simp) (inPart (g.blocks.length + 1) p c)
   have h3 : (factsOf g p).above = Facts.common (at0 (factsOf g p).sig) (g.labels.map p) .leaf := by
     show Facts.common _ ((g.labels.map (nodeOf g p)).map (·.pos)) .leaf = _
     rw [List.map_map]; rfl

@@ -45,8 +45,8 @@ def termOfInst (i : Inst) : Term := match i.op, i.argIds with
 def ofBasicBlock (b : BasicBlock) : Block Inst where
   label := b.id
   merge := (b.merge?.map mergeOfInst).getD .none
-  phis  := (b.body.filter (·.op == .OpPhi)).map fun i => ⟨(i.resultId?).getD 0, pairUp i.argIds⟩
-  body  := b.body.filter fun i => !(i.op == .OpPhi || isMerge i.op)
+  phis  := (b.body.filter (onOp (· == .OpPhi))).map fun i => ⟨(i.resultId?).getD 0, pairUp i.argIds⟩
+  body  := b.body.filter (onOp fun o => !(o == .OpPhi || isMerge o))
   term  := termOfInst b.terminator
 
 def ofFunction (f : Function) : Fn Inst := ⟨f.blocks.map ofBasicBlock⟩
