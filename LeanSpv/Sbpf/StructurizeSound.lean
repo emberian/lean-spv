@@ -13,7 +13,7 @@ namespace LeanSpv.Sbpf
 
 open LeanSpv.Core (Id)
 
-variable {p : FlatSbpfProg}
+variable {p : JumpProg}
 
 /-! ## Regions -/
 
@@ -21,7 +21,7 @@ section
 variable (hu : ∀ i ∈ p.code.toList, i.user = true)
 include hu
 
-theorem user_at {pc : Nat} {i : FlatInsn} (h : p.code[pc]? = some i) : i.user = true :=
+theorem user_at {pc : Nat} {i : JumpInsn} (h : p.code[pc]? = some i) : i.user = true :=
   hu i (Array.mem_toList_iff.mpr (Array.mem_of_getElem? h))
 
 theorem chunk_straight (joint : Nat → Bool) : ∀ (f pc : Nat),
@@ -37,10 +37,14 @@ theorem chunk_straight (joint : Nat → Bool) : ∀ (f pc : Nat),
       · rename_i hc
         simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hc
         exact .cons hi hui hc.1 (chunk_straight joint f (pc + 1))
-    · rename_i t ht
+    · rename_i t is ht
+      have hui : ∀ i ∈ is, i.user = true ∧ i.faults = false := by
+        have := user_at hu ht
+        simpa only [JumpInsn.user, List.all_eq_true, Bool.and_eq_true, Bool.not_eq_true'] using this
       split
-      · exact .ja ht (.nil t)
-      · exact .ja ht (chunk_straight joint f t)
+      · have := Straight.ja ht hui (.nil t)
+        rwa [List.append_nil] at this
+      · exact .ja ht hui (chunk_straight joint f t)
     · rename_i he; exact .exit he
     · exact .nil pc
 
@@ -54,7 +58,7 @@ theorem guardAt_guarded {joint : Nat → Bool} {f pc : Nat} {g : SbpfGuard} {y n
     · rename_i hf
       cases h
       have := user_at hu hj
-      simp only [FlatInsn.user, Bool.and_eq_true, bne_iff_ne] at this
+      simp only [JumpInsn.user, Bool.and_eq_true, bne_iff_ne] at this
       refine (chunk_straight hu joint f pc).guard (fun i hi => ?_) hj this.1 this.2
       simp only [Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at hf
       exact hf.2 i hi
@@ -62,7 +66,7 @@ theorem guardAt_guarded {joint : Nat → Bool} {f pc : Nat} {g : SbpfGuard} {y n
   · cases h
 
 /-- The region does what the code from `e` does. -/
-def Region.Ok (p : FlatSbpfProg) (r : Region) (e : Nat) : Prop := match r.stmt with
+def Region.Ok (p : JumpProg) (r : Region) (e : Nat) : Prop := match r.stmt with
   | none => r.out = .one e
   | some s => Goes p s e r.out.ending
 
@@ -79,7 +83,7 @@ theorem final_cap (m : Nat) (s : SbpfState) : p.final m s = p.final (cap p m) s 
   unfold cap
   split
   · rfl
-  · rename_i h; rw [FlatSbpfProg.final_end (Nat.not_lt.mp h), FlatSbpfProg.final_end (Nat.le_refl _)]
+  · rename_i h; rw [JumpProg.final_end (Nat.not_lt.mp h), JumpProg.final_end (Nat.le_refl _)]
 
 omit hu in
 theorem Region.Ok.dyn {r : Region} {e : Nat} (h : r.Ok p e) : Goes p (r.dyn p).1 e (Dyn (r.dyn p).2) := by
@@ -117,7 +121,7 @@ theorem plain_ok (t : Task) : (plain p indeg f rec t).Ok p t.pc := by
     split
     · rfl
     · have ha := hr { t with enter := 0, pc := y, cnt := 1 }
-      have hb := hr { t with enter := 0, pc := n, cnt := 1 }
+      have hb := hr { t with enter := 0, pc := n, cnt := 1, gas := (rec { t with enter := 0, pc := y, cnt := 1 }).left }
       split
       · rename_i heq
         have ga := ha.goes
@@ -136,69 +140,76 @@ theorem plain_ok (t : Task) : (plain p indeg f rec t).Ok p t.pc := by
     · rfl
     · exact .after (.code (chunk_straight hu _ f t.pc)) (hr _)
 
-theorem loopAt_ok {t : Task} {r : Region} (h : loopAt p indeg f rec t = some r) : r.Ok p t.pc := by
-  unfold loopAt at h
+theorem whileAt_ok {t : Task} {r : Region} (h : whileAt p indeg f rec t = .ok r) : r.Ok p t.pc := by
+  unfold whileAt at h
   simp only at h
   split at h
-  · rename_i r' hw
-    cases h
-    split at hw
-    · rename_i g y n hg
-      have hG := guardAt_guarded hu hg
-      split at hw
+  · rename_i g y n hg
+    have hG := guardAt_guarded hu hg
+    split at h
+    · rename_i hc
+      cases h
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+      have hb := (hr { stops := t.pc :: t.stops, pc := y, gas := t.gas }).goes
+      rw [hc.1] at hb
+      exact .after (.loop hG hb) (hr _)
+    · split at h
       · rename_i hc
-        cases hw
+        cases h
         simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-        have hb := (hr { stops := t.pc :: t.stops, pc := y }).goes
+        have hb := (hr { stops := t.pc :: t.stops, pc := n, gas := (rec { stops := t.pc :: t.stops, pc := y, gas := t.gas }).left }).goes
         rw [hc.1] at hb
-        exact .after (.loop hG hb) (hr _)
-      · split at hw
-        · rename_i hc
-          cases hw
-          simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-          have hb := (hr { stops := t.pc :: t.stops, pc := n }).goes
-          rw [hc.1] at hb
-          exact .after (.loop hG.flip hb) (hr _)
-        · cases hw
-    · cases hw
-  · have hb := (hr { stops := t.pc :: t.stops, tail := some t.pc, enter := 2, pc := t.pc }).goes
+        exact .after (.loop hG.flip hb) (hr _)
+      · cases h
+  · cases h
+
+theorem doWhileAt_ok {t : Task} {r : Region} (h : doWhileAt p indeg f rec t = .ok r) : r.Ok p t.pc := by
+  unfold doWhileAt at h
+  simp only at h
+  have hb := (hr { stops := t.pc :: t.stops, tail := some t.pc, enter := 2, pc := t.pc, gas := t.gas }).goes
+  split at h
+  · cases h
+  · rename_i m hm
+    rw [hm] at hb
     split at h
     · cases h
-    · rename_i m hm
-      rw [hm] at hb
+    · rename_i g y n hg
+      have hG := guardAt_guarded hu hg
       split at h
-      · cases h
-      · rename_i g y n hg
-        have hG := guardAt_guarded hu hg
-        split at h
+      · rename_i hc
+        cases h
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+        exact .after (.doWhile hb (hc.1 ▸ hG)) (hr _)
+      · split at h
         · rename_i hc
           cases h
           simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-          exact .after (.doWhile hb (hc.1 ▸ hG)) (hr _)
-        · split at h
-          · rename_i hc
-            cases h
-            simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-            exact .after (.doWhile hb (hc.1 ▸ hG.flip)) (hr _)
-          · cases h
+          exact .after (.doWhile hb (hc.1 ▸ hG.flip)) (hr _)
+        · cases h
+
+theorem loopAt_ok {t : Task} {r : Region} (h : loopAt p indeg f rec t = .ok r) : r.Ok p t.pc := by
+  unfold loopAt at h
+  split at h
+  · rename_i hw; cases h; exact whileAt_ok hu hr hw
+  · rename_i gas _; exact doWhileAt_ok (t := { t with gas }) hu hr h
 
 omit hr in
 theorem region_ok : ∀ (f : Nat) (t : Task), (region p indeg f t).Ok p t.pc
   | 0, _ => rfl
   | f + 1, t => by
     unfold region
-    simp only
     split
     · rfl
     · split
       · rfl
-      · split
-        · exact plain_ok hu (region_ok f) t
+      · simp only
+        split
+        · exact plain_ok hu (region_ok f) { t with gas := t.gas - 1 }
         · split
-          · rename_i h; exact loopAt_ok hu (region_ok f) h
+          · rename_i h; exact loopAt_ok (t := { t with gas := t.gas - 1 }) hu (region_ok f) h
           · split
             · rfl
-            · exact plain_ok hu (region_ok f) { t with stops := t.pc :: t.stops }
+            · rename_i gas _ _; exact plain_ok hu (region_ok f) { t with stops := t.pc :: t.stops, gas }
 
 end
 
@@ -223,7 +234,7 @@ theorem imm_toNat {m : Nat} (h : m < 2 ^ 31) : ((BitVec.ofNat 32 m).signExtend 6
   simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat]; omega
 
 /-- The cases, each correct. -/
-def CasesGo (p : FlatSbpfProg) (cs : List Case) : Prop := ∀ c ∈ cs, Goes p c.2.1 c.1 (Dyn c.2.2)
+def CasesGo (p : JumpProg) (cs : List Case) : Prop := ∀ c ∈ cs, Goes p c.2.1 c.1 (Dyn c.2.2)
 
 /-- `tree` finds the case of the index in `r11`. -/
 theorem tree_step {q : SbpfCfgProg} (hq : Stands p q) (hs : p.code.size < 2 ^ 31) : ∀ (f : Nat) (cs : List Case), cs.length ≤ f →
@@ -508,18 +519,19 @@ theorem structurize_spec (hu : ∀ i ∈ p.code.toList, i.user = true) (hs : p.c
   split
   · rename_i hc
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-    have := (hr (4 * p.code.size + 8) { pc := 0, enter := 1 }).goes
-    rw [hc.1] at this
-    exact ⟨this, hc.2⟩
+    have := (hr (4 * p.code.size + 8) { pc := 0, enter := 1, gas := 32 * p.code.size + 256 }).goes
+    rw [hc.1.1] at this
+    exact ⟨this, hc.1.2⟩
   · rename_i hc
     have hn : p.code.size ≠ 0 := by
       intro h0
       apply hc
       unfold region
-      simp [h0, Region.code, SbpfStmt.ok]
+      simp [h0, stay, Region.code, SbpfStmt.ok, Small, SbpfStmt.size, SbpfStmt.insns]
     split
     · rename_i hcs
-      exact ⟨dispatch_goes hs hcs (collect_go (fun x => (hr _ { pc := x, enter := 1 }).dyn) _ _ _ fun c hc => by cases hc),
+      have hcs := (Bool.and_eq_true _ _ ▸ hcs).1
+      exact ⟨dispatch_goes hs hcs (collect_go (fun x => (hr _ { pc := x, enter := 1, gas := 1024 }).dyn) _ _ _ fun c hc => by cases hc),
         dispatch_ok hcs⟩
     · have hall := allCases_ok hn
       refine ⟨dispatch_goes hs hall fun c hc => ?_, dispatch_ok hall⟩
@@ -538,9 +550,9 @@ theorem structurize_refines (hu : ∀ i ∈ p.code.toList, i.user = true) (hs : 
     (hids : idBound (structurizeSbpf p) ≤ 2 ^ 32) (hw : (structurizeSbpf p).fields * 32 < 2 ^ 32) (s : SbpfInit) :
     Agree (p.eval s) (eval (structurizeSbpf p) s) := by
   have hrun := structurizeSbpf_runnable hu hs hids hw
-  have hsize := Nat.le_trans (SbpfStmt.size_le_ids (s := structurize p) (w := p.memWords) (base := p.memBase) (ec := 0)) hids
-  have hpl := SbpfStmt.toProg_placed (w := p.memWords) (base := p.memBase) (ec := 0) hsize
-  have hq : Stands p (structurizeSbpf p) := ⟨rfl, rfl, hrun.free⟩
+  have hsize := Nat.le_trans (SbpfStmt.size_le_ids (s := structurize p) (w := p.memWords) (base := p.memBase) (ec := 0) (sw := p.spillWords)) hids
+  have hpl := SbpfStmt.toProg_placed (w := p.memWords) (base := p.memBase) (ec := 0) (sw := p.spillWords) hsize
+  have hq : Stands p (structurizeSbpf p) := ⟨rfl, rfl, rfl, hrun.free⟩
   have hentry : (structurizeSbpf p).entry = lab 1 := SbpfStmt.toProg_entry
   have he : eval (structurizeSbpf p) s = (structurizeSbpf p).final (lab 1) s := by unfold eval SbpfCfgProg.final; rw [hentry]
   rw [he]
@@ -560,12 +572,12 @@ theorem structurize_refines (hu : ∀ i ∈ p.code.toList, i.user = true) (hs : 
         rw [hr _ rfl rfl]
         simp only [ht, SbpfTerm.next, ne_eq, not_true_eq_false, ite_false]
       show Agree (p.final 0 s) _
-      rw [h3, h4, h5, FlatSbpfProg.final_end (Nat.le_refl _)]
+      rw [h3, h4, h5, JumpProg.final_end (Nat.le_refl _)]
       exact h2.agree
     · exact h
   · -- a stopped lane does nothing
     have e1 : p.eval s = s := by
-      unfold FlatSbpfProg.eval FlatSbpfProg.final FlatSbpfProg.runFuel
+      unfold JumpProg.eval JumpProg.final JumpProg.runFuel
       split
       · rfl
       · simp only [ne_eq, h0, not_false_eq_true, ite_true]

@@ -48,6 +48,14 @@ def size : SbpfStmt → Nat
   | loop _ b => 4 + b.size
   | doWhile b _ => 4 + b.size
 
+/-- Instructions of a statement, without comparisons. -/
+def insns : SbpfStmt → Nat
+  | code is _ => is.length
+  | seq a b => a.insns + b.insns
+  | ite g a b => g.pre.length + a.insns + b.insns
+  | loop g b => g.pre.length + b.insns
+  | doWhile b g => g.pre.length + b.insns
+
 /-- The `hops` of the first block, if the statement continues at a block with `h`. -/
 def hops : SbpfStmt → Nat → Nat
   | code _ c, h => if c = 0 then h + 1 else 0
@@ -83,8 +91,9 @@ def blocks : SbpfStmt → (l next h n : Nat) → List SbpfBlock
           { label := lab (n + 3), term := .jmp (lab next), cost := 0, hops := h + 1 }])
 
 /-- The statement, followed by an exit. -/
-def toProg (s : SbpfStmt) (memWords : Nat) (memBase : BitVec 64 := 0x200000000) (exitCost : Nat := 1) : SbpfCfgProg :=
-  { blocks := s.blocks 1 2 0 3 ++ [{ label := lab 2, term := .exit, cost := exitCost }], memWords, memBase }
+def toProg (s : SbpfStmt) (memWords : Nat) (memBase : BitVec 64 := 0x200000000) (exitCost : Nat := 1)
+    (spillWords : Nat := 0) : SbpfCfgProg :=
+  { blocks := s.blocks 1 2 0 3 ++ [{ label := lab 2, term := .exit, cost := exitCost }], memWords, memBase, spillWords }
 
 /-- Does every way through the statement cost something? -/
 def paid : SbpfStmt → Bool

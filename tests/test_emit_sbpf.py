@@ -7,9 +7,10 @@
   and `leanspv-inspect`, and no type is declared twice;
 * `leanspv-emit --diff`: random programs, compiled, run under the SIMT-Step semantics and compared with
   `Sbpf.eval`; their modules pass both validators too;
-* `leanspv-emit --flat`: flat programs with arbitrary jumps, among them loops with two entries, backward and crossing
-  jumps and code that is never reached. The structured program is compared with the flat machine, and then treated like
+* `leanspv-emit --flat`: flat programs with arbitrary jumps, calls and accesses of 1 to 8 bytes, among them loops with
+  two entries, backward and crossing jumps, recursion and code that is never reached. The structured program is compared with the flat machine, and then treated like
   the programs above. Every module the compiler returns has been lifted again and compared with its program;
+* `leanspv-emit --compile`: many more random flat programs, only compiled. The compiler may refuse none;
 * the same modules, run on a Vulkan driver, leave the buffer `Sbpf.eval` predicts;
 * damaged inputs to these checks are noticed.
 
@@ -68,6 +69,7 @@ def main():
     ap.add_argument("--seeds", type=int, default=6)
     ap.add_argument("--count", type=int, default=4)
     ap.add_argument("--flat-count", type=int, default=6, help="random flat programs per seed")
+    ap.add_argument("--compile-count", type=int, default=40, help="random flat programs per seed that are only compiled")
     ap.add_argument("--spirv-val", default=shutil.which("spirv-val"))
     ap.add_argument("--device", action="append", help="run on this device (repeatable); default: the first usable")
     ap.add_argument("--require-all", action="store_true")
@@ -91,6 +93,9 @@ def main():
             r = j.result()
             check(r.returncode == 0, f"--diff {i}: {r.stderr[:1500]}")
             print(f"seed {i}: {r.stdout.strip()}")
+        compile_dirs = [tmp / f"compile{i}" for i in range(1, args.seeds + 1)]
+        compile_jobs = [pool.submit(run, BIN / "leanspv-emit", "--compile", i, args.compile_count, d)
+                        for i, d in enumerate(compile_dirs, 1)]
         dispatched = 0
         for i, j in enumerate(flat_jobs):
             r = j.result()
@@ -98,8 +103,12 @@ def main():
             print(f"flat {i}: {r.stdout.strip()}")
             dispatched += int(r.stdout.split(" flat programs, ")[1].split()[0]) if r.returncode == 0 else 0
         check(dispatched > 0, "no random flat program needed a dispatch loop")
+        for i, j in enumerate(compile_jobs, 1):
+            r = j.result()
+            check(r.returncode == 0, f"--compile {i}: {r.stderr[:1500]}")
+            print(f"compile {i}: {r.stdout.strip()}")
         dirs += flat_dirs
-        files = [demo, *suite, *(f for d in dirs for f in sorted(d.glob("*.spv")))]
+        files = [demo, *suite, *(f for d in dirs + compile_dirs for f in sorted(d.glob("*.spv")))]
         validate(files, args.spirv_val, pool)
 
         for device in args.device or [None]:

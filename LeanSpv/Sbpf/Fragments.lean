@@ -407,27 +407,35 @@ theorem windowOffset_add (p : SbpfCfgProg) (a : BitVec 64) (off : BitVec 16) :
     a + windowOffset p off = a + off.signExtend 64 - p.memBase := by
   rw [windowOffset, BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.add_assoc]
 
-/-- Which field an address selects: the word it names, or field 0. -/
-def selField (p : SbpfCfgProg) (go : Bool) (addr : BitVec 64) : Nat :=
-  if go then (match wordAt p addr with | some w => memField + w | none => 0) else 0
+/-- Which field an address selects: the word it lies in, or field 0. -/
+def selField (p : SbpfCfgProg) (w : SbpfSize) (go : Bool) (addr : BitVec 64) : Nat :=
+  if go then (match wordAt p w addr with | some i => memField + i | none => 0) else 0
 
-theorem window_ok {p : SbpfCfgProg} (hw : p.memWords < 2 ^ 64) (addr : BitVec 64) :
-    ((addr - p.memBase &&& 7#64 == 0#64) &&
-      ((addr - p.memBase) >>> 3).ult (BitVec.ofNat 64 p.memWords)) = (wordAt p addr).isSome := by
+theorem rel_and_seven (r : BitVec 64) : (r &&& 7#64).toNat = r.toNat % 8 := by
+  rw [BitVec.toNat_and]; exact Nat.and_two_pow_sub_one_eq_mod r.toNat 3
+
+theorem SbpfSize.bytes_pos (w : SbpfSize) : 1 ≤ w.bytes ∧ w.bytes ≤ 8 := by cases w <;> decide
+
+theorem window_ok {p : SbpfCfgProg} (hw : p.memWords < 2 ^ 64) (w : SbpfSize) (addr : BitVec 64) :
+    ((addr - p.memBase &&& 7#64).ule w.slack &&
+      ((addr - p.memBase) >>> 3).ult (BitVec.ofNat 64 p.memWords)) = (wordAt p w addr).isSome := by
   have h1 : ((addr - p.memBase) >>> 3).toNat = (addr - p.memBase).toNat / 8 := by
     rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
   have h2 : ((addr - p.memBase) >>> 3).ult (BitVec.ofNat 64 p.memWords) =
       decide ((addr - p.memBase).toNat / 8 < p.memWords) := by
     rw [BitVec.ult, h1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw]
-  rw [h2]
+  have h3 : (addr - p.memBase &&& 7#64).ule w.slack = decide ((addr - p.memBase).toNat % 8 + w.bytes ≤ 8) := by
+    have := w.bytes_pos
+    rw [BitVec.ule, rel_and_seven, SbpfSize.slack, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show 8 - w.bytes < 2 ^ 64 by omega)]
+    exact decide_eq_decide.mpr (by omega)
+  rw [h2, h3]
   unfold wordAt
   simp only
-  generalize (addr - p.memBase).toNat / 8 = w
-  by_cases h3 : addr - p.memBase &&& 7#64 = 0#64 <;> by_cases h4 : w < p.memWords <;> simp [h3, h4]
+  split <;> rename_i h <;> simpa using h
 
-theorem window_sel {p : SbpfCfgProg} {go : Bool} {addr : BitVec 64}
-    (hgo : go = true → (wordAt p addr).isSome = true) :
-    (if go = true then (addr - p.memBase) >>> 3 + 14#64 else 0#64).toNat = selField p go addr := by
+theorem window_sel {p : SbpfCfgProg} {w : SbpfSize} {go : Bool} {addr : BitVec 64}
+    (hgo : go = true → (wordAt p w addr).isSome = true) :
+    (if go = true then (addr - p.memBase) >>> 3 + 14#64 else 0#64).toNat = selField p w go addr := by
   cases go with
   | false => rfl
   | true =>
@@ -445,7 +453,7 @@ theorem window_sel {p : SbpfCfgProg} {go : Bool} {addr : BitVec 64}
       omega
     · cases h
 
-theorem selField_lt (p : SbpfCfgProg) (go : Bool) (addr : BitVec 64) : selField p go addr < p.fields := by
+theorem selField_lt (p : SbpfCfgProg) (w : SbpfSize) (go : Bool) (addr : BitVec 64) : selField p w go addr < p.fields := by
   unfold selField wordAt
   simp only [SbpfCfgProg.fields, memField]
   split
@@ -459,19 +467,20 @@ theorem selField_lt (p : SbpfCfgProg) (go : Bool) (addr : BitVec 64) : selField 
 
 theorem window_sound (hc : Consts x) (hf : Fresh x n) (hu : u < 32)
     (hg : (g + 1) * x.prog.fields * 32 ≤ 2 ^ 32) (h : Base x g u s σ) {live : Id} {l : Bool}
-    (hl : σ.getS live = some (.bool l)) (hl' : live.toNat < n) {b : SbpfReg} {off : BitVec 16}
-    (hm : .u64 (windowOffset x.prog off) ∈ x.pool) {P : LC → Prop}
-    (hP : ∀ σ' v, let ok := (wordAt x.prog (s.regs b + off.signExtend 64)).isSome
-      let k := selField x.prog (l && ok) (s.regs b + off.signExtend 64)
-      Base x g u s σ' → Same n 20 36 σ σ' → σ'.getS (tid n 26) = some (.bool ok) →
+    (hl : σ.getS live = some (.bool l)) (hl' : live.toNat < n) {w : SbpfSize} {b : SbpfReg} {off : BitVec 16}
+    (hm : .u64 (windowOffset x.prog off) ∈ x.pool) (hm' : .u64 w.slack ∈ x.pool) {P : LC → Prop}
+    (hP : ∀ σ' v, let ok := (wordAt x.prog w (s.regs b + off.signExtend 64)).isSome
+      let k := selField x.prog w (l && ok) (s.regs b + off.signExtend 64)
+      Base x g u s σ' → Same n 20 36 σ σ' →
+      σ'.getS (tid n 22) = some (.u64 (s.regs b + off.signExtend 64 - x.prog.memBase &&& 7#64)) → σ'.getS (tid n 26) = some (.bool ok) →
       σ'.getS (tid n 27) = some (.bool (l && ok)) →
       σ'.getS (tid n 33) = some (.ptr ⟨.storageBuffer, 0, 8 * slot x.prog g u k, .u64⟩) →
       σ'.getS (tid n 34) = some (.u64 v) → σ'.cells[slot x.prog g u k]? = some (some v) →
       σ'.getS (tid n 35) = some (.bool (!ok)) → P σ') :
-    wp (owns x.prog g u) (windowCode x n live b off) P σ := by
-  have hw : x.prog.memWords < 2 ^ 64 := by
+    wp (owns x.prog g u) (windowCode x n live w b off) P σ := by
+  have hmw : x.prog.memWords < 2 ^ 64 := by
     have : x.prog.fields ≤ (g + 1) * x.prog.fields := Nat.le_mul_of_pos_left _ (Nat.succ_pos g)
-    have : x.prog.memWords ≤ x.prog.fields := Nat.le_add_left _ _
+    have : x.prog.memWords ≤ x.prog.fields := by simp only [SbpfCfgProg.fields]; omega
     omega
   obtain ⟨bv, hb, hb'⟩ := h.base
   have hbase : idBase.toNat < n := small_lt hf (by decide)
@@ -482,21 +491,144 @@ theorem window_sound (hc : Consts x) (hf : Fresh x n) (hu : u < 32)
   simp only [windowAddr, wp, run1, h.var _ hreg, varPtr, h.vals _ hreg, Option.some.injEq, exists_eq_left',
     LC.getS_bind, tid_eq, Nat.reduceLT, Nat.reduceEqDiff, ite_true, ite_false, h.const _ hm,
     h.const _ hc.c0, h.const _ hc.c3, h.const _ hc.c7, h.const _ hc.c14, h.const _ hc.cw, h.const _ hc.d5,
-    o (k_lt hf hm), o (k_lt hf hc.c0), o (k_lt hf hc.c3), o (k_lt hf hc.c7), o (k_lt hf hc.c14),
-    o (k_lt hf hc.cw), o (k_lt hf hc.d5), o hl', o hbase, o hssbo, hl, hb, h.ssbo, ev_iAdd, ev_and, ev_eq,
+    h.const _ hm', o (k_lt hf hm'), o (k_lt hf hm), o (k_lt hf hc.c0), o (k_lt hf hc.c3), o (k_lt hf hc.c7), o (k_lt hf hc.c14),
+    o (k_lt hf hc.cw), o (k_lt hf hc.d5), o hl', o hbase, o hssbo, hl, hb, h.ssbo, ev_iAdd, ev_and, ev_ule,
     ev_shr3, ev_ult, ev_land, ev_lnot, ite_u64, ev_trunc, ev_shl5, ev_iAdd', field_reg,
-    windowOffset_add, window_ok hw]
-  have hk := selField_lt x.prog (l && (wordAt x.prog (s.regs b + off.signExtend 64)).isSome)
+    windowOffset_add, window_ok hmw]
+  have hk := selField_lt x.prog w (l && (wordAt x.prog w (s.regs b + off.signExtend 64)).isSome)
     (s.regs b + off.signExtend 64)
-  have hsel := window_sel (p := x.prog)
-    (go := l && (wordAt x.prog (s.regs b + off.signExtend 64)).isSome)
+  have hsel := window_sel (p := x.prog) (w := w)
+    (go := l && (wordAt x.prog w (s.regs b + off.signExtend 64)).isSome)
     (addr := s.regs b + off.signExtend 64) (by simp)
   have hidx := index_toNat (g := g) (u := u) hsel hb' (Nat.lt_of_lt_of_le (slot_lt hu hk) hg)
   obtain ⟨v, hv⟩ := h.own _ hk
   simp only [ElemTy.bytes, hidx, Nat.zero_add, Nat.mul_mod_right, Nat.mul_div_right _ (Nat.succ_pos 7),
     Nat.reduceLT, Nat.mul_div_cancel_left, owns_slot hu hk, and_self, ite_true, LC.cells_bind, hv,
     Option.some.injEq, exists_eq_left']
-  refine hP _ v ?_ (fun r hr => ?_) ?_ ?_ ?_ ?_ hv ?_
+  refine hP _ v ?_ (fun r hr => ?_) ?_ ?_ ?_ ?_ ?_ hv ?_
+  · repeat refine Base.bind ?_ hf (by decide) _
+    exact h
+  · simp only [LC.getS_bind, hr, Nat.reduceLT, Nat.reduceLeDiff, ite_false]
+  all_goals simp only [LC.getS_bind, tid_eq, Nat.reduceLT, Nat.reduceEqDiff, ite_true, ite_false]
+
+/-! ## Parts of a word -/
+
+/-- What `getCode` computes: a whole word is taken as it is. -/
+def getVal (w : SbpfSize) (r m : BitVec 64) : BitVec 64 := match w with
+  | .u64 => m
+  | w => w.get (8 * (r.toNat % 8)) m
+
+def putVal (w : SbpfSize) (r m v : BitVec 64) : BitVec 64 := match w with
+  | .u64 => v
+  | w => w.put (8 * (r.toNat % 8)) m v
+
+theorem getVal_eq {w : SbpfSize} {r m : BitVec 64} (h : r.toNat % 8 + w.bytes ≤ 8) : getVal w r m = w.get (8 * (r.toNat % 8)) m := by
+  cases w with
+  | u64 =>
+    have : r.toNat % 8 = 0 := by simp only [SbpfSize.bytes] at h; omega
+    rw [this]
+    apply BitVec.eq_of_getLsbD_eq
+    intro j hj
+    simp only [getVal, SbpfSize.get, BitVec.getLsbD_and, SbpfSize.getLsbD_mask, SbpfSize.bytes, BitVec.getLsbD_ushiftRight]
+    simp [hj, show 8 * SbpfSize.u64.bytes = 64 from rfl]
+  | _ => rfl
+
+theorem putVal_eq {w : SbpfSize} {r m v : BitVec 64} (h : r.toNat % 8 + w.bytes ≤ 8) :
+    putVal w r m v = w.put (8 * (r.toNat % 8)) m v := by
+  cases w with
+  | u64 =>
+    have : r.toNat % 8 = 0 := by simp only [SbpfSize.bytes] at h; omega
+    rw [this]
+    apply BitVec.eq_of_getLsbD_eq
+    intro j hj
+    simp only [putVal, SbpfSize.put, BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_shiftLeft,
+      SbpfSize.getLsbD_mask, SbpfSize.bytes]
+    simp [hj]
+  | _ => rfl
+
+/-- Flipping the bits under the mask in which two words differ replaces them. -/
+theorem put_xor (w : SbpfSize) {b : Nat} (m v : BitVec 64) :
+    m ^^^ ((m ^^^ (v <<< b)) &&& (w.mask <<< b)) = w.put b m v := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro j hj
+  simp only [SbpfSize.put, BitVec.getLsbD_xor, BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_shiftLeft, hj,
+    decide_true, Bool.true_and]
+  cases m.getLsbD j <;> cases (decide (j < b)) <;> cases v.getLsbD (j - b) <;> cases w.mask.getLsbD (j - b) <;> rfl
+
+/-- The shift amount of an access: eight times its first byte. -/
+theorem amount_toNat (r : BitVec 64) : ((r &&& 7#64) <<< 3).toNat = 8 * (r.toNat % 8) := by
+  rw [BitVec.toNat_shiftLeft, rel_and_seven, Nat.shiftLeft_eq]; omega
+
+theorem ev_shl3 (a : BitVec 64) : evalBin .shiftLeftLogical (.u64 a) (.u64 3#64) = .ok (.u64 (a <<< 3)) := rfl
+
+theorem ev_shrA (a r : BitVec 64) : evalBin .shiftRightLogical (.u64 a) (.u64 ((r &&& 7#64) <<< 3)) =
+    .ok (.u64 (a >>> (8 * (r.toNat % 8)))) := by
+  have : ¬ 64 ≤ 8 * (r.toNat % 8) := by omega
+  simp only [evalBin, BinOp.isShift, shift, ite_true, ge_iff_le, amount_toNat, this, ite_false]
+
+theorem ev_shlA (a r : BitVec 64) : evalBin .shiftLeftLogical (.u64 a) (.u64 ((r &&& 7#64) <<< 3)) =
+    .ok (.u64 (a <<< (8 * (r.toNat % 8)))) := by
+  have : ¬ 64 ≤ 8 * (r.toNat % 8) := by omega
+  simp only [evalBin, BinOp.isShift, shift, ite_true, ge_iff_le, amount_toNat, this, ite_false]
+
+theorem get_sound (hc : Consts x) (hf : Fresh x n) (h : Base x g u s σ) {w : SbpfSize} (hm : .u64 w.mask ∈ x.pool) {r m : BitVec 64}
+    (hr : σ.getS (tid n 22) = some (.u64 (r &&& 7#64))) (hv : σ.getS (tid n 34) = some (.u64 m)) {P : LC → Prop}
+    (hP : ∀ σ', Base x g u s σ' → Same n 36 42 σ σ' → σ'.getS (getId n w) = some (.u64 (getVal w r m)) → P σ') :
+    wp q (getCode x n w) P σ := by
+  have narrow : ∀ w : SbpfSize, .u64 w.mask ∈ x.pool →
+      (∀ σ', Base x g u s σ' → Same n 36 42 σ σ' → σ'.getS (tid n 38) = some (.u64 (w.get (8 * (r.toNat % 8)) m)) → P σ') →
+      wp q [.bin (tid n 36) .shiftLeftLogical (tid n 22) (x.k (.u64 3#64)), .bin (tid n 37) .shiftRightLogical (tid n 34) (tid n 36),
+        .bin (tid n 38) .bitwiseAnd (tid n 37) (x.k (.u64 w.mask))] P σ := by
+    intro w hm hP
+    simp only [wp, run1, hr, hv, h.const _ hc.c3, h.const _ hm, ev_shl3, ev_shrA, ev_and, Option.some.injEq, exists_eq_left',
+      LC.getS_bind, tid_eq, Nat.reduceLT, Nat.reduceEqDiff, ite_true, ite_false, old_ne hf (k_lt hf hm)]
+    refine hP _ ?_ (fun r hr => ?_) ?_
+    · repeat refine Base.bind ?_ hf (by decide) _
+      exact h
+    · simp only [LC.getS_bind, hr, Nat.reduceLT, Nat.reduceLeDiff, ite_false]
+    · simp only [LC.getS_bind, ite_true, SbpfSize.get]
+  cases w with
+  | u64 => exact hP _ h (fun _ _ => rfl) hv
+  | u8 | u16 | u32 => exact narrow _ hm hP
+
+theorem put_sound (hc : Consts x) (hf : Fresh x n) (h : Base x g u s σ) {w : SbpfSize} (hm : .u64 w.mask ∈ x.pool) {r m y : BitVec 64}
+    {v : Id} (hr : σ.getS (tid n 22) = some (.u64 (r &&& 7#64))) (hv : σ.getS (tid n 34) = some (.u64 m)) (hy : σ.getS v = some (.u64 y))
+    (hv' : ∀ j, 36 ≤ j → j < 42 → (v = tid n j) = False) {P : LC → Prop}
+    (hP : ∀ σ', Base x g u s σ' → Same n 36 42 σ σ' → σ'.getS (putId n v w) = some (.u64 (putVal w r m y)) → P σ') :
+    wp q (putCode x n v w) P σ := by
+  have narrow : ∀ w : SbpfSize, .u64 w.mask ∈ x.pool →
+      (∀ σ', Base x g u s σ' → Same n 36 42 σ σ' → σ'.getS (tid n 41) = some (.u64 (w.put (8 * (r.toNat % 8)) m y)) → P σ') →
+      wp q [.bin (tid n 36) .shiftLeftLogical (tid n 22) (x.k (.u64 3#64)), .bin (tid n 37) .shiftLeftLogical (x.k (.u64 w.mask)) (tid n 36),
+        .bin (tid n 38) .shiftLeftLogical v (tid n 36), .bin (tid n 39) .bitwiseXor (tid n 34) (tid n 38),
+        .bin (tid n 40) .bitwiseAnd (tid n 39) (tid n 37), .bin (tid n 41) .bitwiseXor (tid n 34) (tid n 40)] P σ := by
+    intro w hm hP
+    simp only [wp, run1, hr, hv, hy, h.const _ hc.c3, h.const _ hm, ev_shl3, ev_shlA, ev_and, ev_xor, Option.some.injEq, exists_eq_left',
+      LC.getS_bind, tid_eq, Nat.reduceLT, Nat.reduceLeDiff, Nat.reduceEqDiff, ite_true, ite_false, old_ne hf (k_lt hf hm), hv']
+    refine hP _ ?_ (fun r hr => ?_) ?_
+    · repeat refine Base.bind ?_ hf (by decide) _
+      exact h
+    · simp only [LC.getS_bind, hr, Nat.reduceLT, Nat.reduceLeDiff, ite_false]
+    · simp only [LC.getS_bind, ite_true, put_xor]
+  cases w with
+  | u64 => exact hP _ h (fun _ _ => rfl) hy
+  | u8 | u16 | u32 => exact narrow _ hm hP
+
+/-- A field of the record, by its number. -/
+theorem fieldCode_sound (hf : Fresh x n) (hu : u < 32) (hg : (g + 1) * x.prog.fields * 32 ≤ 2 ^ 32) (h : Base x g u s σ) {k : Nat}
+    (hk : k < x.prog.fields) (hk' : 14 ≤ k) (hm : fieldConst k ∈ x.pool) {P : LC → Prop}
+    (hP : ∀ σ', Base x g u s σ' → Same n 32 35 σ σ' → σ'.getS (tid n 33) = some (.ptr ⟨.storageBuffer, 0, 8 * slot x.prog g u k, .u64⟩) →
+      σ'.getS (tid n 34) = some (.u64 (s.field k)) → P σ') : wp (owns x.prog g u) (fieldCode x n k) P σ := by
+  obtain ⟨bv, hb, hb'⟩ := h.base
+  have hs := slot_lt (p := x.prog) (g := g) hu hk
+  have hidx : (bv + BitVec.ofNat 32 (k * 32)).toNat = slot x.prog g u k := by
+    have e : slot x.prog g u k = slot x.prog g u 0 + k * 32 := by simp only [slot]; omega
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, hb']; omega
+  have hc : σ.getS (x.k (fieldConst k)) = some (.u32 (BitVec.ofNat 32 (k * 32))) := h.const _ hm
+  simp only [fieldCode, fieldAddr, List.cons_append, List.nil_append, wp, run1, hb, hc, ev_iAdd', Option.some.injEq, exists_eq_left', LC.getS_bind, ite_true,
+    old_ne hf (small_lt (r := idSsbo) hf (by decide)), Nat.reduceLT, ite_false, h.ssbo, ElemTy.bytes, hidx, Nat.zero_add,
+    Nat.mul_mod_right, Nat.mul_div_right _ (Nat.succ_pos 7), Nat.mul_div_cancel_left, owns_slot hu hk, and_self, LC.cells_bind,
+    h.mem k hk' hk]
+  refine hP _ ?_ (fun r hr => ?_) ?_ ?_
   · repeat refine Base.bind ?_ hf (by decide) _
     exact h
   · simp only [LC.getS_bind, hr, Nat.reduceLT, Nat.reduceLeDiff, ite_false]

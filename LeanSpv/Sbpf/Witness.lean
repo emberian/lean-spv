@@ -39,7 +39,7 @@ def divergent : SbpfCfgProg where
     { label := 10, merge := .selectionMerge 13, term := .br .jgt 1 (.imm 11) 11 12 },
     { label := 11, body := [.alu .w64 .mov 0 (.reg 2), .alu .w64 .div 0 (.reg 3), .alu .w64 .lsh 0 (.reg 1)],
       term := .jmp 13 },
-    { label := 12, body := [.alu .w64 .mov 0 (.reg 1), .alu .w64 .mul 0 (.imm 3), .store64 10 8 (.reg 0)],
+    { label := 12, body := [.alu .w64 .mov 0 (.reg 1), .alu .w64 .mul 0 (.imm 3), .store .u64 10 8 (.reg 0)],
       term := .jmp 13 },
     { label := 13, term := .exit }]
 

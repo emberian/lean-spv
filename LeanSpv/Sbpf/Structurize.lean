@@ -15,14 +15,18 @@ on into `r11`, and the loop finds the case of that index by a balanced tree of c
 together, every index becomes a case.
 
 What `region` recognizes is a matter of heuristics, with no influence on correctness: each step of it is an instance of
-a lemma of `LeanSpv.Sbpf.Region`.
+a lemma of `LeanSpv.Sbpf.Region`. Nor do they influence how large the result can get: a statement beyond the size that
+one case for each index would have (`Small`) is not used. Looking for a loop means trying its body, and a body that turns
+out not to be one is looked at in vain; as loops nest, that could multiply. So each search has a budget of steps, `gas`,
+and the parts that it does not get to become cases. All searches together take a number of steps linear in the length of
+the program.
 -/
 
 namespace LeanSpv.Sbpf
 
 open LeanSpv.Core (Id)
 
-variable (p : FlatSbpfProg)
+variable (p : JumpProg)
 
 /-! ## Reading code -/
 
@@ -36,11 +40,11 @@ def chunk (joint : Nat → Bool) : Nat → Nat → List SbpfInsn × Nat × Nat
       else
         let r := chunk joint f (pc + 1)
         (i :: r.1, r.2.1 + 1, r.2.2)
-    | some (.ja t) =>
-      if joint t then ([], 1, t)
+    | some (.ja t is) =>
+      if joint t then (is, 1, t)
       else
         let r := chunk joint f t
-        (r.1, r.2.1 + 1, r.2.2)
+        (is ++ r.1, r.2.1 + 1, r.2.2)
     | some .exit => ([], 1, p.code.size)
     | _ => ([], 0, pc)
 
@@ -71,6 +75,8 @@ structure Region where
   stmt : Option SbpfStmt
   out  : Exit
   cnt  : Nat
+  /-- The gas that is left. -/
+  left : Nat
   deriving Repr, Inhabited
 
 def Region.code (r : Region) : SbpfStmt := r.stmt.getD (.code [] 0)
@@ -100,6 +106,8 @@ structure Task where
   pc    : Nat
   /-- Jumps that arrive. -/
   cnt   : Nat := 1
+  /-- Steps the search may still take. -/
+  gas   : Nat
 
 section
 /- `indeg` counts the jumps to an index, and `rec` builds smaller regions. -/
@@ -107,67 +115,80 @@ variable (indeg : Nat → Nat) (f : Nat) (rec : Task → Region)
 
 def joint (stops : List Nat) (pc : Nat) : Bool := indeg pc != 1 || stops.contains pc
 
+/-- Nothing: stop here. -/
+def stay (t : Task) (gas : Nat) : Region := ⟨none, .one t.pc, t.cnt, gas⟩
+
 /-- Code without a loop at `t.pc`. -/
 def plain (t : Task) : Region :=
-  let next (pc cnt : Nat) := rec { t with enter := 0, pc, cnt }
+  let next (pc cnt gas : Nat) := rec { t with enter := 0, pc, cnt, gas }
   match guardAt p (joint indeg t.stops) f t.pc with
   | some (g, y, n) =>
-    if t.tail == some y || t.tail == some n then ⟨none, .one t.pc, t.cnt⟩
+    if t.tail == some y || t.tail == some n then stay t t.gas
     else
-      let a := next y 1
-      let b := next n 1
+      let a := next y 1 t.gas
+      let b := next n 1 a.left
       if a.out = b.out then match a.out with
-        | .one m => .after (.ite g a.code b.code) (next m (a.cnt + b.cnt))
-        | .many L => ⟨some (.ite g a.code b.code), .many L, 0⟩
+        | .one m => .after (.ite g a.code b.code) (next m (a.cnt + b.cnt) b.left)
+        | .many L => ⟨some (.ite g a.code b.code), .many L, 0, b.left⟩
       else
-        let a := a.dyn p
-        let b := b.dyn p
-        ⟨some (.ite g a.1 b.1), .many (a.2 ++ b.2), 0⟩
+        let c := a.dyn p
+        let d := b.dyn p
+        ⟨some (.ite g c.1 d.1), .many (c.2 ++ d.2), 0, b.left⟩
   | none =>
     let r := chunk p (joint indeg t.stops) f t.pc
-    if r.2.1 = 0 then ⟨none, .one t.pc, t.cnt⟩ else .after (.code r.1 r.2.1) (next r.2.2 1)
+    if r.2.1 = 0 then stay t t.gas else .after (.code r.1 r.2.1) (next r.2.2 1 t.gas)
 
-/-- A loop with header `t.pc`, if there is one. -/
-def loopAt (t : Task) : Option Region :=
-  let next (pc : Nat) := rec { t with enter := 0, pc, cnt := 1 }
+/-- Do all other jumps to the header come from the body, if `cnt` do? -/
+def whole (t : Task) (cnt : Nat) : Bool := t.enter == 1 || cnt + t.cnt == indeg t.pc
+
+/-- A `while` loop with header `t.pc`; if there is none, the gas that is left. -/
+def whileAt (t : Task) : Except Nat Region :=
+  let next (pc gas : Nat) := rec { t with enter := 0, pc, cnt := 1, gas }
   let stops := t.pc :: t.stops
-  -- all other jumps to the header come from the body
-  let whole (cnt : Nat) : Bool := t.enter == 1 || cnt + t.cnt == indeg t.pc
-  let whileLoop : Option Region := match guardAt p (joint indeg stops) f t.pc with
+  match guardAt p (joint indeg stops) f t.pc with
+  | some (g, y, n) =>
+    let b := rec { stops, pc := y, gas := t.gas }
+    if b.out = .one t.pc && whole indeg t b.cnt then .ok (.after (.loop g b.code) (next n b.left))
+    else
+      let b := rec { stops, pc := n, gas := b.left }
+      if b.out = .one t.pc && whole indeg t b.cnt then .ok (.after (.loop { g with taken := !g.taken } b.code) (next y b.left))
+      else .error b.left
+  | none => .error t.gas
+
+/-- A `do` loop with header `t.pc`. -/
+def doWhileAt (t : Task) : Except Nat Region :=
+  let next (pc gas : Nat) := rec { t with enter := 0, pc, cnt := 1, gas }
+  let stops := t.pc :: t.stops
+  let b := rec { stops, tail := some t.pc, enter := 2, pc := t.pc, gas := t.gas }
+  match b.out with
+  | .many _ => .error b.left
+  | .one m => match guardAt p (joint indeg stops) f m with
+    | none => .error b.left
     | some (g, y, n) =>
-      let b := rec { stops, pc := y }
-      if b.out = .one t.pc && whole b.cnt then some (.after (.loop g b.code) (next n))
-      else
-        let b := rec { stops, pc := n }
-        if b.out = .one t.pc && whole b.cnt then some (.after (.loop { g with taken := !g.taken } b.code) (next y))
-        else none
-    | none => none
-  match whileLoop with
-  | some r => some r
-  | none =>
-    let b := rec { stops, tail := some t.pc, enter := 2, pc := t.pc }
-    match b.out with
-    | .many _ => none
-    | .one m => match guardAt p (joint indeg stops) f m with
-      | none => none
-      | some (g, y, n) =>
-        if y = t.pc && whole 1 then some (.after (.doWhile b.code g) (next n))
-        else if n = t.pc && whole 1 then some (.after (.doWhile b.code { g with taken := !g.taken }) (next y))
-        else none
+      if y = t.pc && whole indeg t 1 then .ok (.after (.doWhile b.code g) (next n b.left))
+      else if n = t.pc && whole indeg t 1 then .ok (.after (.doWhile b.code { g with taken := !g.taken }) (next y b.left))
+      else .error b.left
+
+/-- A loop with header `t.pc`. -/
+def loopAt (t : Task) : Except Nat Region := match whileAt p indeg f rec t with
+  | .ok r => .ok r
+  | .error gas => doWhileAt p indeg f rec { t with gas }
 
 end
 
 /-- The region of a task; the first argument bounds how far it looks. -/
 def region (indeg : Nat → Nat) : Nat → Task → Region
-  | 0, t => ⟨none, .one t.pc, t.cnt⟩
+  | 0, t => stay t t.gas
   | f + 1, t =>
-    let stay : Region := ⟨none, .one t.pc, t.cnt⟩
-    if p.code.size ≤ t.pc then stay
-    else if t.enter = 0 && t.stops.contains t.pc then stay
-    else if t.enter = 2 || (t.enter = 0 && indeg t.pc == t.cnt) then plain p indeg f (region indeg f) t
-    else match loopAt p indeg f (region indeg f) t with
-      | some r => r
-      | none => if t.enter = 0 then stay else plain p indeg f (region indeg f) { t with stops := t.pc :: t.stops }
+    if p.code.size ≤ t.pc || t.gas = 0 then stay t t.gas
+    else if t.enter = 0 && t.stops.contains t.pc then stay t t.gas
+    else
+      let t := { t with gas := t.gas - 1 }
+      if t.enter = 2 || (t.enter = 0 && indeg t.pc == t.cnt) then plain p indeg f (region indeg f) t
+      else match loopAt p indeg f (region indeg f) t with
+        | .ok r => r
+        | .error gas =>
+          if t.enter = 0 then stay t gas else plain p indeg f (region indeg f) { t with stops := t.pc :: t.stops, gas }
 
 /-! ## Dispatch -/
 
@@ -219,9 +240,9 @@ def single (x : Nat) : SbpfStmt × List Nat :=
 def allCases : List Case := (List.range p.code.size).map fun x => (x, single p x)
 
 /-- Where the program goes from an index. -/
-def FlatSbpfProg.succs (pc : Nat) : List Nat := match p.code[pc]? with
+def JumpProg.succs (pc : Nat) : List Nat := match p.code[pc]? with
   | some (.insn _) => [pc + 1]
-  | some (.ja t) => [t]
+  | some (.ja t _) => [t]
   | some (.jcc _ _ _ t) => [t, pc + 1]
   | _ => []
 
@@ -240,18 +261,27 @@ def indegrees : Array Nat :=
   (List.range p.code.size).foldl (fun (a : Array Nat) (pc : Nat) =>
     if reached.getD pc false then (p.succs pc).foldl (fun a t => a.modify t (· + 1)) a else a) init
 
+/-- No larger than the dispatch loop with one case for each of `n` instructions. -/
+def Small (n : Nat) (s : SbpfStmt) : Prop := s.size ≤ 6 * n + 5 ∧ s.insns ≤ 8 * n + 2
+
+instance (n : Nat) (s : SbpfStmt) : Decidable (Small n s) := inferInstanceAs (Decidable (_ ∧ _))
+
+/-- The dispatch loop of some cases. -/
+def dispatchCases (cs : List Case) : SbpfStmt := dispatch p (cs.map fun c => (c.1, c.2.1))
+
 /-- **A structured statement for a flat program.** -/
 def structurize : SbpfStmt :=
   let indeg := indegrees p
   let fuel := 4 * p.code.size + 8
-  let build (x : Nat) := region p (fun i => indeg.getD i 0) fuel { pc := x, enter := 1 }
-  let r := build 0
-  if r.out = .one p.code.size && r.code.ok then r.code
+  let build (x gas : Nat) := region p (fun i => indeg.getD i 0) fuel { pc := x, enter := 1, gas }
+  let r := build 0 (32 * p.code.size + 256)
+  if r.out = .one p.code.size && r.code.ok && decide (Small p.code.size r.code) then r.code
   else
-    let cs := collect p (fun x => (build x).dyn p) fuel [0] []
-    dispatch p ((if casesOk p cs then cs else allCases p).map fun c => (c.1, c.2.1))
+    let cs := collect p (fun x => (build x 1024).dyn p) fuel [0] []
+    if casesOk p cs && decide (Small p.code.size (dispatchCases p cs)) then dispatchCases p cs
+    else dispatchCases p (allCases p)
 
 /-- The same as blocks. -/
-def structurizeSbpf : SbpfCfgProg := (structurize p).toProg p.memWords p.memBase 0
+def structurizeSbpf : SbpfCfgProg := (structurize p).toProg p.memWords p.memBase 0 p.spillWords
 
 end LeanSpv.Sbpf

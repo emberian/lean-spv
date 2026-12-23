@@ -9,8 +9,12 @@ programs given as basic blocks with the merge annotations of SPIR-V structured c
 * Arithmetic follows `solana-sbpf` for v0 and v1: shift amounts are masked to the operand width,
   division and remainder by zero end the program with a fault, and of the 32-bit instructions `add`,
   `sub` and `mul` sign-extend their result while the others zero-extend it.
-* `load64` and `store64` access an aligned 64-bit word of the window that starts at `memBase`. Any
-  other address is a fault.
+* `load` and `store` access 1, 2, 4 or 8 bytes, little endian, of the window that starts at `memBase`
+  (`load_bytes`, `store_bytes`). The window is made of 64-bit words, and an access has to stay within one
+  of them: any aligned access does, and so does a 32-bit access at offset 1 or a 16-bit access at offset
+  5. An access that crosses into the next word, or leaves the window, is a fault.
+* `spill` and `fill` move registers to and from words behind the window, which no address reaches. They
+  and `trap` are not sBPF: `LeanSpv.Sbpf.Inline` makes them from calls.
 * Compute units are charged per block, on entry: `cost`, by default one for each instruction and one for
   the terminator. A block that costs more than what is left does not run, and the program ends with
   `outOfCu`. Blocks may be free, as long as no loop is (`SbpfCfgProg.Progress`).
@@ -57,14 +61,38 @@ inductive SbpfSrc where
   | imm (v : BitVec 32)
   deriving DecidableEq, Repr, Inhabited
 
+/-- Widths of memory accesses. -/
+inductive SbpfSize where
+  | u8 | u16 | u32 | u64
+  deriving DecidableEq, Repr, Inhabited
+
+def SbpfSize.bytes : SbpfSize → Nat
+  | .u8 => 1
+  | .u16 => 2
+  | .u32 => 4
+  | .u64 => 8
+
+/-- The bits of an access at the low end of a word. -/
+def SbpfSize.mask : SbpfSize → BitVec 64
+  | .u8 => 0xff
+  | .u16 => 0xffff
+  | .u32 => 0xffffffff
+  | .u64 => 0xffffffffffffffff
+
 inductive SbpfInsn where
   | alu (w : SbpfWidth) (op : SbpfAluOp) (dst : SbpfReg) (src : SbpfSrc)
   | be (w : SbpfBeWidth) (dst : SbpfReg)
   | lddw (dst : SbpfReg) (v : BitVec 64)
-  /-- `dst = *(u64 *)(base + off)` -/
-  | load64 (dst base : SbpfReg) (off : BitVec 16)
-  /-- `*(u64 *)(base + off) = src` -/
-  | store64 (base : SbpfReg) (off : BitVec 16) (src : SbpfSrc)
+  /-- `dst = *(size *)(base + off)`, zero-extended: `ldxb`, `ldxh`, `ldxw`, `ldxdw`. -/
+  | load (size : SbpfSize) (dst base : SbpfReg) (off : BitVec 16)
+  /-- `*(size *)(base + off) = src`: `stxb` to `stxdw`, and with an immediate `stb` to `stdw`. -/
+  | store (size : SbpfSize) (base : SbpfReg) (off : BitVec 16) (src : SbpfSrc)
+  /-- Word `k` behind the window becomes `src`. -/
+  | spill (k : Nat) (src : SbpfReg)
+  /-- `dst` becomes word `k` behind the window. -/
+  | fill (dst : SbpfReg) (k : Nat)
+  /-- Stop: too many calls are open. -/
+  | trap
   deriving DecidableEq, Repr, Inhabited
 
 inductive SbpfTerm where
@@ -91,6 +119,8 @@ structure SbpfCfgProg where
   blocks   : List SbpfBlock
   memWords : Nat
   memBase  : BitVec 64 := 0x200000000
+  /-- Words behind the window, for `spill` and `fill`. -/
+  spillWords : Nat := 0
   deriving DecidableEq, Repr, Inhabited
 
 /-! ## States -/
@@ -101,10 +131,11 @@ def running : BitVec 64 := 0
 def outOfCu : BitVec 64 := 1
 def divByZero : BitVec 64 := 2
 def accessViolation : BitVec 64 := 3
+def callDepth : BitVec 64 := 4
 
 end Status
 
-/-- `mem i` is word `i` of the window; only words below `memWords` are ever accessed. -/
+/-- `mem i` is word `i` of the window; the words from `memWords` on are for `spill` and `fill`. -/
 structure SbpfState where
   regs   : SbpfReg → BitVec 64
   mem    : Nat → BitVec 64
@@ -177,10 +208,20 @@ def beTerm (n : Nat) (x : BitVec 64) (k : Nat) : BitVec 64 :=
 def byteSwap (n : Nat) (x : BitVec 64) : BitVec 64 :=
   (List.range n).foldl (fun acc k => acc ||| beTerm n x k) 0
 
-/-- The word of the window that a 64-bit access at `addr` touches. -/
-def wordAt (p : SbpfCfgProg) (addr : BitVec 64) : Option Nat :=
-  let rel := addr - p.memBase
-  if rel &&& 7 = 0 ∧ rel.toNat / 8 < p.memWords then some (rel.toNat / 8) else none
+/-- The word of the window in which an access at `addr` lies. -/
+def wordAt (p : SbpfCfgProg) (w : SbpfSize) (addr : BitVec 64) : Option Nat :=
+  let rel := (addr - p.memBase).toNat
+  if rel % 8 + w.bytes ≤ 8 ∧ rel / 8 < p.memWords then some (rel / 8) else none
+
+/-- The position of the first bit of an access in its word. -/
+def bitAt (p : SbpfCfgProg) (addr : BitVec 64) : Nat := 8 * ((addr - p.memBase).toNat % 8)
+
+/-- The bits of an access at bit `b` of the word `m`. -/
+def SbpfSize.get (w : SbpfSize) (b : Nat) (m : BitVec 64) : BitVec 64 := (m >>> b) &&& w.mask
+
+/-- The word `m` with the low bits of `v` at bit `b`. -/
+def SbpfSize.put (w : SbpfSize) (b : Nat) (m v : BitVec 64) : BitVec 64 :=
+  (m &&& ~~~(w.mask <<< b)) ||| ((v &&& w.mask) <<< b)
 
 /-- Execute one instruction; a stopped lane does nothing. -/
 def stepInsn (p : SbpfCfgProg) (s : SbpfState) (i : SbpfInsn) : SbpfState :=
@@ -190,12 +231,15 @@ def stepInsn (p : SbpfCfgProg) (s : SbpfState) (i : SbpfInsn) : SbpfState :=
     | none => { s with status := Status.divByZero }
   | .be w d => s.setReg d (byteSwap w.bytes (s.regs d))
   | .lddw d v => s.setReg d v
-  | .load64 d b off => match wordAt p (s.regs b + off.signExtend 64) with
-    | some w => s.setReg d (s.mem w)
+  | .load w d b off => match wordAt p w (s.regs b + off.signExtend 64) with
+    | some i => s.setReg d (w.get (bitAt p (s.regs b + off.signExtend 64)) (s.mem i))
     | none => { s with status := Status.accessViolation }
-  | .store64 b off src => match wordAt p (s.regs b + off.signExtend 64) with
-    | some w => s.setMem w (src.val s)
+  | .store w b off src => match wordAt p w (s.regs b + off.signExtend 64) with
+    | some i => s.setMem i (w.put (bitAt p (s.regs b + off.signExtend 64)) (s.mem i) (src.val s))
     | none => { s with status := Status.accessViolation }
+  | .spill k r => if k < p.spillWords then s.setMem (p.memWords + k) (s.regs r) else s
+  | .fill d k => if k < p.spillWords then s.setReg d (s.mem (p.memWords + k)) else s
+  | .trap => { s with status := Status.callDepth }
 
 def evalCond (c : SbpfCond) (a b : BitVec 64) : Bool := match c with
   | .jeq => a == b
@@ -421,6 +465,70 @@ theorem getLsbD_byteSwap (w : SbpfBeWidth) (x : BitVec 64) (i : Nat) :
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     omega
 
+/-! ## Memory as bytes -/
+
+/-- Byte `a` of the window. -/
+def SbpfState.byte (s : SbpfState) (a : Nat) : BitVec 8 := (s.mem (a / 8) >>> (8 * (a % 8))).setWidth 8
+
+theorem SbpfSize.getLsbD_mask (w : SbpfSize) (i : Nat) : w.mask.getLsbD i = decide (i < 8 * w.bytes) := by
+  by_cases hi : i < 64
+  · revert i; cases w <;> decide
+  · have : w.bytes ≤ 8 := by cases w <;> decide
+    rw [BitVec.getLsbD_of_ge _ _ (Nat.not_lt.mp hi)]; simp; omega
+
+theorem getLsbD_byte (s : SbpfState) (a j : Nat) : (s.byte a).getLsbD j = (decide (j < 8) && (s.mem (a / 8)).getLsbD (8 * (a % 8) + j)) := by
+  simp only [SbpfState.byte, BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight]
+
+/-- **A load is little endian**: byte `k` of the register is byte `k` from the address on, and the others are 0. -/
+theorem load_bytes {p : SbpfCfgProg} {s : SbpfState} {w : SbpfSize} {d b : SbpfReg} {off : BitVec 16} (h0 : s.status = 0)
+    {a : Nat} (ha : (s.regs b + off.signExtend 64 - p.memBase).toNat = a) (hin : a % 8 + w.bytes ≤ 8 ∧ a / 8 < p.memWords) :
+    ∃ v, stepInsn p s (.load w d b off) = s.setReg d v ∧
+      ∀ k, k < 8 → (v >>> (8 * k)).setWidth 8 = if k < w.bytes then s.byte (a + k) else 0#8 := by
+  refine ⟨w.get (8 * (a % 8)) (s.mem (a / 8)), ?_, fun k hk => ?_⟩
+  · simp only [stepInsn, h0, wordAt, bitAt, ha, hin, ne_eq, not_true_eq_false, and_self, ite_true, ite_false]
+  · apply BitVec.eq_of_getLsbD_eq
+    intro j hj
+    simp only [SbpfSize.get, BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_and, w.getLsbD_mask]
+    split
+    · rw [getLsbD_byte, show (a + k) / 8 = a / 8 by omega, show 8 * ((a + k) % 8) + j = 8 * (a % 8) + (8 * k + j) by omega,
+        decide_eq_true (show 8 * k + j < 8 * w.bytes by omega), Bool.and_true]
+    · rw [decide_eq_false (show ¬ 8 * k + j < 8 * w.bytes by omega)]; simp
+
+/-- **A store changes the bytes it names and no others.** -/
+theorem store_bytes {p : SbpfCfgProg} {s : SbpfState} {w : SbpfSize} {b : SbpfReg} {off : BitVec 16} {src : SbpfSrc}
+    (h0 : s.status = 0) {a : Nat} (ha : (s.regs b + off.signExtend 64 - p.memBase).toNat = a)
+    (hin : a % 8 + w.bytes ≤ 8 ∧ a / 8 < p.memWords) : let s' := stepInsn p s (.store w b off src)
+    s'.regs = s.regs ∧ s'.status = 0 ∧ s'.cu = s.cu ∧
+      ∀ c, s'.byte c = if a ≤ c ∧ c < a + w.bytes then (src.val s >>> (8 * (c - a))).setWidth 8 else s.byte c := by
+  have e : stepInsn p s (.store w b off src) = s.setMem (a / 8) (w.put (8 * (a % 8)) (s.mem (a / 8)) (src.val s)) := by
+    simp only [stepInsn, h0, wordAt, bitAt, ha, hin, ne_eq, not_true_eq_false, and_self, ite_true, ite_false]
+  simp only [e]
+  refine ⟨rfl, h0, rfl, fun c => ?_⟩
+  apply BitVec.eq_of_getLsbD_eq
+  intro j hj
+  have hm : (s.setMem (a / 8) (w.put (8 * (a % 8)) (s.mem (a / 8)) (src.val s))).mem (c / 8) =
+      if c / 8 = a / 8 then w.put (8 * (a % 8)) (s.mem (a / 8)) (src.val s) else s.mem (c / 8) := rfl
+  rw [getLsbD_byte, hm]
+  by_cases hw : c / 8 = a / 8
+  · have h64 : 8 * (c % 8) + j < 64 := by omega
+    simp only [hw, ite_true, SbpfSize.put, BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_shiftLeft,
+      w.getLsbD_mask, h64, decide_true, Bool.true_and]
+    by_cases h1 : a ≤ c ∧ c < a + w.bytes
+    · have h2 : ¬ 8 * (c % 8) + j < 8 * (a % 8) := by omega
+      have h3 : 8 * (c % 8) + j - 8 * (a % 8) = 8 * (c - a) + j := by omega
+      have h4 : 8 * (c - a) + j < 8 * w.bytes := by omega
+      simp only [h1, and_self, ite_true, h2, h3, h4, decide_true, decide_false, Bool.not_false, Bool.true_and, Bool.not_true, Bool.and_false,
+        Bool.false_or, Bool.and_true, BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight]
+    · simp only [h1, ite_false, getLsbD_byte, hw]
+      by_cases h2 : 8 * (c % 8) + j < 8 * (a % 8)
+      · simp [h2]
+      · have h4 : ¬ 8 * (c % 8) + j - 8 * (a % 8) < 8 * w.bytes := by omega
+        simp [h4]
+  · have h1 : ¬ (a ≤ c ∧ c < a + w.bytes) := by omega
+    simp only [hw, h1, ite_false, getLsbD_byte]
+
+#leanspv_verify_axioms load_bytes
+#leanspv_verify_axioms store_bytes
 #leanspv_verify_axioms runFrom_fuel
 #leanspv_verify_axioms getLsbD_byteSwap
 

@@ -62,7 +62,11 @@ import LeanSpv.Sbpf.Ssa
 import LeanSpv.Sbpf.Witness
 import LeanSpv.Sbpf.Structured
 import LeanSpv.Sbpf.Layout
+import LeanSpv.Sbpf.Jump
 import LeanSpv.Sbpf.Flat
+import LeanSpv.Sbpf.Inline
+import LeanSpv.Sbpf.InlineSound
+import LeanSpv.Sbpf.Size
 import LeanSpv.Sbpf.Region
 import LeanSpv.Sbpf.Structurize
 import LeanSpv.Sbpf.StructurizeSound

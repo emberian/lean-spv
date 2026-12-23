@@ -94,6 +94,8 @@ inductive EmitError where
   | invalid
   /-- The lifted binary is not the program (`LeanSpv.Emit.Weld`). -/
   | notWelded
+  /-- The program is larger than its compiler takes. -/
+  | tooLarge
   deriving Repr, Inhabited
 
 structure Options where

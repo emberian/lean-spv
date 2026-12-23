@@ -1,4 +1,4 @@
-import LeanSpv.Sbpf.Flat
+import LeanSpv.Sbpf.Jump
 
 /-!
 # Statements that do what flat code does (`LeanSpv.Sbpf.Region`)
@@ -13,9 +13,10 @@ namespace LeanSpv.Sbpf
 open LeanSpv.Core (Id)
 
 /-- What a block program `q` needs to stand for `p`: the same window, and no free loops. -/
-structure Stands (p : FlatSbpfProg) (q : SbpfCfgProg) : Prop where
+structure Stands (p : JumpProg) (q : SbpfCfgProg) : Prop where
   words    : p.window.memWords = q.memWords
   base     : p.window.memBase = q.memBase
+  spill    : p.window.spillWords = q.spillWords
   progress : q.Progress
 
 /-- Where a statement may end: at which index, and with what in the scratch register. -/
@@ -28,16 +29,16 @@ def At (m : Nat) : Ending := fun x _ => x = m
 def Dyn (L : List Nat) : Ending := fun x t => x ∈ L ∧ t.regs scratch = BitVec.ofNat 64 x
 
 /-- The flat run from `e` and the block run from `l` go on together at `m` and `next`, or end and agree. -/
-def Step (p : FlatSbpfProg) (q : SbpfCfgProg) (E : Ending) (strict : Bool) (e : Nat) (s : SbpfState) (l next : Id)
+def Step (p : JumpProg) (q : SbpfCfgProg) (E : Ending) (strict : Bool) (e : Nat) (s : SbpfState) (l next : Id)
     (t : SbpfState) : Prop :=
   (∃ m s' t', E m t' ∧ s'.status = 0 ∧ Eqv s' t' ∧ p.final e s = p.final m s' ∧ q.final l t = q.final next t' ∧
     s'.cu.toNat ≤ s.cu.toNat ∧ (strict = true → s'.cu.toNat < s.cu.toNat)) ∨ Agree (p.final e s) (q.final l t)
 
-structure Goes (p : FlatSbpfProg) (S : SbpfStmt) (e : Nat) (E : Ending) : Prop where
+structure Goes (p : JumpProg) (S : SbpfStmt) (e : Nat) (E : Ending) : Prop where
   run : ∀ {q : SbpfCfgProg}, Stands p q → ∀ {l next h n : Nat}, SbpfStmt.Placed q (S.blocks l next h n) → ∀ {s t : SbpfState},
     Eqv s t → s.status = 0 → Step p q E S.paid e s (lab l) (lab next) t
 
-variable {p : FlatSbpfProg}
+variable {p : JumpProg}
 
 theorem sub_sub_ofNat (a : BitVec 64) (c : Nat) : a - 1 - BitVec.ofNat 64 c = a - BitVec.ofNat 64 (c + 1) := by
   apply BitVec.eq_of_toNat_eq
@@ -67,7 +68,7 @@ theorem runBody_paid {q : SbpfCfgProg} (hq : Stands p q) {b : SbpfBlock} {s t : 
   have ht : t.status = 0 := h.status ▸ hs
   have e : charge b.cost t = { t with cu := t.cu - BitVec.ofNat 64 b.cost } := by
     simp [charge, ht, Nat.not_lt.mpr (h.cu ▸ hc)]
-  rw [runBody, e, foldl_withCu, after, stepInsn_window hq.words hq.base, h.cu]
+  rw [runBody, e, foldl_withCu, after, stepInsn_window hq.words hq.base hq.spill, h.cu]
   exact (h.foldl hu).withCu _
 
 /-- A block without enough. -/
@@ -86,7 +87,7 @@ theorem final_stopped {q : SbpfCfgProg} (hq : q.Progress) {b : SbpfBlock} (hb : 
 /-! ## Straight code -/
 
 /-- Instructions `is` at index `e` lead to index `m` and cost `c`. -/
-structure Straight (p : FlatSbpfProg) (e : Nat) (is : List SbpfInsn) (c m : Nat) : Prop where
+structure Straight (p : JumpProg) (e : Nat) (is : List SbpfInsn) (c m : Nat) : Prop where
   user : ∀ i ∈ is, i.user = true
   paid : ∀ s : SbpfState, s.status = 0 → c ≤ s.cu.toNat → p.final e s =
     if (after p.window is c s).status ≠ 0 then after p.window is c s else p.final m (after p.window is c s)
@@ -97,40 +98,40 @@ theorem Straight.nil (e : Nat) : Straight p e [] 0 e :=
     have : after p.window [] 0 s = s := by simp [after]
     rw [this]; simp [hs], fun s _ h => absurd h (Nat.not_lt_zero _)⟩
 
-theorem after_step (q : SbpfCfgProg) (is : List SbpfInsn) (c : Nat) (s : SbpfState) :
-    after q is c { s with cu := s.cu - 1 } = after q is (c + 1) s := by
-  simp only [after, foldl_withCu, sub_sub_ofNat]
-
 /-- A jump in front. -/
-theorem Straight.ja {e t c m : Nat} {is : List SbpfInsn} (he : p.code[e]? = some (.ja t)) (h : Straight p t is c m) :
-    Straight p e is (c + 1) m := by
-  refine ⟨h.user, fun s hs hc => ?_, fun s hs hc => ?_⟩
+theorem Straight.ja {e t c m : Nat} {mv is : List SbpfInsn} (he : p.code[e]? = some (.ja t mv))
+    (hu : ∀ i ∈ mv, i.user = true ∧ i.faults = false) (h : Straight p t is c m) : Straight p e (mv ++ is) (c + 1) m := by
+  have go : ∀ s : SbpfState, s.status = 0 → (mv.foldl (stepInsn p.window) s).status = 0 := fun s hs => by
+    rw [foldl_nofault fun i hi => (hu i hi).2, hs]
+  refine ⟨fun i hi => (List.mem_append.mp hi).elim (fun h => (hu i h).1) (h.user i), fun s hs hc => ?_, fun s hs hc => ?_⟩
   · have h0 : s.cu.toNat ≠ 0 := by omega
-    have := FlatSbpfProg.pay h0
-    rw [FlatSbpfProg.final_step he hs h0]
+    have := JumpProg.pay h0
+    have e2 : after p.window is c (mv.foldl (stepInsn p.window) { s with cu := s.cu - 1 }) = after p.window (mv ++ is) (c + 1) s := by
+      simp only [after, foldl_withCu, List.foldl_append, sub_sub_ofNat]
+    rw [JumpProg.final_step he hs h0]
     simp only
-    rw [h.paid { s with cu := s.cu - 1 } hs (by show c ≤ (s.cu - 1).toNat; omega), after_step]
+    rw [h.paid _ (go { s with cu := s.cu - 1 } hs) (by rw [foldl_cu]; show c ≤ (s.cu - 1).toNat; omega), e2]
   · by_cases h0 : s.cu.toNat = 0
-    · rw [FlatSbpfProg.final_broke (Array.getElem?_eq_some_iff.mp he).1 hs h0]
-    · have := FlatSbpfProg.pay h0
-      rw [FlatSbpfProg.final_step he hs h0]
-      exact h.broke { s with cu := s.cu - 1 } hs (by show (s.cu - 1).toNat < c; omega)
+    · rw [JumpProg.final_broke (Array.getElem?_eq_some_iff.mp he).1 hs h0]
+    · have := JumpProg.pay h0
+      rw [JumpProg.final_step he hs h0]
+      exact h.broke _ (go { s with cu := s.cu - 1 } hs) (by rw [foldl_cu]; show (s.cu - 1).toNat < c; omega)
 
 theorem Straight.exit {e : Nat} (he : p.code[e]? = some .exit) : Straight p e [] 1 p.code.size := by
   refine ⟨by simp, fun s hs hc => ?_, fun s hs hc => ?_⟩
-  · rw [FlatSbpfProg.final_step he hs (by omega)]
+  · rw [JumpProg.final_step he hs (by omega)]
     have : after p.window [] 1 s = { s with cu := s.cu - 1 } := rfl
-    simp only [this, hs, ne_eq, not_true_eq_false, ite_false, FlatSbpfProg.final_end (Nat.le_refl _)]
-  · rw [FlatSbpfProg.final_broke (Array.getElem?_eq_some_iff.mp he).1 hs (by omega)]
+    simp only [this, hs, ne_eq, not_true_eq_false, ite_false, JumpProg.final_end (Nat.le_refl _)]
+  · rw [JumpProg.final_broke (Array.getElem?_eq_some_iff.mp he).1 hs (by omega)]
 
 /-- The last instruction, which may fault. -/
 theorem Straight.last {e : Nat} {i : SbpfInsn} (he : p.code[e]? = some (.insn i)) (hu : i.user = true) :
     Straight p e [i] 1 (e + 1) := by
   refine ⟨by simpa using hu, fun s hs hc => ?_, fun s hs hc => ?_⟩
-  · rw [FlatSbpfProg.final_step he hs (by omega)]
+  · rw [JumpProg.final_step he hs (by omega)]
     have : after p.window [i] 1 s = stepInsn p.window { s with cu := s.cu - 1 } i := by rw [stepInsn_withCu]; rfl
     simp only [this]
-  · rw [FlatSbpfProg.final_broke (Array.getElem?_eq_some_iff.mp he).1 hs (by omega)]
+  · rw [JumpProg.final_broke (Array.getElem?_eq_some_iff.mp he).1 hs (by omega)]
 
 /-- An instruction that cannot fault, in front. -/
 theorem Straight.cons {e c m : Nat} {i : SbpfInsn} {is : List SbpfInsn} (he : p.code[e]? = some (.insn i)) (hu : i.user = true)
@@ -138,16 +139,16 @@ theorem Straight.cons {e c m : Nat} {i : SbpfInsn} {is : List SbpfInsn} (he : p.
   have go : ∀ s : SbpfState, s.status = 0 → (stepInsn p.window s i).status = 0 := fun s hs => by rw [stepInsn_nofault hf, hs]
   refine ⟨fun j hj => (List.mem_cons.mp hj).elim (fun e => e ▸ hu) (h.user j), fun s hs hc => ?_, fun s hs hc => ?_⟩
   · have h0 : s.cu.toNat ≠ 0 := by omega
-    have := FlatSbpfProg.pay h0
+    have := JumpProg.pay h0
     have e2 : after p.window is c (stepInsn p.window { s with cu := s.cu - 1 } i) = after p.window (i :: is) (c + 1) s := by
       simp only [after, stepInsn_withCu, foldl_withCu, List.foldl_cons, sub_sub_ofNat]
-    rw [FlatSbpfProg.final_step he hs h0]
+    rw [JumpProg.final_step he hs h0]
     simp only [go { s with cu := s.cu - 1 } hs, ne_eq, not_true_eq_false, ite_false]
     rw [h.paid (stepInsn p.window { s with cu := s.cu - 1 } i) (go _ hs) (by rw [stepInsn_cu]; show c ≤ (s.cu - 1).toNat; omega), e2]
   · by_cases h0 : s.cu.toNat = 0
-    · rw [FlatSbpfProg.final_broke (Array.getElem?_eq_some_iff.mp he).1 hs h0]
-    · have := FlatSbpfProg.pay h0
-      rw [FlatSbpfProg.final_step he hs h0]
+    · rw [JumpProg.final_broke (Array.getElem?_eq_some_iff.mp he).1 hs h0]
+    · have := JumpProg.pay h0
+      rw [JumpProg.final_step he hs h0]
       simp only [go { s with cu := s.cu - 1 } hs, ne_eq, not_true_eq_false, ite_false]
       exact h.broke (stepInsn p.window { s with cu := s.cu - 1 } i) (go _ hs) (by rw [stepInsn_cu]; show (s.cu - 1).toNat < c; omega)
 
@@ -230,7 +231,7 @@ theorem Goes.setPc {e m : Nat} (hm : ∀ s, s.status = 0 → p.final e s = p.fin
 def SbpfGuard.holds (g : SbpfGuard) (s : SbpfState) : Bool := evalCond g.cond (s.regs g.dst) (g.src.val s) == g.taken
 
 /-- The guard is at index `e`; it leads to `y` if it holds and to `n` if not. -/
-structure Guarded (p : FlatSbpfProg) (e : Nat) (g : SbpfGuard) (y n : Nat) : Prop where
+structure Guarded (p : JumpProg) (e : Nat) (g : SbpfGuard) (y n : Nat) : Prop where
   user : (∀ i ∈ g.pre, i.user = true) ∧ g.dst ≠ scratch ∧ g.src.user = true
   cost : g.cost ≠ 0
   paid : ∀ s : SbpfState, s.status = 0 → g.cost ≤ s.cu.toNat → (after p.window g.pre g.cost s).status = 0 ∧
@@ -301,7 +302,7 @@ theorem Straight.guard {e c j tgt : Nat} {is : List SbpfInsn} (h : Straight p e 
     rw [h.paid s hs (by omega)]
     simp only [run hs c, ne_eq, not_true_eq_false, ite_false]
     have h1 := toNat_sub_ofNat (a := s.cu) (c := c) (by omega)
-    rw [FlatSbpfProg.final_step hj (run hs c) (by simp only [after]; omega)]
+    rw [JumpProg.final_step hj (run hs c) (by simp only [after]; omega)]
     have e1 : ({ after p.window is c s with cu := (after p.window is c s).cu - 1 } : SbpfState) = after p.window is (c + 1) s := by
       simp only [after]
       congr 1
@@ -318,7 +319,7 @@ theorem Straight.guard {e c j tgt : Nat} {is : List SbpfInsn} (h : Straight p e 
     · rw [h.paid s hs (by omega)]
       simp only [run hs c, ne_eq, not_true_eq_false, ite_false]
       have h1 := toNat_sub_ofNat (a := s.cu) (c := c) (by omega)
-      rw [FlatSbpfProg.final_broke (Array.getElem?_eq_some_iff.mp hj).1 (run hs c) (by simp only [after]; omega)]
+      rw [JumpProg.final_broke (Array.getElem?_eq_some_iff.mp hj).1 (run hs c) (by simp only [after]; omega)]
 
 /-! ## Conditionals and loops -/
 

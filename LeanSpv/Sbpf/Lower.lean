@@ -8,8 +8,10 @@ One workgroup of 32 invocations runs 32 independent copies of a program, one per
 
 **Memory layout.** Binding 0 is an array of 64-bit words. A workgroup owns one record per lane; field
 `k` of lane `u` in workgroup `g` is element `(g * R + k) * 32 + u`, where `R` is the number of fields:
-`r0..r11`, the compute-unit meter, the status, and then the memory window. The lanes' records are
-interleaved, so that a field of all lanes is 32 consecutive elements.
+`r0..r11`, the compute-unit meter, the status, then the memory window and the words behind it. The lanes'
+records are interleaved, so that a field of all lanes is 32 consecutive elements. A narrow load shifts
+and masks the word it lies in, and a narrow store writes the word back with some bits replaced; no other
+lane touches that word.
 
 **Control flow.** Each block becomes one block with the same label, merge annotation and targets.
 SPIR-V does not allow a jump from inside nested constructs to a common exit, so a lane that has
@@ -37,7 +39,7 @@ def cuField : Nat := 12
 def statusField : Nat := 13
 
 /-- Fields per record. -/
-def SbpfCfgProg.fields (p : SbpfCfgProg) : Nat := memField + p.memWords
+def SbpfCfgProg.fields (p : SbpfCfgProg) : Nat := memField + (p.memWords + p.spillWords)
 
 def idSsbo : Id := 1
 def idLocal : Id := 2
@@ -106,12 +108,23 @@ def SbpfSrc.consts : SbpfSrc → List Scalar
 /-- Added to a base register, this gives the offset into the window. -/
 def windowOffset (p : SbpfCfgProg) (off : BitVec 16) : BitVec 64 := off.signExtend 64 - p.memBase
 
+/-- The last offset in a word at which an access fits. -/
+def SbpfSize.slack (w : SbpfSize) : BitVec 64 := BitVec.ofNat 64 (8 - w.bytes)
+
+/-- Distance of field `k` from field 0. -/
+def fieldConst (k : Nat) : Scalar := .u32 (BitVec.ofNat 32 (k * 32))
+
+/-- The field of word `k` behind the window. -/
+def SbpfCfgProg.spillField (p : SbpfCfgProg) (k : Nat) : Nat := memField + (p.memWords + k)
+
 def SbpfInsn.consts (p : SbpfCfgProg) : SbpfInsn → List Scalar
   | .alu _ _ _ src => src.consts
   | .be w _ => (List.range w.bytes).map fun k => .u64 (BitVec.ofNat 64 (8 * k))
   | .lddw _ v => [.u64 v]
-  | .load64 _ _ off => [.u64 (windowOffset p off)]
-  | .store64 _ off src => .u64 (windowOffset p off) :: src.consts
+  | .load w _ _ off => [.u64 (windowOffset p off), .u64 w.slack, .u64 w.mask]
+  | .store w _ off src => [.u64 (windowOffset p off), .u64 w.slack, .u64 w.mask] ++ src.consts
+  | .spill k _ | .fill _ k => [fieldConst (p.spillField k)]
+  | .trap => [.u64 Status.callDepth]
 
 def SbpfTerm.consts : SbpfTerm → List Scalar
   | .br _ _ src _ _ => src.consts
@@ -124,9 +137,6 @@ def SbpfBlock.consts (p : SbpfCfgProg) (b : SbpfBlock) : List Scalar :=
 
 /-- Elements per workgroup, as a constant. -/
 def groupConst (p : SbpfCfgProg) : Scalar := .u32 (BitVec.ofNat 32 (p.fields * 32))
-
-/-- Distance of field `k` from field 0. -/
-def fieldConst (k : Nat) : Scalar := .u32 (BitVec.ofNat 32 (k * 32))
 
 def fixedConsts (p : SbpfCfgProg) : List Scalar :=
   [.u64 0#64, .u64 1#64, .u64 2#64, .u64 3#64, .u64 7#64, .u64 14#64, .u64 63#64, .u64 255#64,
@@ -237,14 +247,14 @@ def beStep (x : Ctx) (n bytes k : Nat) : List Instr :=
       (x.k (.u64 (BitVec.ofNat 64 (8 * (bytes - 1 - k))))),
     .bin (tid n (4 * k + 19)) .bitwiseOr (beAcc x n k) (tid n (4 * k + 18))]
 
-/-- Check the address `base + off`. `tid n 26` tells whether the address is
+/-- Check an access of width `w` at `base + off`. `tid n 22` is its first byte in its word, `tid n 26` tells whether the address is
 good, `tid n 27` whether the lane runs and it is, `tid n 33` is a pointer to the word, or to field 0
 of the record if it is not. `windowCode` also loads the value there, as `tid n 34`. -/
-def windowAddr (x : Ctx) (n : Nat) (live : Id) (base : SbpfReg) (off : BitVec 16) : List Instr :=
+def windowAddr (x : Ctx) (n : Nat) (live : Id) (w : SbpfSize) (base : SbpfReg) (off : BitVec 16) : List Instr :=
   [.load (tid n 20) (vid base) {},
     .bin (tid n 21) .iAdd (tid n 20) (x.k (.u64 (windowOffset x.prog off))),
     .bin (tid n 22) .bitwiseAnd (tid n 21) (x.k (.u64 7#64)),
-    .bin (tid n 23) .iEqual (tid n 22) (x.k (.u64 0#64)),
+    .bin (tid n 23) .uLessThanEqual (tid n 22) (x.k (.u64 w.slack)),
     .bin (tid n 24) .shiftRightLogical (tid n 21) (x.k (.u64 3#64)),
     .bin (tid n 25) .uLessThan (tid n 24) (x.k (.u64 (BitVec.ofNat 64 x.prog.memWords))),
     .bin (tid n 26) .logicalAnd (tid n 23) (tid n 25),
@@ -257,8 +267,40 @@ def windowAddr (x : Ctx) (n : Nat) (live : Id) (base : SbpfReg) (off : BitVec 16
     .accessChain (tid n 33) idSsbo (tid n 32),
     .un (tid n 35) .logicalNot (tid n 26)]
 
-def windowCode (x : Ctx) (n : Nat) (live : Id) (base : SbpfReg) (off : BitVec 16) : List Instr :=
-  windowAddr x n live base off ++ [.load (tid n 34) (tid n 33) {}]
+def windowCode (x : Ctx) (n : Nat) (live : Id) (w : SbpfSize) (base : SbpfReg) (off : BitVec 16) : List Instr :=
+  windowAddr x n live w base off ++ [.load (tid n 34) (tid n 33) {}]
+
+/-- The part of the word `tid n 34` that an access reads; the result is `getId`. -/
+def getCode (x : Ctx) (n : Nat) : SbpfSize → List Instr
+  | .u64 => []
+  | w => [.bin (tid n 36) .shiftLeftLogical (tid n 22) (x.k (.u64 3#64)),
+    .bin (tid n 37) .shiftRightLogical (tid n 34) (tid n 36),
+    .bin (tid n 38) .bitwiseAnd (tid n 37) (x.k (.u64 w.mask))]
+
+def getId (n : Nat) : SbpfSize → Id
+  | .u64 => tid n 34
+  | _ => tid n 38
+
+/-- The word `tid n 34` with the part that an access writes taken from `v`; the result is `putId`. The bits in which
+the two differ are flipped where the mask allows it. -/
+def putCode (x : Ctx) (n : Nat) (v : Id) : SbpfSize → List Instr
+  | .u64 => []
+  | w => [.bin (tid n 36) .shiftLeftLogical (tid n 22) (x.k (.u64 3#64)),
+    .bin (tid n 37) .shiftLeftLogical (x.k (.u64 w.mask)) (tid n 36),
+    .bin (tid n 38) .shiftLeftLogical v (tid n 36),
+    .bin (tid n 39) .bitwiseXor (tid n 34) (tid n 38),
+    .bin (tid n 40) .bitwiseAnd (tid n 39) (tid n 37),
+    .bin (tid n 41) .bitwiseXor (tid n 34) (tid n 40)]
+
+def putId (n : Nat) (v : Id) : SbpfSize → Id
+  | .u64 => v
+  | _ => tid n 41
+
+/-- A pointer to field `k` of the record, `tid n 33`. `fieldCode` also loads what is there, as `tid n 34`. -/
+def fieldAddr (x : Ctx) (n k : Nat) : List Instr :=
+  [.bin (tid n 32) .iAdd idBase (x.k (fieldConst k)), .accessChain (tid n 33) idSsbo (tid n 32)]
+
+def fieldCode (x : Ctx) (n k : Nat) : List Instr := fieldAddr x n k ++ [.load (tid n 34) (tid n 33) {}]
 
 def insnCode (x : Ctx) (n : Nat) (live : Id) : SbpfInsn → List Instr
   | .alu w op d src =>
@@ -272,19 +314,28 @@ def insnCode (x : Ctx) (n : Nat) (live : Id) : SbpfInsn → List Instr
     [.load (tid n 0) (vid d) {}] ++ ((List.range w.bytes).flatMap (beStep x n w.bytes) ++
       assign n live d (beAcc x n w.bytes) (tid n 0))
   | .lddw d v => [.load (tid n 0) (vid d) {}] ++ assign n live d (x.k (.u64 v)) (tid n 0)
-  | .load64 d b off =>
-    windowCode x n live b off ++ ([.load (tid n 0) (vid d) {}] ++
-      (assign n (tid n 27) d (tid n 34) (tid n 0) ++
-        stopIf x n live (tid n 35) Status.accessViolation))
-  | .store64 b off src =>
-    windowCode x n live b off ++ (srcCode n src ++
-      ([.select (tid n 10) (tid n 27) (srcId x n src) (tid n 34), .store (tid n 33) (tid n 10) {}] ++
-        stopIf x n live (tid n 35) Status.accessViolation))
+  | .load w d b off =>
+    windowCode x n live w b off ++ (getCode x n w ++ ([.load (tid n 0) (vid d) {}] ++
+      (assign n (tid n 27) d (getId n w) (tid n 0) ++
+        stopIf x n live (tid n 35) Status.accessViolation)))
+  | .store w b off src =>
+    windowCode x n live w b off ++ (srcCode n src ++ (putCode x n (srcId x n src) w ++
+      ([.select (tid n 10) (tid n 27) (putId n (srcId x n src) w) (tid n 34), .store (tid n 33) (tid n 10) {}] ++
+        stopIf x n live (tid n 35) Status.accessViolation)))
+  | .spill k r => if k < x.prog.spillWords then
+      fieldCode x n (x.prog.spillField k) ++ [.load (tid n 1) (vid r) {}, .select (tid n 10) live (tid n 1) (tid n 34),
+        .store (tid n 33) (tid n 10) {}]
+    else []
+  | .fill d k => if k < x.prog.spillWords then
+      fieldCode x n (x.prog.spillField k) ++ ([.load (tid n 0) (vid d) {}] ++ assign n live d (tid n 34) (tid n 0))
+    else []
+  | .trap => [.un (tid n 11) .logicalNot live, .bin (tid n 12) .logicalAnd live (tid n 11)] ++ stopIf x n live live Status.callDepth
 
 /-- The Boolean that tells whether the lane still runs after the instruction. -/
 def liveAfter (n : Nat) (live : Id) : SbpfInsn → Id
   | .alu _ op _ _ => if op.divides then tid n 12 else live
-  | .load64 .. | .store64 .. => tid n 27
+  | .load .. | .store .. => tid n 27
+  | .trap => tid n 12
   | _ => live
 
 def bodyCode (x : Ctx) : Nat → Id → List SbpfInsn → List Instr

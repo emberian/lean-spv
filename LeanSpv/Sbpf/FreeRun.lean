@@ -104,7 +104,7 @@ macro "loads_vars" : tactic => `(tactic|
   simp only [insnCode, srcCode, aluCode, coreCode, assign, stopIf, windowAddr, chargeCode, condCode, termCode,
     SbpfAluOp.divides, loadsVars_nil, loadsVars_cons, loadsVars_append, List.nil_append, List.append_nil, ite_true, ite_false,
     Bool.false_eq_true, loadsVars_load, reduceCtorEq, false_implies, implies_true, and_true, true_and, isVar_reg, isVar_cu,
-    isVar_status])
+    isVar_status, getCode, putCode, fieldAddr])
 
 theorem src_loads (n : Nat) (src : SbpfSrc) : LoadsVars (srcCode n src) := by cases src <;> loads_vars
 
@@ -115,8 +115,12 @@ theorem pay_loads (x : Ctx) (n : Nat) (b : SbpfBlock) : LoadsVars (payCode x n b
   · simp only [freeCode]; loads_vars
   · loads_vars
 
-theorem plain_loads (x : Ctx) (n : Nat) (live : Id) {i : SbpfInsn} (h1 : ∀ d b o, i ≠ .load64 d b o) (h2 : ∀ b o v, i ≠ .store64 b o v) :
-    LoadsVars (insnCode x n live i) := by
+/-- Instructions that load from variables only. -/
+def _root_.LeanSpv.Sbpf.SbpfInsn.plain : SbpfInsn → Bool
+  | .load .. | .store .. | .spill .. | .fill .. => false
+  | _ => true
+
+theorem plain_loads (x : Ctx) (n : Nat) (live : Id) {i : SbpfInsn} (h : i.plain = true) : LoadsVars (insnCode x n live i) := by
   cases i with
   | alu w op d src => cases w <;> cases op <;> cases src <;> loads_vars
   | be w d =>
@@ -126,61 +130,83 @@ theorem plain_loads (x : Ctx) (n : Nat) (live : Id) {i : SbpfInsn} (h1 : ∀ d b
       simp [beStep] at h
     simp only [insnCode, assign, loadsVars_append, this]; loads_vars
   | lddw d v => loads_vars
-  | load64 => exact absurd rfl (h1 _ _ _)
-  | store64 => exact absurd rfl (h2 _ _ _)
+  | trap => loads_vars
+  | _ => cases h
 
-/-- **A checked access**: it may load any value, and then goes on as if the window had held it. -/
-theorem window_free (hc : Consts x) (hf : Fresh x n) (hu : u < 32) (hg : (g + 1) * x.prog.fields * 32 ≤ 2 ^ 32)
-    {live : Id} (h : Rel x g u n live s σ) {b : SbpfReg} {off : BitVec 16} (hm : .u64 (windowOffset x.prog off) ∈ x.pool)
-    {rest : List Instr} {js : List Nat} (hj : results (windowCode x n live b off ++ rest) = js.map (tid n)) (hj' : ∀ j ∈ js, j < 64)
+/-- **An access to the record**: it may load any value, and then goes on as if the record had held it. -/
+theorem word_free (hf : Fresh x n) {live : Id} (h : Rel x g u n live s σ) {addr rest : List Instr}
+    (hp : wp (owns x.prog g u) (addr ++ [.load (tid n 34) (tid n 33) {}]) (fun σ' => ∃ k, k < x.prog.fields ∧
+      σ'.getS (tid n 33) = some (.ptr ⟨.storageBuffer, 0, 8 * slot x.prog g u k, .u64⟩)) σ)
+    (ha : LoadsVars addr) (hns : ∀ i ∈ addr, ∀ p v a, i ≠ .store p v a) {js : List Nat}
+    (hj : results (addr ++ .load (tid n 34) (tid n 33) {} :: rest) = js.map (tid n)) (hj' : ∀ j ∈ js, j < 64)
     (hl : LoadsVars rest) {P : LC → Prop}
-    (hP : ∀ s' σ', Rel x g u n live s' σ' → Sbpf.Keeps s s' → wp (owns x.prog g u) (windowCode x n live b off ++ rest) P σ') :
-    wpF (owns x.prog g u) (windowCode x n live b off ++ rest) P σ := by
-  have hw : windowCode x n live b off ++ rest = windowAddr x n live b off ++ .load (tid n 34) (tid n 33) {} :: rest := by
-    simp only [windowCode, List.append_assoc, List.singleton_append]
-  obtain ⟨σ₂, r2, k, hk, p2⟩ : ∃ σ₂, runL (owns x.prog g u) σ (windowCode x n live b off) = some σ₂ ∧ ∃ k, k < x.prog.fields ∧
-      σ₂.getS (tid n 33) = some (.ptr ⟨.storageBuffer, 0, 8 * slot x.prog g u k, .u64⟩) := by
-    refine wp_iff.mp (window_sound hc hf hu hg h.toBase h.live h.old hm ?_)
-    intro σ' v ok k _ _ _ _ h33 _ _ _
-    exact ⟨k, selField_lt _ _ _, h33⟩
-  obtain ⟨σ₁, r1, r3⟩ : ∃ σ₁, runL (owns x.prog g u) σ (windowAddr x n live b off) = some σ₁ ∧
+    (hP : ∀ s' σ', Rel x g u n live s' σ' → Sbpf.Keeps s s' →
+      wp (owns x.prog g u) (addr ++ .load (tid n 34) (tid n 33) {} :: rest) P σ') :
+    wpF (owns x.prog g u) (addr ++ .load (tid n 34) (tid n 33) {} :: rest) P σ := by
+  obtain ⟨σ₂, r2, k, hk, p2⟩ := wp_iff.mp hp
+  obtain ⟨σ₁, r1, r3⟩ : ∃ σ₁, runL (owns x.prog g u) σ addr = some σ₁ ∧
       run1 (owns x.prog g u) σ₁ (.load (tid n 34) (tid n 33) {}) = some σ₂ := by
     have := (wp_iff (P := fun σ' => σ' = σ₂)).mpr ⟨σ₂, r2, rfl⟩
-    rw [windowCode, wp_append] at this
+    rw [wp_append] at this
     obtain ⟨σ₁, h1, σ', h2, h3⟩ := wp_iff.mp this
     cases h3; exact ⟨σ₁, h1, h2⟩
   have p1 : σ₁.getS (tid n 33) = some (.ptr ⟨.storageBuffer, 0, 8 * slot x.prog g u k, .u64⟩) := by
     rw [← run1_regs r3 (r := tid n 33)]
     · exact p2
     · simp only [Instr.def?, ne_eq, Option.some.injEq, tid_eq, Nat.reduceLT, Nat.reduceEqDiff, not_false_eq_true]
-  rw [hw] at hj ⊢
-  have hloc : ∀ {is : List Instr}, (∀ i ∈ is, i ∈ windowAddr x n live b off ++ .load (tid n 34) (tid n 33) {} :: rest) → LoadsVars is →
+  have hloc : ∀ {is : List Instr}, (∀ i ∈ is, i ∈ addr ++ .load (tid n 34) (tid n 33) {} :: rest) → LoadsVars is →
       Local IsVar is := by
     intro is hsub hlv i hi
     refine ⟨fun r p a e => hlv r p a (e ▸ hi), fun r hr => ?_⟩
-    have : r ∈ results (windowAddr x n live b off ++ .load (tid n 34) (tid n 33) {} :: rest) :=
+    have : r ∈ results (addr ++ .load (tid n 34) (tid n 33) {} :: rest) :=
       List.mem_filterMap.mpr ⟨i, hsub i hi, def_resultOf hr⟩
     rw [hj] at this
     obtain ⟨j, hjm, rfl⟩ := List.mem_map.mp this
     exact tid_not_var hf (hj' j hjm)
-  refine wpF_split h.toBase.vars (hloc (fun i hi => List.mem_append_left _ hi) (by loads_vars)) ?_
+  refine wpF_split h.toBase.vars (hloc (fun i hi => List.mem_append_left _ hi) ha) hns
     (tid_not_var hf (by decide)) (hloc (fun i hi => List.mem_append_right _ (List.mem_cons_of_mem _ hi)) hl) r1 p1 fun v => ?_
-  · intro i hi p v a e; subst e; simp [windowAddr] at hi
-  · rw [← hw]
-    refine hP (if k < 14 then s else s.withField k v) _ ⟨h.toBase.setCell hk ?_ ?_, h.old, ?_⟩ ?_
-    · intro hk'; simp only [Nat.not_lt.mpr hk', ite_false, withField_field, ite_true]
-    · intro j hjk
-      split
-      · rfl
-      · rw [withField_field, ite_eq_right (by omega)]
-    · rw [LC.getS_setCell, h.live]
-      split
-      · rfl
-      · simp only [SbpfState.withField, statusField, show ¬ k = 13 by omega, ite_false]
-    · split
-      · exact ⟨rfl, id⟩
-      · refine ⟨?_, ?_⟩ <;> simp only [SbpfState.withField, cuField, statusField, show ¬ k = 12 by omega, show ¬ k = 13 by omega, ite_false]
-        exact id
+  refine hP (if k < 14 then s else s.withField k v) _ ⟨h.toBase.setCell hk ?_ ?_, h.old, ?_⟩ ?_
+  · intro hk'; simp only [Nat.not_lt.mpr hk', ite_false, withField_field, ite_true]
+  · intro j hjk
+    split
+    · rfl
+    · rw [withField_field, ite_eq_right (by omega)]
+  · rw [LC.getS_setCell, h.live]
+    split
+    · rfl
+    · simp only [SbpfState.withField, statusField, show ¬ k = 13 by omega, ite_false]
+  · split
+    · exact ⟨rfl, id⟩
+    · refine ⟨?_, ?_⟩ <;> simp only [SbpfState.withField, cuField, statusField, show ¬ k = 12 by omega, show ¬ k = 13 by omega, ite_false]
+      exact id
+
+/-- A checked access. -/
+theorem window_free (hc : Consts x) (hf : Fresh x n) (hu : u < 32) (hg : (g + 1) * x.prog.fields * 32 ≤ 2 ^ 32)
+    {live : Id} (h : Rel x g u n live s σ) {w : SbpfSize} {b : SbpfReg} {off : BitVec 16} (hm : .u64 (windowOffset x.prog off) ∈ x.pool)
+    (hm' : .u64 w.slack ∈ x.pool) {rest : List Instr} {js : List Nat} (hj : results (windowCode x n live w b off ++ rest) = js.map (tid n))
+    (hj' : ∀ j ∈ js, j < 64) (hl : LoadsVars rest) {P : LC → Prop}
+    (hP : ∀ s' σ', Rel x g u n live s' σ' → Sbpf.Keeps s s' → wp (owns x.prog g u) (windowCode x n live w b off ++ rest) P σ') :
+    wpF (owns x.prog g u) (windowCode x n live w b off ++ rest) P σ := by
+  have hw : windowCode x n live w b off ++ rest = windowAddr x n live w b off ++ .load (tid n 34) (tid n 33) {} :: rest := by
+    simp only [windowCode, List.append_assoc, List.singleton_append]
+  rw [hw] at hj ⊢
+  refine word_free hf h ?_ (by loads_vars) (fun i hi p v a e => by subst e; simp [windowAddr] at hi) hj hj' hl
+    fun s' σ' h1 h2 => hw ▸ hP s' σ' h1 h2
+  exact window_sound hc hf hu hg h.toBase h.live h.old hm hm' fun σ' v _ _ _ _ _ h33 _ _ _ => ⟨_, selField_lt _ _ _ _, h33⟩
+
+/-- An access to a field by its number. -/
+theorem field_free (hf : Fresh x n) (hu : u < 32) (hg : (g + 1) * x.prog.fields * 32 ≤ 2 ^ 32)
+    {live : Id} (h : Rel x g u n live s σ) {k : Nat} (hk : k < x.prog.fields) (hk' : 14 ≤ k) (hm : fieldConst k ∈ x.pool)
+    {rest : List Instr} {js : List Nat} (hj : results (fieldCode x n k ++ rest) = js.map (tid n)) (hj' : ∀ j ∈ js, j < 64)
+    (hl : LoadsVars rest) {P : LC → Prop}
+    (hP : ∀ s' σ', Rel x g u n live s' σ' → Sbpf.Keeps s s' → wp (owns x.prog g u) (fieldCode x n k ++ rest) P σ') :
+    wpF (owns x.prog g u) (fieldCode x n k ++ rest) P σ := by
+  have hw : fieldCode x n k ++ rest = fieldAddr x n k ++ .load (tid n 34) (tid n 33) {} :: rest := by
+    simp only [fieldCode, List.append_assoc, List.singleton_append]
+  rw [hw] at hj ⊢
+  refine word_free hf h ?_ (by loads_vars) (fun i hi p v a e => by subst e; simp [fieldAddr] at hi) hj hj' hl
+    fun s' σ' h1 h2 => hw ▸ hP s' σ' h1 h2
+  exact fieldCode_sound hf hu hg h.toBase hk hk' hm fun σ' _ _ h33 _ => ⟨_, hk, h33⟩
 
 theorem insn_free (hc : Consts x) (hf : Fresh x n) (hu : u < 32)
     (hg : (g + 1) * x.prog.fields * 32 ≤ 2 ^ 32) {live : Id} (h : Rel x g u n live s σ) {i : SbpfInsn}
@@ -193,15 +219,22 @@ theorem insn_free (hc : Consts x) (hf : Fresh x n) (hu : u < 32)
   have hs := insn_slots x n live i
   have easy : LoadsVars (insnCode x n live i) → wpF (owns x.prog g u) (insnCode x n live i)
       (fun σ' => ∃ s', Rel x g u (n + stride) (liveAfter n live i) s' σ' ∧ Sbpf.Keeps s s') σ := fun hl =>
-    wpF_of_wp h.toBase.vars (local_of hf hs (slots_ok i).2 hl) (run s σ h ⟨rfl, id⟩)
+    wpF_of_wp h.toBase.vars (local_of hf hs (slots_ok _ i).2 hl) (run s σ h ⟨rfl, id⟩)
   cases i with
-  | alu | be | lddw => exact easy (plain_loads x n live (by simp) (by simp))
-  | load64 d b off =>
-    refine window_free hc hf hu hg h (hm _ (by simp [SbpfInsn.consts])) hs (slots_ok _).2 ?_ run
-    simp only [loadsVars_append, stopIf_loads]; loads_vars
-  | store64 b off src =>
-    refine window_free hc hf hu hg h (hm _ (by simp [SbpfInsn.consts])) hs (slots_ok _).2 ?_ run
-    simp only [loadsVars_append, stopIf_loads, src_loads]; loads_vars
+  | alu | be | lddw | trap => exact easy (plain_loads x n live rfl)
+  | load w d b off =>
+    refine window_free hc hf hu hg h (hm _ (by simp [SbpfInsn.consts])) (hm _ (by simp [SbpfInsn.consts])) hs (slots_ok _ _).2 ?_ run
+    simp only [loadsVars_append, stopIf_loads]; cases w <;> loads_vars
+  | store w b off src =>
+    refine window_free hc hf hu hg h (hm _ (by simp [SbpfInsn.consts])) (hm _ (by simp [SbpfInsn.consts])) hs (slots_ok _ _).2 ?_ run
+    simp only [loadsVars_append, stopIf_loads, src_loads]; cases w <;> loads_vars
+  | spill k r | fill d k =>
+    by_cases hk : k < x.prog.spillWords
+    · have hlt : x.prog.spillField k < x.prog.fields := by simp only [SbpfCfgProg.spillField, SbpfCfgProg.fields]; omega
+      simp only [insnCode, hk, ite_true] at hs run ⊢
+      exact field_free hf hu hg h hlt (Nat.le_add_right _ _) (hm _ (by simp [SbpfInsn.consts])) hs (slots_ok _ _).2
+        (by loads_vars) run
+    · exact easy (by simp only [insnCode, hk, ite_false, loadsVars_nil])
 
 theorem body_free (hc : Consts x) (hu : u < 32) (hg : (g + 1) * x.prog.fields * 32 ≤ 2 ^ 32) :
     ∀ (is : List SbpfInsn) {n : Nat} {live : Id} {s : SbpfState} {σ : LC}, 32 + x.pool.length ≤ n →

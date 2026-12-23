@@ -88,30 +88,46 @@ def aluSlots (w : SbpfWidth) (op : SbpfAluOp) : List Nat := match w with
   | .w64 => coreSlots op
   | .w32 => [2, 3] ++ coreSlots op ++ [9]
 
-def slots : SbpfInsn → List Nat
+def getSlots : SbpfSize → List Nat
+  | .u64 => []
+  | _ => [36, 37, 38]
+
+def putSlots : SbpfSize → List Nat
+  | .u64 => []
+  | _ => [36, 37, 38, 39, 40, 41]
+
+/-- The results of an instruction in a program with `m` words behind the window. -/
+def slots (m : Nat) : SbpfInsn → List Nat
   | .alu w op _ src => [0] ++ srcSlots src ++ aluSlots w op ++
       if op.divides then [11, 12, 10, 13, 14, 15] else [10]
   | .be w _ => [0] ++ (List.range w.bytes).flatMap (fun k => [4 * k + 16, 4 * k + 17, 4 * k + 18, 4 * k + 19]) ++ [10]
   | .lddw .. => [0, 10]
-  | .load64 .. => (List.range 14).map (· + 20) ++ [35, 34, 0, 10, 13, 14, 15]
-  | .store64 _ _ src => (List.range 14).map (· + 20) ++ [35, 34] ++ srcSlots src ++ [10, 13, 14, 15]
+  | .load w .. => (List.range 14).map (· + 20) ++ [35, 34] ++ getSlots w ++ [0, 10, 13, 14, 15]
+  | .store w _ _ src => (List.range 14).map (· + 20) ++ [35, 34] ++ srcSlots src ++ putSlots w ++ [10, 13, 14, 15]
+  | .spill k _ => if k < m then [32, 33, 34, 1, 10] else []
+  | .fill _ k => if k < m then [32, 33, 34, 0, 10] else []
+  | .trap => [11, 12, 13, 14, 15]
 
 theorem insn_slots (x : Ctx) (n : Nat) (live : Id) (i : SbpfInsn) :
-    results (insnCode x n live i) = (slots i).map (tid n) := by
+    results (insnCode x n live i) = (slots x.prog.spillWords i).map (tid n) := by
   cases i with
   | alu w op d src => cases w <;> cases op <;> cases src <;> rfl
   | be w d => cases w <;> rfl
   | lddw d v => rfl
-  | load64 d b off => rfl
-  | store64 b off src => cases src <;> rfl
+  | load w d b off => cases w <;> rfl
+  | store w b off src => cases w <;> cases src <;> rfl
+  | spill k r | fill d k => simp only [insnCode, slots]; split <;> rfl
+  | trap => rfl
 
-theorem slots_ok (i : SbpfInsn) : (slots i).Nodup ∧ ∀ j ∈ slots i, j < 64 := by
+theorem slots_ok (m : Nat) (i : SbpfInsn) : (slots m i).Nodup ∧ ∀ j ∈ slots m i, j < 64 := by
   cases i with
   | alu w op d src => cases w <;> cases op <;> cases src <;> simp only [slots, srcSlots] <;> decide +kernel
   | be w d => cases w <;> simp only [slots] <;> decide +kernel
   | lddw d v => simp only [slots]; decide +kernel
-  | load64 d b off => simp only [slots]; decide +kernel
-  | store64 b off src => cases src <;> simp only [slots, srcSlots] <;> decide +kernel
+  | load w d b off => cases w <;> simp only [slots, getSlots] <;> decide +kernel
+  | store w b off src => cases w <;> cases src <;> simp only [slots, srcSlots, putSlots] <;> decide +kernel
+  | spill k r | fill d k => simp only [slots]; split <;> decide +kernel
+  | trap => simp only [slots]; decide +kernel
 
 theorem body_within (x : Ctx) : ∀ (is : List SbpfInsn) (n : Nat) (live : Id),
     n + 64 * is.length ≤ 2 ^ 32 → Within n (n + 64 * is.length) (results (bodyCode x n live is))
@@ -119,7 +135,7 @@ theorem body_within (x : Ctx) : ∀ (is : List SbpfInsn) (n : Nat) (live : Id),
   | i :: is, n, live, h => by
     simp only [List.length_cons, Nat.mul_succ] at h ⊢
     rw [bodyCode, results_append]
-    have h1 := within_group (n := n) (by omega) (insn_slots x n live i) (slots_ok i).1 (slots_ok i).2
+    have h1 := within_group (n := n) (by omega) (insn_slots x n live i) (slots_ok _ i).1 (slots_ok _ i).2
     have h2 := body_within x is (n + 64) (liveAfter n live i) (by omega)
     exact h1.append (h2.mono (Nat.le_refl _) (by omega)) (by omega) (by omega)
 

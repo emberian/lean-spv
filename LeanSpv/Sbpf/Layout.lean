@@ -305,9 +305,9 @@ theorem progress : ∀ (s : SbpfStmt) {l next h n : Nat}, s.ok = true → Placed
 
 /-! ## Whole programs -/
 
-variable {s : SbpfStmt} {w : Nat} {base : BitVec 64} {ec : Nat}
+variable {s : SbpfStmt} {w : Nat} {base : BitVec 64} {ec sw : Nat}
 
-theorem toProg_labels : (s.toProg w base ec).blocks.map (·.label) = (s.labels 1 3 ++ [2]).map lab := by
+theorem toProg_labels : (s.toProg w base ec sw).blocks.map (·.label) = (s.labels 1 3 ++ [2]).map lab := by
   simp only [toProg, List.map_append, blocks_labels, List.map_cons, List.map_nil]
 
 theorem lab_inj {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 32) : lab a = lab b ↔ a = b := by
@@ -318,7 +318,7 @@ theorem label_lt (h : 3 + s.size ≤ 2 ^ 32) {x : Nat} (hx : x ∈ s.labels 1 3 
   · have := labels_mem s hx; omega
   · simp only [List.mem_singleton] at hx; omega
 
-theorem toProg_nodup (h : 3 + s.size ≤ 2 ^ 32) : ((s.toProg w base ec).blocks.map (·.label)).Nodup := by
+theorem toProg_nodup (h : 3 + s.size ≤ 2 ^ 32) : ((s.toProg w base ec sw).blocks.map (·.label)).Nodup := by
   rw [toProg_labels, List.nodup_iff_pairwise_ne, List.pairwise_map]
   have hn : (s.labels 1 3 ++ [2]).Nodup := by
     refine List.nodup_append.mpr ⟨labels_nodup s (by omega), by simp, fun x hx y hy e => ?_⟩
@@ -326,17 +326,17 @@ theorem toProg_nodup (h : 3 + s.size ≤ 2 ^ 32) : ((s.toProg w base ec).blocks.
   exact hn.imp_of_mem fun {a b} ha hb hab e => hab ((lab_inj (label_lt h ha) (label_lt h hb)).mp e)
 
 /-- Every block is found under its label. -/
-theorem toProg_placed (h : 3 + s.size ≤ 2 ^ 32) : Placed (s.toProg w base ec) (s.toProg w base ec).blocks := by
+theorem toProg_placed (h : 3 + s.size ≤ 2 ^ 32) : Placed (s.toProg w base ec sw) (s.toProg w base ec sw).blocks := by
   intro b hb
-  have hn := toProg_nodup (w := w) (base := base) (ec := ec) h
-  cases hf : (s.toProg w base ec).block? b.label with
+  have hn := toProg_nodup (w := w) (base := base) (ec := ec) (sw := sw) h
+  cases hf : (s.toProg w base ec sw).block? b.label with
   | none => simpa using List.find?_eq_none.mp hf b hb
   | some c =>
     have hc := List.mem_of_find?_eq_some hf
     have hl : c.label = b.label := by simpa using List.find?_some hf
     rw [label_inj hn hc hb hl]
 
-theorem toProg_entry : (s.toProg w base ec).entry = lab 1 := by
+theorem toProg_entry : (s.toProg w base ec sw).entry = lab 1 := by
   have : ∀ (s : SbpfStmt) (l next h n : Nat) (bs : List SbpfBlock), ((s.blocks l next h n ++ bs).head?.map (·.label)).getD 0 = lab l := by
     intro s
     induction s with
@@ -344,7 +344,7 @@ theorem toProg_entry : (s.toProg w base ec).entry = lab 1 := by
     | _ => intros; rfl
   exact this s _ _ _ _ _
 
-theorem size_le_ids : 3 + s.size ≤ idBound (s.toProg w base ec) := by
+theorem size_le_ids : 3 + s.size ≤ idBound (s.toProg w base ec sw) := by
   have h1 : ∀ bs : List SbpfBlock, bs.length ≤ (bs.map (·.idCount)).sum := by
     intro bs
     induction bs with
@@ -352,24 +352,24 @@ theorem size_le_ids : 3 + s.size ≤ idBound (s.toProg w base ec) := by
     | cons b bs ih =>
       have : 1 ≤ b.idCount := by simp only [SbpfBlock.idCount, stride]; omega
       simp only [List.length_cons, List.map_cons, List.sum_cons]; omega
-  have h2 := h1 (s.toProg w base ec).blocks
-  have h3 : (s.toProg w base ec).blocks.length = s.size + 2 := by
+  have h2 := h1 (s.toProg w base ec sw).blocks
+  have h3 : (s.toProg w base ec sw).blocks.length = s.size + 2 := by
     rw [← List.length_map (f := (·.label)), toProg_labels, List.length_map, List.length_append, labels_length]; rfl
   simp only [idBound, firstTemp]; omega
 
 /-- **A statement whose loops are not free is runnable**, if the ids of its shader fit into 32 bits. -/
-theorem toProg_runnable (hk : s.ok = true) (hc : ec < 2 ^ 64) (hids : idBound (s.toProg w base ec) ≤ 2 ^ 32)
-    (hw : (s.toProg w base ec).fields * 32 < 2 ^ 32) : (s.toProg w base ec).Runnable := by
-  have hsize := Nat.le_trans (size_le_ids (s := s) (w := w) (base := base) (ec := ec)) hids
-  have hpl := toProg_placed (w := w) (base := base) (ec := ec) hsize
-  have hn := toProg_nodup (w := w) (base := base) (ec := ec) hsize
-  have hmem : ∀ {b}, b ∈ (s.toProg w base ec).blocks → b ∈ s.blocks 1 2 0 3 ∨ b = { label := lab 2, term := .exit, cost := ec } := by
+theorem toProg_runnable (hk : s.ok = true) (hc : ec < 2 ^ 64) (hids : idBound (s.toProg w base ec sw) ≤ 2 ^ 32)
+    (hw : (s.toProg w base ec sw).fields * 32 < 2 ^ 32) : (s.toProg w base ec sw).Runnable := by
+  have hsize := Nat.le_trans (size_le_ids (s := s) (w := w) (base := base) (ec := ec) (sw := sw)) hids
+  have hpl := toProg_placed (w := w) (base := base) (ec := ec) (sw := sw) hsize
+  have hn := toProg_nodup (w := w) (base := base) (ec := ec) (sw := sw) hsize
+  have hmem : ∀ {b}, b ∈ (s.toProg w base ec sw).blocks → b ∈ s.blocks 1 2 0 3 ∨ b = { label := lab 2, term := .exit, cost := ec } := by
     intro b hb; simpa only [toProg, List.mem_append, List.mem_singleton] using hb
-  have hs : ∀ b ∈ s.blocks 1 2 0 3, b ∈ (s.toProg w base ec).blocks := fun b hb => List.mem_append_left _ hb
-  have hexit : ({ label := lab 2, term := .exit, cost := ec } : SbpfBlock) ∈ (s.toProg w base ec).blocks :=
+  have hs : ∀ b ∈ s.blocks 1 2 0 3, b ∈ (s.toProg w base ec sw).blocks := fun b hb => List.mem_append_left _ hb
+  have hexit : ({ label := lab 2, term := .exit, cost := ec } : SbpfBlock) ∈ (s.toProg w base ec sw).blocks :=
     List.mem_append_right _ (List.mem_singleton_self _)
-  have htarget : ∀ b ∈ (s.toProg w base ec).blocks, ∀ l ∈ b.term.shape.succs,
-      l ∈ (s.toProg w base ec).blocks.map (·.label) ∧ l ≠ (s.toProg w base ec).entry := by
+  have htarget : ∀ b ∈ (s.toProg w base ec sw).blocks, ∀ l ∈ b.term.shape.succs,
+      l ∈ (s.toProg w base ec sw).blocks.map (·.label) ∧ l ≠ (s.toProg w base ec sw).entry := by
     intro b hb l hl
     rcases hmem hb with hb | rfl
     · obtain ⟨x, rfl, hx⟩ := blocks_targets s b hb l hl
@@ -383,9 +383,9 @@ theorem toProg_runnable (hk : s.ok = true) (hc : ec < 2 ^ 64) (hids : idBound (s
   refine ⟨?_, hn, htarget, exits_of_paths hn (fun b hb l hl => (htarget b hb l hl).1) fun b hb => ?_, fun b hb h0 t ht => ?_,
     fun b hb => ?_, hids, hw⟩
   · simp [toProg]
-  · have hlen : (s.toProg w base ec).blocks.length = s.size + 2 := by
+  · have hlen : (s.toProg w base ec sw).blocks.length = s.size + 2 := by
       rw [← List.length_map (f := (·.label)), toProg_labels, List.length_map, List.length_append, labels_length]; rfl
-    have pe : Path (s.toProg w base ec) (lab 2) 0 := .exit hexit rfl
+    have pe : Path (s.toProg w base ec sw) (lab 2) 0 := .exit hexit rfl
     rcases hmem hb with hb | rfl
     · have : b.label ∈ (s.labels 1 3).map lab := by rw [← blocks_labels s 1 2 0 3]; exact List.mem_map.mpr ⟨b, hb, rfl⟩
       obtain ⟨x, hx, hxl⟩ := List.mem_map.mp this

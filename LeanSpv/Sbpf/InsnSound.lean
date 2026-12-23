@@ -35,63 +35,76 @@ theorem step_div {p : SbpfCfgProg} {s : SbpfState} {w : SbpfWidth} {op : SbpfAlu
   simp only [stepInsn, evalAlu_eq, hd, Bool.true_and]
   by_cases h : s.status = 0 <;> cases isZero w (src.val s) <;> simp [h]
 
-theorem step_load {p : SbpfCfgProg} {s : SbpfState} {d b : SbpfReg} {off : BitVec 16} :
+theorem wordAt_fits {p : SbpfCfgProg} {w : SbpfSize} {a : BitVec 64} {i : Nat} (h : wordAt p w a = some i) :
+    (a - p.memBase).toNat % 8 + w.bytes ≤ 8 := by
+  unfold wordAt at h
+  simp only at h
+  split at h
+  · rename_i h'; exact h'.1
+  · cases h
+
+theorem step_load {p : SbpfCfgProg} {s : SbpfState} {w : SbpfSize} {d b : SbpfReg} {off : BitVec 16} :
     let l := decide (s.status = 0)
     let a := s.regs b + off.signExtend 64
-    let ok := (wordAt p a).isSome
-    let s₁ := if l && ok then s.setReg d (s.field (selField p (l && ok) a)) else s
-    stepInsn p s (.load64 d b off) =
+    let ok := (wordAt p w a).isSome
+    let s₁ := if l && ok then s.setReg d (getVal w (a - p.memBase) (s.field (selField p w (l && ok) a))) else s
+    stepInsn p s (.load w d b off) =
       if l && !ok then { s₁ with status := Status.accessViolation } else s₁ := by
   simp only [stepInsn]
   by_cases h : s.status = 0 <;>
-    cases hw : wordAt p (s.regs b + off.signExtend 64) <;>
+    cases hw : wordAt p w (s.regs b + off.signExtend 64) <;>
     simp only [h, hw, selField, field_mem, ne_eq, not_true_eq_false, not_false_eq_true, ite_true, ite_false,
       decide_true, decide_false, Option.isSome_some, Option.isSome_none, Bool.and_true, Bool.and_false,
       Bool.not_true, Bool.not_false, Bool.false_eq_true]
+  rw [getVal_eq (wordAt_fits hw)]; rfl
 
-/-- The effect of a store on the window. -/
-def storeState (p : SbpfCfgProg) (s : SbpfState) (go : Bool) (a v : BitVec 64) : SbpfState :=
-  if go then (match wordAt p a with | some w => s.setMem w v | none => s) else s
+/-- The effect of a store on the window, if the word at `a` becomes `v`. -/
+def storeState (p : SbpfCfgProg) (w : SbpfSize) (s : SbpfState) (go : Bool) (a v : BitVec 64) : SbpfState :=
+  if go then (match wordAt p w a with | some i => s.setMem i v | none => s) else s
 
-theorem store_field {p : SbpfCfgProg} {s : SbpfState} {go : Bool} {a v v' : BitVec 64}
-    (hgo : go = true → (wordAt p a).isSome = true) (h : 14 ≤ selField p go a) :
-    (storeState p s go a v).field (selField p go a) = if go = true then v else v' := by
+theorem store_field {p : SbpfCfgProg} {w : SbpfSize} {s : SbpfState} {go : Bool} {a v v' : BitVec 64}
+    (hgo : go = true → (wordAt p w a).isSome = true) (h : 14 ≤ selField p w go a) :
+    (storeState p w s go a v).field (selField p w go a) = if go = true then v else v' := by
   cases go with
   | false => simp [selField] at h
   | true =>
-    obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp (hgo rfl)
+    obtain ⟨i, hw⟩ := Option.isSome_iff_exists.mp (hgo rfl)
     simp [selField, storeState, hw, field_setMem]
 
-theorem store_others {p : SbpfCfgProg} {s : SbpfState} {go : Bool} {a v : BitVec 64} (j : Nat)
-    (h : j ≠ selField p go a ∨ j < 14) : (storeState p s go a v).field j = s.field j := by
+theorem store_others {p : SbpfCfgProg} {w : SbpfSize} {s : SbpfState} {go : Bool} {a v : BitVec 64} (j : Nat)
+    (h : j ≠ selField p w go a ∨ j < 14) : (storeState p w s go a v).field j = s.field j := by
   cases go with
   | false => rfl
   | true =>
-    cases hw : wordAt p a with
+    cases hw : wordAt p w a with
     | none => simp [storeState, hw]
-    | some w =>
-      have : j ≠ memField + w := by
+    | some i =>
+      have : j ≠ memField + i := by
         rcases h with h | h
         · simpa [selField, hw] using h
         · simp only [memField]; omega
       simp [storeState, hw, field_setMem, this]
 
-theorem step_store {p : SbpfCfgProg} {s : SbpfState} {b : SbpfReg} {off : BitVec 16} {src : SbpfSrc} :
+theorem step_store {p : SbpfCfgProg} {s : SbpfState} {w : SbpfSize} {b : SbpfReg} {off : BitVec 16} {src : SbpfSrc} :
     let l := decide (s.status = 0)
     let a := s.regs b + off.signExtend 64
-    let ok := (wordAt p a).isSome
-    let s₁ := storeState p s (l && ok) a (src.val s)
-    stepInsn p s (.store64 b off src) =
+    let ok := (wordAt p w a).isSome
+    let s₁ := storeState p w s (l && ok) a (putVal w (a - p.memBase) (s.field (selField p w (l && ok) a)) (src.val s))
+    stepInsn p s (.store w b off src) =
       if l && !ok then { s₁ with status := Status.accessViolation } else s₁ := by
   simp only [stepInsn, storeState]
   by_cases h : s.status = 0 <;>
-    cases hw : wordAt p (s.regs b + off.signExtend 64) <;> simp [h, hw]
+    cases hw : wordAt p w (s.regs b + off.signExtend 64) <;>
+    simp only [h, hw, selField, field_mem, ne_eq, not_true_eq_false, not_false_eq_true, ite_true, ite_false,
+      decide_true, decide_false, Option.isSome_some, Option.isSome_none, Bool.and_true, Bool.and_false,
+      Bool.not_true, Bool.not_false, Bool.false_eq_true]
+  rw [putVal_eq (wordAt_fits hw)]; rfl
 
 theorem setReg_status (s : SbpfState) (b : Bool) (d : SbpfReg) (v : BitVec 64) :
     (if b then s.setReg d v else s).status = s.status := by cases b <;> rfl
 
-theorem storeState_status (p : SbpfCfgProg) (s : SbpfState) (go : Bool) (a v : BitVec 64) :
-    (storeState p s go a v).status = s.status := by
+theorem storeState_status (p : SbpfCfgProg) (w : SbpfSize) (s : SbpfState) (go : Bool) (a v : BitVec 64) :
+    (storeState p w s go a v).status = s.status := by
   unfold storeState; split
   · split <;> rfl
   · rfl
@@ -203,23 +216,26 @@ theorem insn_sound (hc : Consts x) (hf : Fresh x n) (hu : u < 32)
     refine Rel.mk' hf (e ▸ h3) ?_ (.inl ho)
     rw [e, setReg_status]
     exact (keep k3 (by decide)).trans l1
-  | load64 d b off =>
-    simp only [insnCode, wp_append (is := windowCode _ _ _ _ _)]
-    refine window_sound hc hf hu hg hb hl ho (hm _ (by simp [SbpfInsn.consts])) ?_
-    intro σ₁ v ok k h1 k1 v26 v27 v33 v34 vc v35
+  | load w d b off =>
+    simp only [insnCode, wp_append (is := windowCode _ _ _ _ _ _)]
+    refine window_sound hc hf hu hg hb hl ho (hm _ (by simp [SbpfInsn.consts])) (hm _ (by simp [SbpfInsn.consts])) ?_
+    intro σ₁ v ok k h1 k1 v22 v26 v27 v33 v34 vc v35
     rw [wp_append]
-    refine loadOld h1 fun σ₂ h2 k2 v2 => ?_
+    refine get_sound hc hf h1 (hm _ (by simp [SbpfInsn.consts])) v22 v34 fun σ₁' h1' k1' v38 => ?_
     rw [wp_append]
-    have t : ∀ j, 1 ≤ j → j < 64 → σ₂.getS (tid n j) = σ₁.getS (tid n j) :=
-      fun j h h' => k2.tid (.inr h) (by decide) h'
-    refine wp_assign hf h2 ((t 27 (by decide) (by decide)).trans v27)
-      ((t 34 (by decide) (by decide)).trans v34) v2 fun σ₃ h3 k3 => ?_
-    have t' : ∀ j, 11 ≤ j → j < 64 → σ₃.getS (tid n j) = σ₁.getS (tid n j) :=
-      fun j h h' => (k3.tid (.inr h) (by decide) h').trans (t j (by omega) h')
+    refine loadOld h1' fun σ₂ h2 k2 v2 => ?_
+    rw [wp_append]
+    have t : ∀ j, 1 ≤ j → j < 36 → σ₂.getS (tid n j) = σ₁.getS (tid n j) :=
+      fun j h h' => (k2.tid (.inr h) (by decide) (by omega)).trans (k1'.tid (.inl h') (by decide) (by omega))
+    have hget : σ₂.getS (getId n w) = some (.u64 (getVal w (s.regs b + off.signExtend 64 - x.prog.memBase) v)) := by
+      rw [← v38]; cases w <;> exact k2.tid (.inr (by decide)) (by decide) (by decide)
+    refine wp_assign hf h2 ((t 27 (by decide) (by decide)).trans v27) hget v2 fun σ₃ h3 k3 => ?_
+    have t' : ∀ j, 11 ≤ j → j < 36 → σ₃.getS (tid n j) = σ₁.getS (tid n j) :=
+      fun j h h' => (k3.tid (.inr h) (by decide) (by omega)).trans (t j (by omega) h')
     refine wp_stopIf hf h3 (l := decide (s.status = 0)) (z := !ok) ?_
       ((t' 35 (by decide) (by decide)).trans v35) hc.e3 fun σ₄ h4 k4 => ?_
-    · rw [keep k3 (by decide), keep k2 (by decide), keep k1 (by decide), hl]
-    have e := step_load (p := x.prog) (s := s) (d := d) (b := b) (off := off)
+    · rw [keep k3 (by decide), keep k2 (by decide), keep k1' (by decide), keep k1 (by decide), hl]
+    have e := step_load (p := x.prog) (s := s) (w := w) (d := d) (b := b) (off := off)
     simp only at e
     have hv : ∀ hgo : (decide (s.status = 0) && ok) = true, v = s.field k := by
       intro hgo
@@ -227,12 +243,12 @@ theorem insn_sound (hc : Consts x) (hf : Fresh x n) (hu : u < 32)
         simp only [Bool.and_eq_true] at hgo
         have hs := hgo.2
         simp only [k, selField, hgo.1, hgo.2, Bool.and_self, ite_true, memField]
-        obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hs
+        obtain ⟨i, hw⟩ := Option.isSome_iff_exists.mp hs
         rw [hw]; exact Nat.le_add_right _ _
-      have := h1.mem k hk (selField_lt _ _ _)
+      have := h1.mem k hk (selField_lt _ _ _ _)
       rw [vc] at this; exact Option.some.inj (Option.some.inj this)
-    have e' : (if (decide (s.status = 0) && ok) = true then s.setReg d v else s) =
-        if (decide (s.status = 0) && ok) = true then s.setReg d (s.field k) else s := by
+    have e' : (if (decide (s.status = 0) && ok) = true then s.setReg d (getVal w (s.regs b + off.signExtend 64 - x.prog.memBase) v) else s) =
+        if (decide (s.status = 0) && ok) = true then s.setReg d (getVal w (s.regs b + off.signExtend 64 - x.prog.memBase) (s.field k)) else s := by
       by_cases hgo : (decide (s.status = 0) && ok) = true
       · rw [hv hgo]
       · simp only [hgo, Bool.false_eq_true, ite_false]
@@ -240,40 +256,134 @@ theorem insn_sound (hc : Consts x) (hf : Fresh x n) (hu : u < 32)
     refine Rel.mk' hf h4 ?_ (.inr ⟨27, by decide, rfl⟩)
     rw [e, live_stop (by decide) (setReg_status _ _ _ _), Bool.not_not, liveAfter,
       k4.tid (.inr (by decide)) (by decide) (by decide), t' 27 (by decide) (by decide), v27]
-  | store64 b off src =>
-    simp only [insnCode, wp_append (is := windowCode _ _ _ _ _)]
-    refine window_sound hc hf hu hg hb hl ho (hm _ (by simp [SbpfInsn.consts])) ?_
-    intro σ₁ v ok k h1 k1 v26 v27 v33 v34 vc v35
+  | store w b off src =>
+    simp only [insnCode, wp_append (is := windowCode _ _ _ _ _ _)]
+    refine window_sound hc hf hu hg hb hl ho (hm _ (by simp [SbpfInsn.consts])) (hm _ (by simp [SbpfInsn.consts])) ?_
+    intro σ₁ v ok k h1 k1 v22 v26 v27 v33 v34 vc v35
     rw [wp_append]
     have hs : ∀ c ∈ src.consts, c ∈ x.pool := fun c hc => hm c (by simp [SbpfInsn.consts, hc])
-    refine wp_src hf h1 hs fun σ₂ h2 k2 v2 => ?_
-    have t : ∀ j, 2 ≤ j → j < 64 → σ₂.getS (tid n j) = σ₁.getS (tid n j) :=
-      fun j h h' => k2.tid (.inr h) (by decide) h'
-    have hk : k < x.prog.fields := selField_lt _ _ _
+    refine wp_src hf h1 hs fun σ₁' h1' k1' v1 => ?_
+    have t1 : ∀ j, 2 ≤ j → j < 64 → σ₁'.getS (tid n j) = σ₁.getS (tid n j) :=
+      fun j h h' => k1'.tid (.inr h) (by decide) h'
+    have hsrc := fun j h1 h2 => srcId_ne (j := j) hf hs h1 h2
+    rw [wp_append]
+    refine put_sound hc hf h1' (hm _ (by simp [SbpfInsn.consts])) ((t1 22 (by decide) (by decide)).trans v22)
+      ((t1 34 (by decide) (by decide)).trans v34) v1 (fun j h1 h2 => hsrc j (by omega) (by omega)) fun σ₂ h2 k2 v2 => ?_
+    have t : ∀ j, 2 ≤ j → j < 36 → σ₂.getS (tid n j) = σ₁.getS (tid n j) :=
+      fun j h h' => (k2.tid (.inl h') (by decide) (by omega)).trans (t1 j h (by omega))
+    generalize hy : putVal w (s.regs b + off.signExtend 64 - x.prog.memBase) v (src.val s) = y at v2
+    have hk : k < x.prog.fields := selField_lt _ _ _ _
     have h3 := h2.bind hf (j := 10) (by decide)
-      (.u64 (if (decide (s.status = 0) && ok) = true then src.val s else v))
+      (.u64 (if (decide (s.status = 0) && ok) = true then y else v))
     have hlt : slot x.prog g u k < σ₂.cells.length := by
-      obtain ⟨w, hw⟩ := h2.own k hk; exact (List.getElem?_eq_some_iff.mp hw).1
+      obtain ⟨i, hw⟩ := h2.own k hk; exact (List.getElem?_eq_some_iff.mp hw).1
     rw [wp_append]
     simp only [wp, run1, t 27 (by decide) (by decide), t 34 (by decide) (by decide), v27, v34, v2, ite_u64,
       Option.some.injEq, exists_eq_left', LC.getS_bind, ite_true, tid_eq, Nat.reduceLT, Nat.reduceEqDiff,
       ite_false, t 33 (by decide) (by decide), v33, Nat.mul_mod_right,
       Nat.mul_div_cancel_left _ (by decide : 0 < 8), owns_slot hu hk, LC.cells_bind, hlt, and_self]
-    have h4 := h3.setCell hk (v := if (decide (s.status = 0) && ok) = true then src.val s else v)
-      (s' := storeState x.prog s (decide (s.status = 0) && ok) (s.regs b + off.signExtend 64) (src.val s))
+    have h4 := h3.setCell hk (v := if (decide (s.status = 0) && ok) = true then y else v)
+      (s' := storeState x.prog w s (decide (s.status = 0) && ok) (s.regs b + off.signExtend 64) y)
       (store_field fun h => by simp only [Bool.and_eq_true] at h; exact h.2) store_others
     refine wp_stopIf hf h4 (l := decide (s.status = 0)) (z := !ok) ?_ ?_ hc.e3 fun σ₅ h5 k5 => ?_
     · simp only [LC.getS_setCell, LC.getS_bind, old_ne hf ho (j := 10) (by decide), ite_false]
-      rw [keep k2 (by decide), keep k1 (by decide), hl]
+      rw [keep k2 (by decide), keep k1' (by decide), keep k1 (by decide), hl]
     · simp only [LC.getS_setCell, LC.getS_bind, tid_eq, Nat.reduceLT, Nat.reduceEqDiff, ite_false, t 35 (by decide) (by decide), v35]
-    have e := step_store (p := x.prog) (s := s) (b := b) (off := off) (src := src)
+    have e := step_store (p := x.prog) (s := s) (w := w) (b := b) (off := off) (src := src)
     simp only at e
-    rw [← e] at h5
+    have hv : ∀ hgo : (decide (s.status = 0) && ok) = true, v = s.field k := by
+      intro hgo
+      have hk : 14 ≤ k := by
+        simp only [Bool.and_eq_true] at hgo
+        have hs := hgo.2
+        simp only [k, selField, hgo.1, hgo.2, Bool.and_self, ite_true, memField]
+        obtain ⟨i, hw⟩ := Option.isSome_iff_exists.mp hs
+        rw [hw]; exact Nat.le_add_right _ _
+      have := h1.mem k hk (selField_lt _ _ _ _)
+      rw [vc] at this; exact Option.some.inj (Option.some.inj this)
+    have e' : storeState x.prog w s (decide (s.status = 0) && ok) (s.regs b + off.signExtend 64) y =
+        storeState x.prog w s (decide (s.status = 0) && ok) (s.regs b + off.signExtend 64)
+          (putVal w (s.regs b + off.signExtend 64 - x.prog.memBase) (s.field k) (src.val s)) := by
+      by_cases hgo : (decide (s.status = 0) && ok) = true
+      · rw [← hy, hv hgo]
+      · simp only [storeState, hgo, Bool.false_eq_true, ite_false]
+    rw [e', ← e] at h5
     refine Rel.mk' hf h5 ?_ (.inr ⟨27, by decide, rfl⟩)
-    rw [e, live_stop (by decide) (storeState_status _ _ _ _ _), Bool.not_not, liveAfter,
+    rw [e, live_stop (by decide) (storeState_status _ _ _ _ _ _), Bool.not_not, liveAfter,
       k5.tid (.inr (by decide)) (by decide) (by decide)]
     simp only [LC.getS_setCell, LC.getS_bind, tid_eq, Nat.reduceLT, Nat.reduceEqDiff, ite_false, t 27 (by decide) (by decide), v27]
     rfl
+  | spill i r =>
+    simp only [insnCode]
+    split
+    · rename_i hi
+      have hk : x.prog.spillField i < x.prog.fields := by simp only [SbpfCfgProg.spillField, SbpfCfgProg.fields]; omega
+      have h14 : 14 ≤ x.prog.spillField i := Nat.le_add_right _ _
+      rw [wp_append]
+      refine fieldCode_sound hf hu hg hb hk h14 (hm _ (by simp [SbpfInsn.consts])) fun σ₁ h1 k1 v33 v34 => ?_
+      have l1 : σ₁.getS live = some (.bool (decide (s.status = 0))) := by rw [keep k1 (by decide), hl]
+      have hr : r.val < 14 := by omega
+      have hlt : slot x.prog g u (x.prog.spillField i) < σ₁.cells.length := by
+        obtain ⟨v, hv⟩ := h1.own _ hk; exact (List.getElem?_eq_some_iff.mp hv).1
+      have h3 := (h1.bind hf (j := 1) (by decide) (.u64 (s.regs r))).bind hf (j := 10) (by decide)
+        (.u64 (if decide (s.status = 0) = true then s.regs r else s.field (x.prog.spillField i)))
+      have e : stepInsn x.prog s (.spill i r) = if decide (s.status = 0) = true then s.setMem (x.prog.memWords + i) (s.regs r) else s := by
+        simp only [stepInsn, hi, ite_true]; by_cases h : s.status = 0 <;> simp [h]
+      have h4 := h3.setCell hk (v := if decide (s.status = 0) = true then s.regs r else s.field (x.prog.spillField i))
+        (s' := stepInsn x.prog s (.spill i r)) (fun _ => by rw [e]; split <;> simp [field_setMem, SbpfCfgProg.spillField])
+        (fun j hj => by
+          rw [e]; split
+          · rw [field_setMem, ite_eq_right]
+            rcases hj with hj | hj
+            · exact hj
+            · simp only [memField]; omega
+          · rfl)
+      simp only [wp, run1, h1.var _ hr, varPtr, h1.vals _ hr, field_reg, v33, v34, l1, ite_u64, Option.some.injEq, exists_eq_left',
+        LC.getS_bind, old_ne hf ho, tid_eq, Nat.reduceLT, Nat.reduceEqDiff, ite_true, ite_false, Nat.mul_mod_right,
+        Nat.mul_div_cancel_left _ (by decide : 0 < 8), owns_slot hu hk, LC.cells_bind, hlt, and_self]
+      refine Rel.mk' hf h4 ?_ (.inl ho)
+      simp only [liveAfter, LC.getS_setCell, LC.getS_bind, old_ne hf ho, Nat.reduceLT, ite_false, l1]
+      rw [e]; split <;> rfl
+    · rename_i hi
+      have e : stepInsn x.prog s (.spill i r) = s := by simp only [stepInsn, hi, ite_false, ite_self]
+      rw [e]; exact Rel.mk' hf hb hl (.inl ho)
+  | fill d i =>
+    simp only [insnCode]
+    split
+    · rename_i hi
+      have hk : x.prog.spillField i < x.prog.fields := by simp only [SbpfCfgProg.spillField, SbpfCfgProg.fields]; omega
+      have h14 : 14 ≤ x.prog.spillField i := Nat.le_add_right _ _
+      rw [wp_append]
+      refine fieldCode_sound hf hu hg hb hk h14 (hm _ (by simp [SbpfInsn.consts])) fun σ₁ h1 k1 v33 v34 => ?_
+      rw [wp_append]
+      refine loadOld h1 fun σ₂ h2 k2 v2 => ?_
+      have l2 : σ₂.getS live = some (.bool (decide (s.status = 0))) := by rw [keep k2 (by decide), keep k1 (by decide), hl]
+      refine wp_assign hf h2 l2 ((k2.tid (.inr (by decide)) (by decide) (by decide)).trans v34) v2 fun σ₃ h3 k3 => ?_
+      have e : stepInsn x.prog s (.fill d i) =
+          if decide (s.status = 0) = true then s.setReg d (s.field (x.prog.spillField i)) else s := by
+        simp only [stepInsn, hi, ite_true, SbpfCfgProg.spillField, field_mem]; by_cases h : s.status = 0 <;> simp [h]
+      refine Rel.mk' hf (e ▸ h3) ?_ (.inl ho)
+      rw [e, setReg_status]
+      exact (keep k3 (by decide)).trans l2
+    · rename_i hi
+      have e : stepInsn x.prog s (.fill d i) = s := by simp only [stepInsn, hi, ite_false, ite_self]
+      rw [e]; exact Rel.mk' hf hb hl (.inl ho)
+  | trap =>
+    simp only [insnCode, wp_append]
+    simp only [wp, run1, hl, ev_lnot, ev_land, Option.some.injEq, exists_eq_left', LC.getS_bind, ite_true, old_ne hf ho, Nat.reduceLT,
+      ite_false]
+    have h2 := (hb.bind hf (j := 11) (by decide) (.bool (!decide (s.status = 0)))).bind hf (j := 12) (by decide)
+      (.bool (decide (s.status = 0) && !decide (s.status = 0)))
+    have l2 : ((σ.bind (tid n 11) (.bool (!decide (s.status = 0)))).bind (tid n 12)
+        (.bool (decide (s.status = 0) && !decide (s.status = 0)))).getS live = some (.bool (decide (s.status = 0))) := by
+      simp only [LC.getS_bind, old_ne hf ho, Nat.reduceLT, ite_false, hl]
+    refine wp_stopIf hf h2 l2 l2 (hm _ (by simp [SbpfInsn.consts])) fun σ₃ h3 k3 => ?_
+    have e : stepInsn x.prog s .trap =
+        if (decide (s.status = 0) && decide (s.status = 0)) = true then { s with status := Status.callDepth } else s := by
+      simp only [stepInsn]; by_cases h : s.status = 0 <;> simp [h]
+    refine Rel.mk' hf (e ▸ h3) ?_ (.inr ⟨12, by decide, rfl⟩)
+    rw [e, live_stop (by decide) rfl, liveAfter, k3.tid (.inl (by decide)) (by decide) (by decide)]
+    simp only [LC.getS_bind, ite_true]
 
 /-- The code of a block's body. -/
 theorem body_sound (hc : Consts x) (hu : u < 32) (hg : (g + 1) * x.prog.fields * 32 ≤ 2 ^ 32) :
